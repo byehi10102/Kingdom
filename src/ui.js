@@ -1,0 +1,455 @@
+import { icon, pic, crest } from './icons.js'
+import { rules, goods, groups, book, amounts, describe, foes, fleetPeriod } from './catalog.js'
+import { X, Z } from './world.js'
+import { all, stock, ready, capacity, count, stores, size, hasTreasury, hasBuilding, soilName, reach } from './town.js'
+import { meals, beds, priorities, occupation, enlisted, variety, crewMax, crewTarget } from './people.js'
+import { tier, neighborhood } from './council.js'
+import { harvest } from './work.js'
+
+const $ = (id) => document.getElementById(id)
+const btn = (act, txt, title = '', cls = '', disabled = false) =>
+  `<button data-act="${act}" class="${cls}" ${disabled ? 'disabled' : ''} ${title ? `title="${title}" aria-label="${title}"` : ''}>${txt}</button>`
+const ib = (act, k, title, cls = '') => btn(act, icon(k), title, cls)
+const row = (a, b) => `<div class="line"><span>${a}</span><b>${b}</b></div>`
+const metric = (k, v, label, act = 'ledger') => btn(act, pic(k) + `<span>${v}</span>`, label, 'stat')
+const bar = (n, max) => `<div class="bar"><i style="width:${Math.min(100, (100 * n) / max)}%"></i></div>`
+const frame = (title, body) => `<div class="head"><h2>${title}</h2>${ib('close', 'X', 'Close')}</div>${body}`
+const day = (s) => Math.floor(s.time / rules.day) + 1
+export const slot = 'tidehold:1'
+// Guidance order mirrors a normal Kingdoms and Castles run, from landing through the first kingdom titles.
+const objective = (s) => {
+  const keep = all(s).find((b) => b.type === 'keep'),
+    built = (t) => all(s).some((b) => b.type === t)
+  return [
+    [
+      keep && ready(keep),
+      'Finish your Keep',
+      keep?.work > 0 ? `${Math.ceil(keep.work)}s builder labor left` : 'Under construction',
+      keep ? Math.max(0, Math.min(1, 1 - (keep.work || 0) / (rules.keepWork || 24))) : 0,
+    ],
+    [built('road'), 'Lay a road by the Keep', 'Village', 0],
+    [beds(s) > 0, 'Build a Hovel', 'Village', 0],
+    [built('farm'), 'Sow a wheat field', 'Food', 0],
+    [built('quarry'), 'Quarry pale stone', 'Stone', 0],
+    [built('logger') || built('nursery'), 'Start a Woodcutter or Forester', 'Timber', 0],
+    [built('nursery'), 'Plant a Forester for steady wood', 'Timber', 0],
+    [built('well'), 'Dig a Well for clean water', 'Village', 0],
+    [built('kiln'), 'Build a Charcoal Maker', 'Industry', 0],
+    [built('granary') || built('biggranary'), 'Store the harvest in a Granary', 'Food', 0],
+    [s.peak >= 25, 'Grow into a Small Village', `${s.peak} / 25`, s.peak / 25],
+    [built('orchard'), 'Plant an Orchard for fruit', 'Food', 0],
+    [built('mill'), 'Raise a Windmill beside your farms', 'Food', 0],
+    [built('bakery'), 'Bake bread in a Baker', 'Food', 0],
+    [built('square'), 'Open a Town Square', 'Town', 0],
+    [built('tavern') || built('largetavern'), 'Raise a Tavern', 'Town', 0],
+    [built('smallmarket') || built('market'), 'Open a Market', 'Food', 0],
+    [hasTreasury(s), 'Build a Treasure Room', 'Castle', 0],
+    [built('mine'), 'Open an Iron Mine', 'Industry', 0],
+    [built('smith'), 'Forge tools in a Blacksmith', 'Industry', 0],
+    [s.peak >= 100, 'Grow into a Burgeoning Town', `${s.peak} / 100`, s.peak / 100],
+    [built('chamber'), 'Build a Chamber of War', 'Castle', 0],
+    [built('tower'), 'Raise an Archer Tower', 'Defense', 0],
+    [built('chapel') || built('church') || built('library'), 'Build a Chapel or Library', 'Advanced', 0],
+    [built('clinic'), 'Open a Clinic', 'Advanced', 0],
+    [s.peak >= 250, 'Grow into a Bustling City', `${s.peak} / 250`, s.peak / 250],
+    [built('theatre'), 'Build a Theatre', 'Advanced', 0],
+    [built('hospital'), 'Build a Hospital', 'Advanced', 0],
+    [built('cathedral') || built('greatlibrary'), 'Raise a Cathedral or Great Library', 'Advanced', 0],
+  ].find((a) => !a[0])
+}
+function ledger(s, t) {
+  const f = s.last || s.flow,
+    depots = stores(s),
+    used = depots.reduce((n, b) => n + count(b.stock), 0),
+    cap = depots.reduce((n, b) => n + capacity(b), 0)
+  return frame(
+    'Stores & trade',
+    `${row('Storage', `${used} / ${cap}`)}${bar(used, cap)}<p>${s.last ? 'Previous day' : 'Today'} · production and use. Click − to discard up to 10 units.</p><div class="goods intro"><span>Resource</span><b>Stock</b><b>Made</b><b>Used</b></div>` +
+      goods
+        .map(
+          (k) =>
+            `<div class="goods"><span>${k}</span><b>${t[k]}</b><b class="green">${f.made[k] || '–'}</b><b>${f.used[k] || '–'}</b>${btn('drop:' + k, '−', 'Discard ' + k, 'tiny', !t[k])}</div>`,
+        )
+        .join('') +
+      `<hr>${row('Meals available', meals(t))}${row('Last winter’s losses', s.winterLoss || 0)}${row(
+        'In transit',
+        amounts(
+          s.people.reduce((a, p) => {
+            for (const k in p.cargo) a[k] = (a[k] || 0) + p.cargo[k]
+            return a
+          }, {}),
+        ) || 'None',
+      )}${btn('council', icon('Coins') + ' Tax policy')}`,
+  )
+}
+function panel(s, u, t) {
+  const n = s.people.length,
+    free = s.people.filter((p) => !p.job && !enlisted(p)).length
+  const people = (a) =>
+    a
+      .map((p) => btn('person:' + p.id, `<span>${p.name}</span><small>${p.status}</small>`, '', 'person'))
+      .join('')
+  switch (u.panel) {
+    case 'ledger':
+      return ledger(s, t)
+    case 'jobs': {
+      const order = s.priorities || priorities
+      const jobs = all(s).filter((b) => crewMax(b) > 0 && !b.paused)
+      const sums = (list, fn) => list.reduce((v, b) => v + fn(b), 0)
+      const trades = order
+        .map((key, i) => {
+          const sites = jobs.filter((b) => occupation(b) === key)
+          return `<div class="line jobrow job-trade"><span>${key}</span><div class="crew"><span class="job-count">${sums(sites, (b) => b.staff || 0)} / ${sums(sites, crewTarget)} <small>(${sums(sites, crewMax)} max)</small></span>${btn('priority:' + key, '↑', 'Raise ' + key + ' priority', 'tiny', !i)}${btn('prioritydown:' + key, '↓', 'Lower ' + key + ' priority', 'tiny', i === order.length - 1)}</div></div>`
+        })
+        .join('')
+      const places = [...jobs]
+        .sort((a, b) => order.indexOf(occupation(a)) - order.indexOf(occupation(b)) || a.id - b.id)
+        .map((b) => {
+          const max = crewMax(b),
+            target = crewTarget(b),
+            maxed = target >= max && b.staff >= max
+          return `<div class="line jobrow"><span>${book[b.type].name}${b.work ? ' site' : ''} <small>#${b.id}</small></span><div class="crew"><span>${b.staff} / ${target}${target < max ? ` <small>max ${max}</small>` : ''}</span>${btn('crew:-:' + b.id, '−', 'Assign one fewer worker', 'tiny', target <= 0)}${btn('crew:+:' + b.id, '+', maxed ? 'Already at maximum crew' : target >= max ? 'Promote this workplace to pull a worker' : 'Assign one more worker', 'tiny', maxed)}</div></div>`
+        })
+        .join('')
+      return frame(
+        'Job priority',
+        `<p><b>Top trades fill first.</b> <b>− / +</b> set a workplace's crew target; <b>+</b> on an underfilled job pulls a worker from a lower trade. <b>Auto-fill</b> removes custom limits.</p><div class="job-free"><span>Free workers</span><b>${free}</b></div><h3>Trades <small>staff / target</small></h3>${trades}<h3>Workplaces <small>staff / target</small></h3>${places || '<p>No workplaces yet.</p>'}<div class="job-actions">${btn('autofill', icon('Users') + ' Auto-fill all')}${btn('military', icon('Swords') + ' Guards & archers')}</div>`,
+      )
+    }
+    case 'council': {
+      const taxes = hasTreasury(s)
+      return frame(
+        'Town council',
+        `${row('Residents', `${n} / ${beds(s)} beds`)}${row('Available workers', free)}${btn('jobs', icon('Hammer') + ' Job priority · J')}${row('Happiness', s.joy + '%')}${row('Health', Math.round(s.people.reduce((a, p) => a + p.hp, 0) / Math.max(n, 1)) + '%')}${row('Sick', s.people.filter((p) => p.sick).length)}${row('Awaiting burial', s.corpses?.length || 0)}${row('Tax per day', taxes ? Math.floor((n * s.tax) / 25) + ' gold' : 'Build throne room')}<div class="line">Tax rate <div>${btn('tax:-5', '−', 'Lower taxes', 'tiny', !taxes || !s.tax)} <b>${s.tax}%</b> ${btn('tax:5', '+', 'Raise taxes', 'tiny', !taxes || s.tax >= (rules.taxMax || 60))}</div></div>${s.visitors ? row('Last visitors', `${s.visitors.settled} / ${s.visitors.visitors} stayed`) + `<small>${s.visitors.reason}</small>` : ''}<p>Growth needs 52% happiness, a free bed and a stored meal per resident.</p><h3>Households</h3>${people(s.people)}`,
+      )
+    }
+    case 'diplomacy': {
+      const r = s.rival
+      return frame(
+        'Greyhaven',
+        `<p>The violet banners mark our neighbors. ${r.trust >= 70 ? 'Our allies share spare grain each day.' : 'At 70 trust, Greyhaven shares its surplus grain.'}</p>${row('Relations', r.war ? 'War' : r.trust >= 70 ? 'Allies' : 'Peace')}${row('Trust', r.trust + ' / 100')}${bar(r.trust, 100)}${row('Residents', r.pop)}${row('Buildings', r.sites.length)}${row('Timber', r.wood)}${row('Grain', r.grain)}<hr>${btn('locate:' + r.i, icon('MapPin') + ' Visit Greyhaven')}${r.war ? btn('deal:peace', 'Make peace · 15 gold') : btn('deal:gift', 'Send gift · 10 gold', '', '', r.trust >= 100) + btn('deal:trade', 'Buy 6 wood · 5 gold', '', '', r.wood < 6) + btn('warnwar', 'Declare war', '', 'danger')}`,
+      )
+    }
+    case 'military':
+      return frame(
+        'Coast guard',
+        `${row('Guards', s.people.filter((p) => p.guard).length)}${row('Archers', s.people.filter((p) => p.archer).length)}${row('Invaders', s.enemies.length)}${row('Ready towers', all(s).filter((b) => book[b.type].range && b.active).length)}${row('Next fleet', fleet(s))}<p>Staff towers and train guards at a barracks. Raiders attack homes, ogres breach defenses and flying drakes target granaries.</p>${s.enemies.map((e) => btn('locate:' + e.i, `${icon('Crosshair')} ${e.kind} · ${Math.ceil(e.hp)} / ${foes[e.kind].hp}`)).join('')}${btn('group:Defense', icon('Shield') + ' Build defenses')}`,
+      )
+    case 'log':
+      return frame('Chronicle', s.log.map((l) => `<p><b>Day ${day(l)}</b> · ${l.text}</p>`).join(''))
+    case 'help':
+      return frame(
+        'Field guide',
+        `<h3>Settle the bay</h3><p>For a fresh start choose Menu → New kingdom. Place the keep on clear ground near trees, dark green soil and pale stone. Extend a road and build a hovel and field within three tiles. Press X to mark trees, J to prioritize work.</p><p>R rotates, Shift repeats and Esc cancels. Leave room for builders to collect materials and approach the site. Roads double walking speed.</p><h3>Work and priorities · J</h3><p>Trades at the top of the list get workers first. Each workplace has <b>− / +</b> crew controls: set it to 0 to close it without demolishing, raise it to pull workers from lower-ranked trades, and use <b>Auto-fill</b> to reset every workplace to its maximum. Builders are assigned before farms and mines; lower construction priority if fields are starving.</p><p>Quarries and Iron Mines must sit directly beside a deposit. Woodcutters and Foresters need a real grove: three trees within two tiles.</p><h3>Before winter</h3><p>Wheat fields and orchards rest in winter. Protect grain in granaries and fruit in produce stores. Keep homes close to roads and wells, away from kiln smoke. A Treasure Room enables taxes.</p><h3>Controls</h3><p>Drag or WASD to pan · right drag to orbit and tilt · wheel to zoom · Q / E to turn · Home to center · Space to pause · 1 / 2 / 3 for speed. Click the map to travel.</p>${btn('military', 'Preparing for raids')}`,
+      )
+    case 'person': {
+      const p = s.people.find((p) => p.id === u.id)
+      if (!p) return frame('Resident', 'This resident has left.')
+      return frame(
+        p.name,
+        `${row('Health', `${Math.ceil(p.hp)}%${p.sick ? ' · sick' : ''}`)}${row('Diet variety', variety(s, p) + ' / 3')}${row('Happiness', p.joy + '%')}${row('Home', book[s.buildings[p.home]?.type]?.name || 'Homeless')}${row('Work', p.archer ? 'Archer' : p.guard ? 'Guard' : book[s.buildings[p.job]?.type]?.name || 'Available')}${row('Activity', p.status)}${row('Meal due', Math.max(0, Math.ceil(p.meal - s.time)) + 's')}${row('Cargo', amounts(p.cargo) || 'None')}${btn('locate:' + p.i, 'Find resident')}${enlisted(p) ? btn('dismiss:' + p.id, 'Return to civilian work') : ''}`,
+      )
+    }
+    case 'tile': {
+      const a = s.tiles[u.id]
+      if (a.kind === 'grass')
+        return frame(
+          soilName(s, u.id) + ' soil',
+          `<p>Dark green plots yield more food. Barren soil requires a staffed reservoir.</p>${btn('group:Food', 'Open Food')}`,
+        )
+      const info =
+        a.kind === 'tree'
+          ? 'Woodcutters must be placed beside a grove: 3 trees within 2 tiles, touching the hut footprint. Foresters need the same grove to replant it.'
+          : a.kind === 'rock'
+            ? 'A Quarry must touch a stone deposit (including diagonally). Large Quarries also need an adjacent deposit.'
+            : 'An Iron Mine must touch an ore deposit (including diagonally). Large Iron Mines also need an adjacent deposit.'
+      return frame(
+        a.kind === 'rock' ? 'Stone deposit' : a.kind === 'tree' ? 'Woodland' : 'Iron deposit',
+        row('Remaining', a.left) + `<p>${info}</p>` +
+          (a.kind === 'tree' ? btn('cut:' + u.id, 'Fell this tree') : '') +
+          btn('group:Industry', 'Open Industry'),
+      )
+    }
+    case 'building': {
+      const b = s.buildings[u.id]
+      if (!b) return frame('Ruins', 'This building has been lost.')
+      const d = book[b.type],
+        workers = s.people.filter((p) => p.job === b.id || enlisted(p) === b.id),
+        level = b.level
+      let text =
+        `<p>${describe(d)}</p>` +
+        row('Condition', `${Math.ceil(b.hp)} / ${d.hp * level}${b.fire ? ' · On fire' : ''}`) +
+        bar(b.hp, d.hp * level)
+      if (!ready(b)) {
+        text +=
+          row(b.staff ? 'Building' : 'Awaiting builder', Math.ceil(b.work) + 's labor') +
+          bar(d.work - b.work, d.work) +
+          (b.loads?.length ? row('Awaiting deliveries', b.loads.map((l) => `${l.n} ${l.k}`).join(' · ')) : '') +
+          row('Builders', `${b.staff} / ${crewTarget(b)} of ${crewMax(b)} ${btn('crew:-:' + b.id, '−', 'Remove a builder', 'tiny', crewTarget(b) <= 0)}${btn('crew:+:' + b.id, '+', 'Add a builder', 'tiny', crewTarget(b) >= crewMax(b) && b.staff >= crewMax(b))}`)
+      } else {
+        if (d.beds) text += row('Occupied beds', `${b.residents} / ${d.beds * level}`)
+        if (d.beds) {
+          const h = neighborhood(s, b)
+          text +=
+            row('Road', h.street ? 'Yes' : 'No') +
+            row('Neighbors', h.neighbor ? 'Yes' : 'No') +
+            row('Heating', h.warm ? 'Warm' : 'Needs charcoal') +
+            row('Kiln smoke', h.smoke ? 'Nearby' : 'Clear')
+        }
+        if (d.range) text += row('Current range', reach(b) + ' tiles')
+        if (d.grass) text += row('Crop per batch', harvest(s, b))
+        if (b.type === 'keep') text += btn('jobs', 'Job priority') + btn('council', 'Town council')
+        if (b.type === 'cemetery') text += row('Burials', `${b.burials || 0} / ${book.cemetery.burialCap || 9}`)
+        if (b.type === 'dock')
+          text +=
+            s.ship?.until > s.time
+              ? row('Orders left', s.ship.orders) +
+                btn('trade:sell', 'Sell 6 charcoal · gain 4 gold') +
+                btn('trade:buy', 'Buy 8 stone · pay 5 gold')
+              : '<p>Staff the dock for a merchant visit every two days.</p>'
+        if (d.store)
+          text +=
+            row('Stored', `${count(b.stock)} / ${capacity(b)}`) + `<p>${amounts(b.stock) || 'Empty'}</p>`
+        if (d.jobs)
+          text +=
+            row('Staff', `${b.staff} / ${crewTarget(b)} of ${crewMax(b)} ${btn('crew:-:' + b.id, '−', 'Remove a worker', 'tiny', crewTarget(b) <= 0)}${btn('crew:+:' + b.id, '+', crewTarget(b) >= crewMax(b) && b.staff >= crewMax(b) ? 'Already at maximum crew' : 'Add a worker', 'tiny', crewTarget(b) >= crewMax(b) && b.staff >= crewMax(b))}`) +
+            btn('toggle', b.paused ? 'Resume work' : 'Pause work')
+        if (d.cycle)
+          text +=
+            row('Current batch', Math.round((100 * b.progress) / d.cycle) + '%') + bar(b.progress, d.cycle)
+        if (['barracks', 'archery'].includes(b.type))
+          text += btn(
+            'recruit',
+            b.type === 'archery'
+              ? b.active
+                ? 'Train archer · 8 gold, 1 tool'
+                : 'Waiting for an instructor'
+              : 'Recruit guard · 8 gold, 1 tool',
+            '',
+            '',
+            b.type === 'archery' && !b.active,
+          )
+        if (b.type === 'square')
+          text +=
+            s.festival > s.time
+              ? row('Festival', Math.ceil(s.festival - s.time) + 's left')
+              : btn('festival', `Hold festival · ${rules.festival.gold} gold`)
+        if (['throne', 'bigtreasure'].includes(b.type)) text += btn('council', 'Set tax rate')
+        if (b.hp < d.hp * level || b.fire) text += btn('repair', 'Repair · 3 wood')
+        if ((d.beds || d.store || d.range || d.out || b.type === 'wall') && level === 1)
+          text += btn('upgrade', 'Upgrade ×2 · 8 wood, 5 stone')
+        if (level > 1) text += '<p>Level II · double capacity, yield or damage and durability.</p>'
+      }
+      text += people(workers)
+      if (d.beds) text += people(s.people.filter((p) => p.home === b.id))
+      if (b.type !== 'keep')
+        text += btn(
+          b.work ? 'remove' : 'warnremove',
+          icon('Trash2') + (b.work ? ' Cancel & refund' : ' Demolish'),
+          '',
+          'danger',
+        )
+      return frame(d.name, text)
+    }
+  }
+  return ''
+}
+function modal(s, u) {
+  const back = btn(u.back || 'menu', 'Back')
+  const kingdom = (s.kingdom || 'Tidehold').replace(/[<>&]/g, '')
+  const saved = u.back === 'mainmenu' ? (() => { try { return !!localStorage.getItem(slot) } catch { return false } })() : false
+  const cfg = u.newGame || { name: 'Tidehold', mode: 'Summon', woods: 1, seed: '' }
+  switch (u.modal) {
+    case 'mainmenu':
+      return `<div class="main-menu"><div class="menu-crest">${crest}</div><h1>Tidehold</h1><p class="menu-tag">Plant one banner. Raise a kingdom.</p><div class="menu-buttons">${btn('newgame', icon('Flag') + ' <span>New Game</span>', '', 'primary menu-main')}${btn('mainload', icon('FolderOpen') + ' <span>Load Saved Kingdom</span>', '', 'menu-btn', !saved)}${btn('mainsettings', icon('Settings') + ' <span>Settings</span>', '', 'menu-btn')}${btn('mainguide', icon('BookOpen') + ' <span>Field Guide</span>', '', 'menu-btn')}</div><div class="menu-rule"></div><p class="menu-foot">Choose an island. Land five settlers. Build everything else.<br><small>115 researched building entries · original Three.js world</small></p></div>`
+    case 'menu':
+      return `<div class="menutitle">${crest}<h1>${kingdom}</h1><small>${s.mode} · Day ${day(s)} · Seed ${s.initialSeed}</small></div>${s.lost ? `<p>${s.lost}</p>` : btn('resume', icon('Play') + ' Resume', '', 'primary') + btn('save', icon('Save') + ' Save kingdom')}${btn('load', icon('FolderOpen') + ' Load saved kingdom')}${btn('new', icon('Flag') + ' New kingdom')}${btn('settings', icon('Settings') + ' Settings')}${btn('guide', icon('BookOpen') + ' Field guide')}`
+    case 'new':
+      return `<div class="newgame-head"><h2>New Game</h2><p>Name your kingdom and choose how dangerous the coast will be. Next, explore a real archipelago and place your Keep on the island you like best.</p></div><label>Kingdom name<input id="kingdom" type="text" maxlength="24" value="${String(cfg.name).replace(/"/g, '&quot;')}" placeholder="Tidehold"></label><label>Difficulty<select id="mode"><option ${cfg.mode === 'Paxlon' ? 'selected' : ''}>Paxlon</option><option ${cfg.mode === 'Summon' ? 'selected' : ''}>Summon</option><option ${cfg.mode === 'Vintar' ? 'selected' : ''}>Vintar</option></select></label><p class="tiny-help">Paxlon has no scheduled raids. Summon is the standard experience. Vintar brings larger fleets sooner.</p><label>Land character<select id="woods"><option value="1" ${cfg.woods == 1 ? 'selected' : ''}>Mixed groves</option><option value="1.55" ${cfg.woods == 1.55 ? 'selected' : ''}>Dense forest</option><option value="0.6" ${cfg.woods == 0.6 ? 'selected' : ''}>Open country</option></select></label><label>World seed <small>(optional — leave blank for a random map)</small><input id="worldseed" type="number" min="1" max="999999" value="${cfg.seed || ''}" placeholder="Random"></label><p class="newgame-note">You begin with <b>five settlers</b>, an unfinished <b>Keep</b>, and landing supplies. You must build hovels, roads, farms and everything else yourself.</p>${btn('startworld', icon('Compass') + ' Explore the islands →', '', 'primary')}${back}`
+    case 'settings':
+      return `<h2>Settings</h2>${btn('sound', 'Sound effects · ' + (u.sound ? 'On' : 'Off'))}${btn('cycle', 'Day & night · ' + (u.cycle ? 'On' : 'Off'))}${btn('shadows', 'Shadows · ' + (u.shadows ? 'On' : 'Off'))}${back}`
+    case 'remove':
+      return `<h2>Demolish?</h2><p>Stored goods and building materials will be lost. Workers will be reassigned.</p>${btn('remove', 'Demolish', '', 'danger') + btn('cancel', 'Keep building')}`
+    case 'war':
+      return `<h2>Declare war?</h2><p>Greyhaven will send troops until a peace treaty is signed.</p>${btn('deal:war', 'Declare war', '', 'danger') + btn('cancel', 'Cancel')}`
+    case 'load':
+      return `<h2>Load save?</h2><p>This replaces unsaved progress in the current settlement.</p>${btn('restore', 'Load kingdom', '', 'primary') + back}`
+    case 'overwrite':
+      return `<h2>Replace save?</h2><p>This browser stores one kingdom at a time.</p>${btn('write', 'Replace save', '', 'primary') + back}`
+    default:
+      return ''
+  }
+}
+function fleet(s) {
+  const p = fleetPeriod(s.mode)
+  return !isFinite(p) ? 'None' : Math.ceil(p - (s.time % p)) + 's'
+}
+const cost = (d) =>
+  Object.entries(d.cost)
+    .map(([k, n]) => pic(k) + n)
+    .join(' ')
+const replace = (id, html) => {
+  const el = $(id)
+  if (el._old !== html) {
+    el._old = html
+    el.innerHTML = html
+  }
+}
+export function setup() {
+  $('ui').innerHTML =
+    `<div id="title" class="plate"></div><div id="goods" class="plate"></div><div id="nav" class="plate">${ib('help', 'CircleHelp', 'Field guide') + ib('log', 'Bell', 'Chronicle') + ib('menu', 'Menu', 'Game menu')}</div><div id="goal"></div><div id="clock" class="plate"></div><div id="dock" class="plate"></div><section id="side" class="plate"></section><section id="tray" class="plate"></section><aside id="map"><button id="mapbtn" aria-label="Explore map"><canvas width="192" height="192" id="mini"></canvas></button><span id="north">N</span>${ib('home', 'Castle', 'Return to Tidehall', 'home')}</aside><div id="markers"></div><div id="hint"></div><div id="toast" role="status"></div><div id="veil"><section id="modal" role="dialog" class="plate"></section></div><div id="landing" aria-hidden="true"><div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div><div class="cloud c4"></div><div class="landing-copy"><small>LANDFALL</small><b id="landing-name">Tidehold</b><span>Five settlers · one banner · an unfinished Keep</span></div></div><div id="placeui"><div class="place-title plate"><span class="place-crest">${crest}</span><span><strong id="place-name">Tidehold</strong><small>An Unpopulated Land</small></span></div><div class="place-banner">Build your Keep near fertile land, trees, and stone.</div><div class="place-controls">${btn('backsetup', 'Back to setup')}</div><div class="place-foot"><div id="placehint" class="place-hint plate"></div><div class="place-keys"><span><b>LMB</b> Place Keep</span><span><b>R</b> Rotate</span><span><b>Drag / WASD</b> Move</span><span><b>Wheel</b> Zoom</span><span><b>Esc</b> Back</span></div></div></div>`
+}
+export function renderUI(s, u, v) {
+  const t = stock(s),
+    n = s.people.length,
+    season = ['Spring', 'Summer', 'Autumn', 'Winter'][Math.floor(s.time / rules.season) % 4],
+    year = Math.floor(s.time / (rules.season * 4)) + 1
+  const kingdom = (s.kingdom || 'Tidehold').replace(/[<>&]/g, '')
+  document.title = `${kingdom} · Tidehold`
+  replace(
+    'title',
+    btn(
+      'council',
+      `${crest}<span><strong>${kingdom}</strong><small>${s.founding ? 'Landfall' : tier(Math.max(n, s.peak || 0))} · Year ${year}</small></span>`,
+      'Town council',
+    ),
+  )
+  replace(
+    'goods',
+    metric('wood', t.wood, 'Wood') +
+      metric('stone', t.stone, 'Stone') +
+      metric('food', meals(t), 'Meals') +
+      metric('gold', t.gold, 'Gold') +
+      metric('people', `${n}<em>/${beds(s)}</em>`, 'Population', 'council') +
+      metric('joy', s.joy + '%', 'Happiness', 'council'),
+  )
+  const goal = objective(s),
+    warn = s.enemies.length || parseInt(fleet(s)) <= 45
+  const issue =
+    meals(t) < n
+      ? 'Food running low'
+      : s.wants?.tavern
+        ? 'Peasants want a Tavern'
+        : s.wants?.faith
+          ? 'Build a Church or Library'
+          : s.people.some((p) => p.status === 'Storage full or blocked')
+            ? 'Check storage access'
+            : s.people.some((p) => p.status === 'No path')
+              ? 'Blocked path'
+              : s.people.some((p) => p.sick)
+                ? 'Illness in town'
+                : ''
+  const quest =
+    u.hideGoal || u.panel || !goal
+      ? ''
+      : `<div class="plate quest">${ib('hideGoal', 'X', 'Hide objective', 'hide')}${icon('Flag')}<div><small>Town objective</small><b>${goal[1]}</b>${bar(goal[3], 1)}<span>${goal[2]}</span></div></div>`
+  replace(
+    'goal',
+    warn
+      ? btn(
+          'military',
+          icon('Swords') + (s.enemies.length ? `${s.enemies.length} invaders!` : `Fleet in ${fleet(s)}`),
+          '',
+          'plate alarm',
+        )
+      : issue
+        ? btn(
+            issue === 'Check storage access' ? 'ledger' : 'council',
+            icon('CircleAlert') + issue,
+            '',
+            'plate alarm',
+          )
+        : quest,
+  )
+  replace(
+    'clock',
+    `<div class="date">${icon(['Rain', 'Storm'].includes(s.weather) ? 'CloudRain' : s.time % 60 > 43 ? 'Moon' : 'Sun')}<div>${season}, Day ${day(s)}<small>${u.speed && !u.modal ? s.weather : 'Paused'} · ${s.mode}</small></div></div><div class="speeds">${ib('speed:0', 'Pause', 'Pause', 'speed ' + (!u.speed ? 'on' : ''))}${[1, 2, 4].map((a, i) => btn('speed:' + a, icon(i === 0 ? 'Play' : 'FastForward') + (i === 2 ? '<small>4</small>' : ''), a + '× speed', 'speed ' + (a === u.speed ? 'on' : ''))).join('')}</div>`,
+  )
+  replace(
+    'dock',
+    s.founding
+      ? `<div class="founding-guide"><b>Five settlers · ${rules.founding.wood} wood · ${rules.founding.bread} bread</b><small>Look for trees, dark green soil and pale stone.</small></div>`
+      : groups
+          .map((g) =>
+            btn('group:' + g, `${pic(g)}<span>${g}</span>`, g, 'category ' + (u.group === g ? 'chosen' : '')),
+          )
+          .join('') +
+          `<div class="divider"></div><div class="acts">${ib('ledger', 'ScrollText', 'Stores and trade')}${ib('military', 'Swords', 'Coast guard')}${ib('diplomacy', 'Handshake', 'Diplomacy')}</div>`,
+  )
+  const choices = Object.values(book).filter((d) => d.group === u.group && d.type !== 'keep')
+  const tray =
+    u.group && !u.type && !s.founding
+      ? `<div class="head"><h2>${u.group}</h2>${ib('close', 'X', 'Close')}</div><div class="cards">${choices.map((d) => {
+          const missing = d.requires && !hasBuilding(s, d.requires)
+          const locked = s.peak < d.unlock || missing
+          return btn('build:' + d.type, `<b>${d.name}</b><span>${missing ? 'Needs ' + book[d.requires].name : cost(d) || 'Free'}</span><small>${s.peak < d.unlock ? 'At ' + d.unlock + ' residents' : d.w + '×' + d.d + ' · ' + d.jobs + ' staff'}</small>`, describe(d), 'card', locked)
+        }).join('')}</div>`
+      : ''
+  replace('tray', tray)
+  replace('side', panel(s, u, t))
+  const d = book[u.type]
+  replace(
+    'hint',
+    d
+      ? `<div class="plate buildhint"><div><b>${d.name} · ${size(d, u.rot).join('×')}</b><small>${amounts(d.cost) || 'Free'} · ${d.work}s ${u.detail || ''}</small></div>${ib('rotate', 'RotateCw', 'Rotate (R)')}${s.founding ? '' : ib('close', 'X', 'Cancel (Esc)')}<p class="${u.reason ? 'bad' : ''}">${u.reason || (s.founding ? 'Click to found your kingdom' : u.type === 'cut' ? 'Click trees to mark · Esc to finish' : 'Click to place · R rotate · Shift repeat')}</p></div>`
+      : '',
+  )
+  if (u.choosing) {
+    const pn = $('place-name')
+    if (pn && pn.textContent !== (s.kingdom || 'Tidehold')) pn.textContent = s.kingdom || 'Tidehold'
+    replace('placehint', `<span class="${u.reason ? 'bad' : ''}">${u.reason || 'Click an open patch of land to build your Keep here.'}</span>`)
+  }
+  const modalEl = $('modal')
+  modalEl.className = 'plate' + (u.modal === 'mainmenu' ? ' mainmenu' : '')
+  $('veil').hidden = !u.modal
+  // Keep live form fields from being rebuilt by the HUD ticker while the player is typing.
+  const keepModal = u.modal === 'new' && $('kingdom')
+  if (!keepModal) replace('modal', modal(s, u))
+  drawMap(s, v)
+}
+export function renderMarkers(s, v) {
+  const el = $('markers')
+  if (!el) return
+  let html = ''
+  if (!s || s.founding) {
+    if (el._html !== '') { el._html = ''; el.innerHTML = '' }
+    return
+  }
+  for (const p of s.people) {
+    const needsHome = !p.home
+    const hungry = !needsHome && (p.status === 'Hungry' || s.time >= p.meal)
+    if (!needsHome && !hungry) continue
+    const [x, y] = v.project(X(p.i) + 0.5, (s.tiles[p.i]?.h || 0.32) + 1.02, Z(p.i) + 0.5)
+    if (x < -30 || y < -30 || x > innerWidth + 30 || y > innerHeight + 30) continue
+    const label = needsHome ? 'Needs a home' : 'Hungry'
+    html += `<div class="person-alert ${needsHome ? 'home' : 'food'}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px" title="${label}" aria-label="${label}">${icon(needsHome ? 'House' : 'Utensils')}</div>`
+  }
+  if (el._html !== html) {
+    el._html = html
+    el.innerHTML = html
+  }
+}
+function drawMap(s, v) {
+  const ctx = $('mini').getContext('2d')
+  ctx.fillStyle = '#318899'
+  ctx.fillRect(0, 0, 192, 192)
+  s.tiles.forEach((t, i) => {
+    if (!t.h && !t.b) return
+    ctx.fillStyle = t.b
+      ? '#f4d299'
+      : { tree: '#326944', grass: '#84ab59', sand: '#edce8c', cliff: '#938675', rival: '#bc6aad' }[t.kind] ||
+        '#d6c4a1'
+    ctx.fillRect(X(i) * 3, Z(i) * 3, 3, 3)
+  })
+  ctx.fillStyle = '#f03425'
+  for (const e of s.enemies) ctx.fillRect(X(e.i) * 3 - 2, Z(e.i) * 3 - 2, 7, 7)
+  ctx.save()
+  ctx.translate(v.focus.x * 3 + 1.5, v.focus.z * 3 + 1.5)
+  ctx.rotate(-v.angle)
+  ctx.strokeStyle = '#fff'
+  ctx.lineWidth = 2.5
+  const w = v.cam.right * 3,
+    h = v.cam.top * 4
+  ctx.strokeRect(-w, -h, w * 2, h * 2)
+  ctx.restore()
+}

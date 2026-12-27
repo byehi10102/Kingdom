@@ -1,0 +1,599 @@
+import '@fontsource/cinzel/latin-700.css'
+import '@fontsource-variable/nunito-sans/wght.css'
+import './style.css'
+import { view } from './view.js'
+import { scenery } from './models.js'
+import { game, tick, restore, diplomacy, found, merchant } from './game.js'
+import { book, rules } from './catalog.js'
+import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach } from './town.js'
+import { assign, recruit, priorities, adjustCrew, autofillJobs } from './people.js'
+import { celebrate } from './council.js'
+import { index, X, Z } from './world.js'
+import { setup, renderUI, slot, renderMarkers } from './ui.js'
+const $ = (id) => document.getElementById(id),
+  canvas = $('world'),
+  v = view(canvas),
+  draw = scenery(v)
+setup()
+const u = {
+  speed: 0,
+  prior: 1,
+  modal: 'mainmenu',
+  back: 'mainmenu',
+  choosing: false,
+  newGame: null,
+  landing: null,
+  panel: '',
+  group: '',
+  type: '',
+  rot: 0,
+  reason: '',
+  cycle: true,
+  shadows: true,
+  sound: true,
+}
+let s = game(),
+  dirty = true,
+  accum = 0,
+  last = performance.now(),
+  hudTime = 0,
+  lastMarkers = 0,
+  pointer,
+  drag,
+  timer,
+  audio
+const keys = new Set()
+function ping(value = 520) {
+  if (!u.sound || !window.AudioContext) return
+  audio ??= new AudioContext()
+  const tone = audio.createOscillator(),
+    volume = audio.createGain(),
+    now = audio.currentTime
+  tone.frequency.value = value
+  tone.frequency.exponentialRampToValueAtTime(value * 0.55, now + 0.06)
+  volume.gain.setValueAtTime(0.035, now)
+  volume.gain.exponentialRampToValueAtTime(0.0001, now + 0.105)
+  tone.connect(volume).connect(audio.destination)
+  tone.start()
+  tone.stop(now + 0.11)
+}
+function notice(msg) {
+  $('toast').textContent = msg
+  $('toast').classList.add('visible')
+  clearTimeout(timer)
+  timer = setTimeout(() => $('toast').classList.remove('visible'), 3400)
+}
+function close() {
+  Object.assign(u, {
+    group: '',
+    panel: '',
+    type: s.founding ? 'keep' : '',
+    reason: '',
+    detail: '',
+    id: 0,
+    rot: 0,
+  })
+  dirty = true
+}
+function show(panel, id) {
+  close()
+  u.panel = panel
+  u.id = id
+}
+function center(i = s.capital) {
+  v.focus.set(X(i), 0, Z(i))
+  v.update()
+  dirty = true
+}
+function stopChoosing() {
+  u.choosing = false
+  $('ui').classList.remove('choosing')
+}
+function swap(state) {
+  s = state
+  clearTimeout(timer)
+  $('toast').classList.remove('visible')
+  pointer = null
+  close()
+  stopChoosing()
+  u.modal = ''
+  u.landing = null
+  u.speed = s.founding ? 0 : 1
+  u.hideGoal = false
+  accum = 0
+  center()
+}
+const CHOOSE_POSE = { zoom: 46, tilt: 0.82, angle: 0.56 }
+function startChoosing() {
+  u.choosing = true
+  u.modal = ''
+  u.speed = 0
+  u.type = 'keep'
+  u.rot = 0
+  u.reason = ''
+  u.detail = ''
+  v.setPose({ x: 31.5, z: 31.5, ...CHOOSE_POSE })
+  $('ui').classList.add('choosing')
+  dirty = true
+}
+function startLanding(name, site) {
+  // Descend from wherever the player was looking on the map to the Keep site, through the clouds.
+  u.landing = { start: performance.now(), center: site, name, from: v.pose() }
+  const el = $('landing')
+  $('landing-name').textContent = name
+  el.classList.remove('active')
+  void el.offsetWidth
+  el.style.opacity = '1'
+  el.classList.add('active')
+  u.speed = 0
+}
+function action(cmd) {
+  const parts = cmd.split(':'),
+    a = parts[0],
+    val = parts[1],
+    extra = parts[2],
+    b = s.buildings[u.id]
+  dirty = true
+  switch (a) {
+    case 'help':
+    case 'military':
+    case 'ledger':
+    case 'council':
+    case 'jobs':
+    case 'log':
+    case 'diplomacy':
+      show(u.panel === a ? '' : a)
+      break
+    case 'guide':
+      u.modal = ''
+      show('help')
+      break
+    case 'mainguide':
+      u.modal = ''
+      show('help')
+      break
+    case 'mainmenu':
+      stopChoosing()
+      u.modal = 'mainmenu'
+      u.back = 'mainmenu'
+      break
+    case 'newgame':
+      stopChoosing()
+      u.back = 'mainmenu'
+      u.modal = 'new'
+      break
+    case 'menu':
+      stopChoosing()
+      u.back = 'menu'
+      u.modal = 'menu'
+      break
+    case 'backsetup':
+    case 'new':
+      stopChoosing()
+      if (u.modal === 'menu') u.back = 'menu'
+      u.modal = 'new'
+      break
+    case 'settings':
+      if (u.modal === 'menu') u.back = 'menu'
+      u.modal = 'settings'
+      break
+    case 'mainsettings':
+      u.back = 'mainmenu'
+      u.modal = 'settings'
+      break
+    case 'mainload':
+      try {
+        if (localStorage.getItem(slot)) { u.back = 'mainmenu'; u.modal = 'load' }
+        else notice('No save in this browser yet.')
+      } catch { notice('Browser storage is unavailable.') }
+      break
+    case 'resume':
+    case 'cancel':
+      u.modal = ''
+      break
+    case 'save':
+    case 'load':
+    case 'write':
+    case 'restore': {
+      try {
+        const old = localStorage.getItem(slot)
+        if (a === 'load') {
+          if (old) { u.back = 'menu'; u.modal = 'load' }
+          else notice('No save in this browser yet.')
+          break
+        }
+        if (a === 'save' && old) {
+          u.back = 'menu'
+          u.modal = 'overwrite'
+          break
+        }
+        if (a === 'restore') {
+          swap(restore(old))
+          notice('Kingdom restored.')
+          break
+        }
+        localStorage.setItem(slot, JSON.stringify(s))
+        u.modal = ''
+        notice('Kingdom saved in this browser.')
+      } catch {
+        notice('Save unavailable. Check your browser storage or save data.')
+      }
+      break
+    }
+    case 'sound':
+    case 'cycle':
+    case 'shadows':
+      u[a] = !u[a]
+      v.renderer.shadowMap.enabled = u.shadows
+      break
+    case 'startworld': {
+      const name = ($('kingdom')?.value || 'Tidehold').trim().slice(0, 24) || 'Tidehold'
+      const mode = $('mode')?.value || 'Summon', woods = +$('woods')?.value || 1
+      const raw = Number($('worldseed')?.value || 0)
+      if (raw && (!Number.isInteger(raw) || raw < 1 || raw > 999999)) { notice('World seed must be 1–999999, or leave it blank.'); break }
+      u.newGame = { name, mode, woods, seed: raw || '' }
+      const seed = raw || Math.ceil(Math.random() * 999999)
+      const next = game(seed, mode, woods, true)
+      next.kingdom = name
+      swap(next)
+      startChoosing()
+      break
+    }
+    case 'hideGoal':
+      u.hideGoal = true
+      break
+    case 'home':
+      center()
+      break
+    case 'locate':
+      center(+val)
+      break
+    case 'speed':
+      if (u.speed) u.prior = u.speed
+      u.speed = +val
+      break
+    case 'group': {
+      const g = u.group
+      close()
+      if (g !== val) u.group = val
+      break
+    }
+    case 'build':
+      if (s.founding) return
+      u.type = val
+      u.rot = 0
+      break
+    case 'rotate':
+      u.rot = (u.rot + 1) % 4
+      break
+    case 'close':
+      close()
+      break
+    case 'person':
+      show('person', +val)
+      break
+    case 'drop':
+      discard(s, val)
+      break
+    case 'cut':
+      if (place(s, 'cut', +val)) {
+        assign(s)
+        close()
+        notice('Tree marked for cutting.')
+      }
+      break
+    case 'tax':
+      if (!hasTreasury(s)) notice('Build a Treasure Room before collecting taxes.')
+      else s.tax = Math.min(rules.taxMax || 60, Math.max(0, s.tax + Number(val)))
+      break
+    case 'festival':
+      notice(
+        celebrate(s, b)
+          ? 'Festival started. Visitors arrive in two days.'
+          : 'Needs 50 gold and an available square.',
+      )
+      break
+    case 'priority': {
+      const order = (s.priorities ??= [...priorities]),
+        i = order.indexOf(val)
+      if (i > 0) {
+        ;[order[i - 1], order[i]] = [order[i], order[i - 1]]
+        assign(s)
+      }
+      break
+    }
+    case 'prioritydown': {
+      const order = (s.priorities ??= [...priorities]),
+        i = order.indexOf(val)
+      if (i >= 0 && i < order.length - 1) {
+        ;[order[i + 1], order[i]] = [order[i], order[i + 1]]
+        assign(s)
+      }
+      break
+    }
+    case 'crew': {
+      const workplace = s.buildings[+extra]
+      if (!workplace || !adjustCrew(s, workplace, val === '+' ? 1 : -1))
+        notice(val === '+' ? 'Already at maximum crew.' : 'That workplace has no assigned worker.')
+      break
+    }
+    case 'autofill':
+      autofillJobs(s)
+      notice('Crew targets reset to full staffing.')
+      break
+    case 'trade':
+      notice(merchant(s, val) ? 'Trade complete.' : 'Check supplies, storage and dock staff.')
+      break
+    case 'toggle':
+      if (b) {
+        b.paused = !b.paused
+        assign(s)
+      }
+      break
+    case 'recruit':
+      if (!recruit(s, b)) notice('Needs a free worker, 8 gold, 1 tool and a vacant post.')
+      break
+    case 'dismiss': {
+      const p = s.people.find((p) => p.id === +val)
+      if (p) p.guard = p.archer = 0
+      assign(s)
+      break
+    }
+    case 'warnremove':
+      u.modal = 'remove'
+      break
+    case 'remove': {
+      const previous = s.log[0]
+      if (b) remove(s, b)
+      if (s.log[0] !== previous) notice(s.log[0].text)
+      assign(s)
+      u.modal = ''
+      close()
+      break
+    }
+    case 'war':
+    case 'warnwar':
+      u.modal = 'war'
+      break
+    case 'deal':
+      u.modal = ''
+      if (!diplomacy(s, val)) notice('Check gold, supplies and storage space.')
+      break
+    case 'upgrade':
+    case 'repair':
+      if (b && !improve(s, b, a === 'repair')) notice('Insufficient materials.')
+      break
+  }
+}
+$('ui').onclick = (e) => {
+  const cmd = e.target.closest('[data-act]')?.dataset.act
+  if (cmd) {
+    action(cmd)
+    ping()
+  }
+}
+$('mapbtn').onclick = (e) => {
+  const r = $('mini').getBoundingClientRect(),
+    i = index(
+      Math.floor(((e.clientX - r.left) * 64) / r.width),
+      Math.floor(((e.clientY - r.top) * 64) / r.height),
+    )
+  if (i >= 0) center(i)
+}
+function target(e) {
+  return v.pick(e.clientX, e.clientY, u.type === 'bridge' ? 0 : 0.32)
+}
+function click(e) {
+  if (u.landing) return
+  const i = target(e)
+  if (u.type) {
+    const err = invalid(s, u.type, i, u.rot)
+    if (err) {
+      notice(err)
+      return
+    }
+    if (s.founding) {
+      if (found(s, i, u.rot)) {
+        stopChoosing()
+        close()
+        dirty = true
+        startLanding(s.kingdom || 'Tidehold', s.capital)
+      }
+      return
+    }
+    const b = place(s, u.type, i, u.rot)
+    if (!b) return
+    assign(s)
+    ping(240)
+    dirty = true
+    if (!e.shiftKey && !['road', 'wall', 'bridge', 'cut'].includes(u.type)) close()
+    return
+  }
+  if (i < 0) {
+    close()
+    return
+  }
+  const p = s.people.find((p) => p.i === i || p.i === v.pick(e.clientX, e.clientY, 0.62))
+  const tile = s.tiles[i],
+    b = s.buildings[tile.b]
+  if (p && (!b || book[b.type].pass)) {
+    show('person', p.id)
+    return
+  }
+  if (b) {
+    show('building', b.id)
+    return
+  }
+  for (const y of [1, 1.65, 2.3]) {
+    const hit = s.buildings[s.tiles[v.pick(e.clientX, e.clientY, y)]?.b]
+    if (
+      hit &&
+      !book[hit.type].pass &&
+      (y < 1.6 || ['keep', 'tower', 'church', 'mill', 'cathedral'].includes(hit.type))
+    ) {
+      show('building', hit.id)
+      return
+    }
+  }
+  if (tile.left || tile.kind === 'grass') show('tile', i)
+  else if (tile.kind === 'rival') show('diplomacy')
+  else close()
+}
+canvas.onpointerdown = (e) => {
+  if (u.landing) return
+  canvas.setPointerCapture(e.pointerId)
+  drag = { x: e.clientX, y: e.clientY, b: e.button, moved: false }
+}
+canvas.onpointermove = (e) => {
+  pointer = e
+  if (!drag) return
+  if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.moved = true
+  if (!drag.moved) return
+  if (drag.b === 2 || drag.b === 1) v.move(0, 0, -e.movementX * 0.008, 1, e.movementY * 0.005)
+  else v.move(-e.movementX, -e.movementY)
+}
+canvas.onpointerup = (e) => {
+  if (drag && !drag.moved) {
+    if (drag.b === 2) close()
+    else click(e)
+  }
+  drag = null
+}
+canvas.onpointercancel = () => {
+  drag = null
+}
+canvas.onpointerleave = () => {
+  pointer = null
+}
+canvas.oncontextmenu = (e) => e.preventDefault()
+canvas.onwheel = (e) => {
+  if (u.landing) return
+  e.preventDefault()
+  v.move(0, 0, 0, Math.exp(e.deltaY * 0.001))
+}
+window.onkeydown = (e) => {
+  if (u.landing) return
+  if (e.key === 'Escape') {
+    if (u.choosing) action('new')
+    else if (u.modal) {
+      if (u.modal === 'mainmenu') return
+      if (u.modal === 'menu') action('resume')
+      else if (['new', 'settings', 'load', 'overwrite'].includes(u.modal)) action(u.back || 'menu')
+      else action('cancel')
+    } else if (u.panel || u.group || (u.type && !s.founding)) close()
+    else action('menu')
+    return
+  }
+  if (u.modal || e.ctrlKey || e.metaKey || e.altKey) return
+  keys.add(e.code)
+  if (e.repeat) return
+  // While choosing a landing site only camera keys (WASD) and R (rotate the Keep) apply.
+  if (u.choosing) {
+    if (e.code === 'KeyR') action('rotate')
+    return
+  }
+  if (e.code === 'Space') {
+    e.preventDefault()
+    action('speed:' + (u.speed ? 0 : u.prior))
+  }
+  if (e.code === 'KeyR') action('rotate')
+  if (e.code === 'KeyJ' && !s.founding) action('jobs')
+  if (e.code === 'KeyX' && !s.founding) {
+    close()
+    action('build:cut')
+  }
+  if (e.code === 'Home') center()
+  if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) action('speed:' + 2 ** (Number(e.code.at(-1)) - 1))
+}
+window.onkeyup = (e) => keys.delete(e.code)
+window.onblur = () => {
+  keys.clear()
+  drag = null
+}
+document.addEventListener('visibilitychange', () => {
+  last = performance.now()
+})
+const LANDING_FROM = { zoom: 76, tilt: 1.39, angle: -0.55 }
+const LANDING_TO = { zoom: 13.7, tilt: 0.69, angle: 0.56 }
+function frame(now) {
+  const dt = Math.max(0, Math.min(0.5, (now - last) / 1000))
+  last = now
+  if (u.landing) {
+    // Sweep down from the map/clouds onto the Keep site where the player placed it.
+    const t = Math.min(1, (now - u.landing.start) / 2600),
+      e = t * t * (3 - 2 * t),
+      x = X(u.landing.center),
+      z = Z(u.landing.center),
+      from = u.landing.from || { x, z, ...LANDING_FROM },
+      pose = { x: from.x + (x - from.x) * e, z: from.z + (z - from.z) * e }
+    for (const k of ['zoom', 'tilt', 'angle']) pose[k] = from[k] + (LANDING_TO[k] - from[k]) * e
+    v.setPose(pose)
+    $('landing').style.opacity = String(Math.max(0, 1 - Math.max(0, (t - 0.35) / 0.6)))
+    if (t >= 1) {
+      u.landing = null
+      const el = $('landing')
+      el.classList.remove('active')
+      el.style.opacity = '0'
+      u.speed = 1
+      v.setPose({ x, z, ...LANDING_TO })
+      dirty = true
+      notice('Your Keep is under construction. Lay a road and build hovels for your people.')
+    }
+  }
+  if (!u.modal && !u.landing) {
+    const held = (k) => Number(keys.has('Key' + k)),
+      pan = dt * 420
+    if (keys.size)
+      v.move((held('D') - held('A')) * pan, (held('S') - held('W')) * pan, (held('E') - held('Q')) * dt * 1.7)
+    if (!s.founding) accum += dt * u.speed
+    const lastEvent = s.log[0]
+    while (accum >= rules.tick) {
+      tick(s)
+      accum -= rules.tick
+    }
+    if (s.log[0] !== lastEvent) notice(s.log[0].text)
+    if (s.lost) {
+      u.modal = 'menu'
+      dirty = true
+    }
+  }
+  if (u.type) {
+    const i = pointer ? target(pointer) : -1,
+      [w, h] = size(book[u.type], u.rot),
+      err = pointer ? invalid(s, u.type, i, u.rot) : ''
+    const d = book[u.type],
+      detail = i >= 0 && d.grass ? soilName(s, i) : ''
+    v.preview(i, w, h, !err, s.tiles[i]?.h, u.rot, false, d.range || d.radius)
+    if (err !== u.reason || detail !== u.detail) {
+      u.detail = detail
+      u.reason = err
+      dirty = true
+    }
+  } else {
+    const b = u.panel === 'building' && s.buildings[u.id]
+    v.preview(
+      b ? b.i : -1,
+      b?.w || 0,
+      b?.h || 0,
+      true,
+      s.tiles[b?.i]?.h,
+      b?.rot,
+      true,
+      b && (reach(b) || book[b.type].radius),
+    )
+  }
+  if (dirty || now - hudTime > 450) {
+    renderUI(s, u, v)
+    hudTime = now
+    dirty = false
+  }
+  if (now - lastMarkers > 100) {
+    renderMarkers(u.modal || u.landing || u.choosing ? null : s, v)
+    lastMarkers = now
+  }
+  draw(s, accum, now * 0.001, u.cycle)
+  v.render()
+}
+v.renderer.setAnimationLoop(frame)
+// Read-only inspection hook used by the local browser checks and model gallery.
+window.__tidehold = { get state() { return s }, get ui() { return u }, view: v, action, center }

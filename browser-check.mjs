@@ -1,0 +1,227 @@
+import { chromium } from 'playwright-core'
+import assert from 'node:assert/strict'
+const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  const errors = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+  page.setDefaultTimeout(45000)
+  const click = (act) => page.locator(`[data-act="${act}"]`).first().click()
+  const expectText = async (sel, text) => page.locator(sel).filter({ hasText: text }).first().waitFor()
+  const clickWhen = async (text) => {
+    for (let y = 170; y < 720; y += 28) for (let x = 290; x < 1120; x += 28) {
+      if (await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id, { x, y }) !== 'world') continue
+      await page.mouse.move(x, y)
+      await page.waitForTimeout(16)
+      const hint = await page.locator('#hint p').textContent().catch(() => '')
+      if (hint?.includes(text)) { await page.mouse.click(x, y); return { x, y } }
+    }
+    throw Error('No clickable point for ' + text)
+  }
+  // Place the Keep by clicking a tile in the live 3D archipelago; the camera then descends to it.
+  const chooseKeep = async (tx, tz) => {
+    await page.waitForFunction(() => window.__tidehold.ui.choosing === true, null, { timeout: 10000 })
+    const site = await page.evaluate(async ({ tx, tz }) => {
+      const { invalid } = await import('/src/town.js')
+      const s = window.__tidehold.state
+      let best = -1, bd = 1e9
+      for (let i = 0; i < s.tiles.length; i++) {
+        if (invalid(s, 'keep', i)) continue
+        const d = Math.hypot((i % 64) - tx, Math.floor(i / 64) - tz)
+        if (d < bd) { bd = d; best = i }
+      }
+      const x = best % 64, z = Math.floor(best / 64)
+      window.__tidehold.view.setPose({ x: x + 1, z: z + 1, zoom: 13, tilt: 0.8, angle: 0.56 })
+      return { i: best, x, z }
+    }, { tx, tz })
+    await page.waitForTimeout(200)
+    const pos = await page.evaluate((site) => window.__tidehold.view.project(site.x + 1, 0.34, site.z + 1), site)
+    await page.mouse.move(pos[0], pos[1])
+    await page.waitForTimeout(200)
+    assert.equal(await page.evaluate(() => window.__tidehold.ui.reason), '', 'Keep placement preview should be valid here')
+    await page.mouse.click(pos[0], pos[1])
+    await page.waitForFunction(() => !window.__tidehold.ui.choosing, null, { timeout: 8000 })
+    await page.waitForSelector('#landing.active')
+    await page.waitForFunction(() => !window.__tidehold.ui.landing, null, { timeout: 15000 })
+    await page.waitForTimeout(300)
+    return site
+  }
+
+  await page.goto(process.env.GAME_URL || 'http://127.0.0.1:5186', { waitUntil: 'commit' })
+  // Main menu -> New Game form -> real 3D archipelago picker -> landfall on the chosen island.
+  await page.waitForSelector('.main-menu')
+  assert.equal(await page.locator('.main-menu [data-act="newgame"]').count(), 1)
+  await click('newgame')
+  await page.waitForSelector('#kingdom')
+  await page.fill('#kingdom', 'Alderwatch')
+  await page.selectOption('#mode', 'Paxlon')
+  await page.fill('#worldseed', '128')
+  await click('startworld')
+  await page.waitForFunction(() => window.__tidehold.ui.choosing === true)
+  await page.waitForSelector('#placeui', { state: 'visible' })
+  assert.equal(await page.locator('#title').isVisible(), false, 'normal HUD is hidden while choosing a site')
+  assert.equal(await page.locator('#placeui .place-banner').textContent(), 'Build your Keep near fertile land, trees, and stone.')
+  await expectText('#place-name', 'Alderwatch')
+  assert.equal(await page.evaluate(() => window.__tidehold.ui.type), 'keep')
+  // Camera controls work on the live archipelago: WASD pan, wheel zoom and drag pan.
+  const p0 = await page.evaluate(() => window.__tidehold.view.pose())
+  await page.keyboard.down('KeyD'); await page.waitForTimeout(420); await page.keyboard.up('KeyD')
+  const p1 = await page.evaluate(() => window.__tidehold.view.pose())
+  assert(p1.x > p0.x + 2, 'D should pan the map')
+  await page.mouse.move(640, 400); await page.mouse.wheel(0, 380); await page.waitForTimeout(140)
+  const p2 = await page.evaluate(() => window.__tidehold.view.pose())
+  assert(p2.zoom > p1.zoom + 4, 'wheel should zoom out')
+  await page.mouse.move(700, 420); await page.mouse.down(); await page.mouse.move(560, 420, { steps: 6 }); await page.mouse.up()
+  await page.waitForTimeout(100)
+  const p3 = await page.evaluate(() => window.__tidehold.view.pose())
+  assert(Math.abs(p3.x - p2.x) > 1.5, 'drag should pan the map')
+  // Esc backs out to the setup form with the chosen settings kept.
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#kingdom')
+  assert.equal(await page.evaluate(() => window.__tidehold.ui.choosing), false)
+  assert.equal(await page.inputValue('#kingdom'), 'Alderwatch')
+  await click('startworld')
+  // Settle on the eastern island, not the default home island, to prove every island is playable.
+  await chooseKeep(54, 15)
+  const founded = await page.evaluate(() => {
+    const s = window.__tidehold.state, keep = Object.values(s.buildings).find((b) => b.type === 'keep')
+    return { kingdom: s.kingdom, mode: s.mode, keepWork: keep?.work, keep: keep && { x: keep.i % 64, z: Math.floor(keep.i / 64) }, people: s.people.length, housed: s.people.filter((p) => p.home).length, speed: window.__tidehold.ui.speed, buildings: Object.keys(s.buildings).length, reason: window.__tidehold.ui.reason }
+  })
+  assert.equal(founded.kingdom, 'Alderwatch')
+  assert.equal(founded.mode, 'Paxlon')
+  assert(founded.keep.x >= 44 && founded.keep.z <= 26, 'Keep should sit on the eastern island')
+  assert(founded.keepWork > 0, 'Keep must still be under construction at landfall')
+  assert.equal(founded.people, 5)
+  assert.equal(founded.housed, 0, 'settlers arrive without homes')
+  assert.equal(founded.buildings, 1, 'only the unfinished Keep exists at landfall')
+  assert.equal(founded.speed, 1)
+  assert.equal(founded.reason, '')
+  await expectText('#title', 'Alderwatch')
+  await expectText('.quest', 'Finish your Keep')
+  await page.waitForFunction(() => document.querySelectorAll('.person-alert.home').length === 5, null, { timeout: 5000 })
+  await click('speed:0')
+
+  // Job priority and workplace crew controls (Keep is a construction workplace).
+  await page.keyboard.press('j'); await expectText('#side', 'Workplaces')
+  const minusBtn = page.locator('#side [data-act^="crew:-:"]:not([disabled])').first()
+  const crewAct = await minusBtn.getAttribute('data-act'), crewId = +crewAct.split(':')[2]
+  await minusBtn.click(); await page.waitForTimeout(120)
+  assert.equal(await page.evaluate((id) => window.__tidehold.state.buildings[id].limit, crewId), 2)
+  await page.locator(`#side [data-act="crew:+:${crewId}"]`).click(); await page.waitForTimeout(120)
+  assert.equal(await page.evaluate((id) => window.__tidehold.state.buildings[id].limit, crewId), 3)
+  await click('autofill'); await page.waitForTimeout(100)
+  assert((await page.evaluate((id) => window.__tidehold.state.buildings[id].limit ?? null, crewId)) === null)
+  await click('close')
+
+  // First road must grow out from the Keep; place it on the stone side so a quarry can sit within 3 tiles.
+  await click('group:Town'); await click('build:road')
+  const roadTile = await page.evaluate(async () => {
+    const { invalid } = await import('/src/town.js'), { X, Z } = await import('/src/world.js'), s = window.__tidehold.state
+    const cap = s.capital, cx = X(cap), cz = Z(cap)
+    const rocks = s.tiles.map((t, i) => (t.kind === 'rock' ? i : -1)).filter((i) => i >= 0)
+    let best = -1, bd = 1e9
+    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
+      const i = cx + dx + 64 * (cz + dz)
+      if (i < 0 || i >= 4096 || invalid(s, 'road', i)) continue
+      const d = Math.min(...rocks.map((r) => Math.hypot(X(r) - X(i), Z(r) - Z(i))))
+      if (d < bd) { bd = d; best = i }
+    }
+    return best
+  })
+  assert(roadTile >= 0)
+  await page.evaluate((i) => window.__tidehold.center(i), roadTile)
+  await page.waitForTimeout(120)
+  const roadPos = await page.evaluate((i) => { const v = window.__tidehold.view, q = v.cam.position.clone().set((i % 64) + 0.5, 0.34, Math.floor(i / 64) + 0.5).project(v.cam); return [(q.x + 1) * innerWidth / 2, (1 - q.y) * innerHeight / 2] }, roadTile)
+  await page.mouse.move(roadPos[0], roadPos[1]); await page.waitForTimeout(100)
+  await expectText('#hint', 'Click to place')
+  await page.mouse.click(roadPos[0], roadPos[1])
+  const road = await page.evaluate(() => {
+    const b = Object.values(window.__tidehold.state.buildings).find((v) => v.type === 'road')
+    return b ? { id: b.id, work: b.work } : null
+  })
+  assert(road)
+  await click('speed:4')
+  await page.waitForFunction((id) => window.__tidehold.state.buildings[id]?.work === 0, road.id, { timeout: 30000 })
+  await click('speed:0')
+  // The economy is covered by Node tests; top up wood so the quarry preview can afford its 15 wood cost.
+  await page.evaluate(() => { const s = window.__tidehold.state, keep = Object.values(s.buildings).find((b) => b.type === 'keep'); keep.stock.wood = (keep.stock.wood || 0) + 10 })
+  // Resource-source placement rules are visible through the real hover preview.
+  const probe = await page.evaluate(async () => {
+    const { invalid } = await import('/src/town.js'), s = window.__tidehold.state
+    return {
+      bad: s.tiles.findIndex((t, i) => t.kind === 'grass' && !t.b && invalid(s, 'quarry', i).startsWith('Needs an adjacent')),
+      good: s.tiles.findIndex((_, i) => !invalid(s, 'quarry', i)),
+    }
+  })
+  assert(probe.bad >= 0 && probe.good >= 0)
+  await click('group:Industry'); await click('build:quarry')
+  const hoverTile = async (i) => {
+    await page.evaluate((i) => window.__tidehold.center(i), i); await page.waitForTimeout(90)
+    const pos = await page.evaluate((i) => { const v = window.__tidehold.view, p = v.cam.position.clone().set(i % 64 + 0.5, 0.34, Math.floor(i / 64) + 0.5).project(v.cam); return [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2] }, i)
+    await page.mouse.move(pos[0], pos[1]); await page.waitForTimeout(90)
+  }
+  await hoverTile(probe.bad); await expectText('#hint', 'adjacent stone')
+  await hoverTile(probe.good); await expectText('#hint', 'Click to place')
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.__tidehold.center(window.__tidehold.state.capital))
+  await page.waitForTimeout(120)
+
+  // A finished hovel houses the five settlers and clears their "needs a home" markers.
+  await click('group:Town')
+  await click('build:hovel')
+  await clickWhen('Click to place')
+  const site = await page.evaluate(() => {
+    const s = window.__tidehold.state, b = Object.values(s.buildings).find((v) => v.type === 'hovel')
+    return b ? { id: b.id, work: b.work, i: b.i, w: b.w, h: b.h } : null
+  })
+  assert(site && site.work > 0)
+  await click('speed:4')
+  await page.waitForFunction((id) => window.__tidehold.state.buildings[id]?.work === 0, site.id, { timeout: 90000 })
+  await page.waitForFunction(() => window.__tidehold.state.people.every((p) => p.home), null, { timeout: 15000 })
+  await page.waitForFunction(() => document.querySelectorAll('.person-alert.home').length === 0, null, { timeout: 5000 })
+  await page.waitForTimeout(150)
+  // Click the finished model through the normal world picking path.
+  const pos = await page.evaluate(({ i, w, h }) => {
+    const v = window.__tidehold.view, p = v.cam.position.clone().set((i % 64) + (w - 1) / 2 + 0.5, 1.1, Math.floor(i / 64) + (h - 1) / 2 + 0.5).project(v.cam)
+    return [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2]
+  }, site)
+  await page.mouse.click(pos[0], pos[1])
+  await expectText('#side', 'Hovel')
+  await click('speed:0')
+  await page.evaluate(() => { const s = window.__tidehold.state, keep = Object.values(s.buildings).find((b) => b.type === 'keep'); keep.stock.stone = (keep.stock.stone || 0) + 10 })
+  await click('upgrade')
+  await expectText('#side', 'Level II')
+  // Hungry villagers get a food marker (triggered here by making one meal overdue while paused).
+  await page.evaluate(() => { const s = window.__tidehold.state; s.people[0].meal = s.time - 1 })
+  await page.waitForFunction(() => document.querySelectorAll('.person-alert.food').length >= 1, null, { timeout: 5000 })
+  await click('menu'); await click('save')
+  await expectText('#toast', 'Kingdom saved')
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('tidehold:1')))
+  assert(Object.values(saved.buildings).some((b) => b.type === 'hovel' && b.level === 2))
+
+  // Second kingdom from the in-game menu (placed on a different island), then restore the first save.
+  await click('menu'); await click('new')
+  await page.waitForSelector('#kingdom')
+  await page.fill('#kingdom', 'Misthold')
+  await page.selectOption('#mode', 'Summon')
+  await page.fill('#worldseed', '512')
+  await click('startworld')
+  await chooseKeep(54, 51)
+  await expectText('#goods', '5/0')
+  await expectText('#title', 'Misthold')
+  const secondKeep = await page.evaluate(() => { const k = Object.values(window.__tidehold.state.buildings).find((b) => b.type === 'keep'); return { x: k.i % 64, z: Math.floor(k.i / 64) } })
+  assert(secondKeep.x >= 44 && secondKeep.z >= 42, 'second Keep should sit on the southern island')
+  await page.keyboard.press('j'); await click('priority:Food'); await click('close')
+  await page.keyboard.press('x'); await expectText('#hint', 'Fell tree'); await page.keyboard.press('Escape')
+  await click('menu'); await click('load'); await click('restore')
+  await expectText('#clock', 'Paxlon')
+  await expectText('#title', 'Alderwatch')
+  for (const name of ['ledger', 'council', 'log', 'help', 'military', 'diplomacy']) { await click(name); await page.waitForSelector('#side h2') }
+  await click('menu'); await click('settings'); await click('shadows'); await click('sound'); await click('cycle')
+  await page.locator('#modal [data-act="menu"]').click(); await click('resume')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await click('group:Industry'); await expectText('#tray', 'Quarry')
+  assert.deepEqual(errors, [])
+  console.log('Chrome passed: main menu, new game form, real-map Keep picker (WASD/wheel/drag/Esc), landfall on chosen island, unfinished Keep, needs-home/food markers, hovel housing, crew +/− controls, quarry adjacency preview, construction, upgrade, save/new/restore, job priorities, felling order, panels, settings, narrow layout.')
+} finally { await browser.close() }

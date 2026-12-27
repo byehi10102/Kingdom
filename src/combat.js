@@ -1,0 +1,147 @@
+import { book, rules, foes, fleetPeriod } from './catalog.js'
+import { neighbors, distance, random } from './world.js'
+import { all, remove, passable, log, reach, hasBuilding, spend } from './town.js'
+import { nearest, route, walk, entrances } from './routes.js'
+import { ration } from './people.js'
+export function raid(s, wave = 1, war = false) {
+  const coast = []
+  for (let i = 0; i < s.tiles.length; i++)
+    if (passable(s, i, true) && neighbors(i).some((j) => !s.tiles[j].h) && distance(i, s.capital) > 7)
+      coast.push(i)
+  const start = Math.floor(random(s) * coast.length)
+  const land = war
+    ? s.rival.port
+    : coast
+        .slice(start)
+        .concat(coast.slice(0, start))
+        .find((i) => route(s, i, [s.capital], true))
+  if (land == null) return
+  const n = war ? 3 : Math.min(24, Math.ceil((1 + wave + s.peak / 18) * rules.danger[s.mode]))
+  for (let a = 0; a < n; a++) {
+    const kind = war
+      ? 'raider'
+      : a === 0 && wave % 3 === 0
+        ? 'drake'
+        : a === 1 && wave % 2 === 0
+          ? 'ogre'
+          : 'raider'
+    s.enemies.push({ id: s.next++, kind, i: land, hp: foes[kind].hp, step: 0, cool: 0, delay: a * 0.75, war })
+  }
+  log(s, war ? 'Greyhaven sent a war party!' : `Sails on the coast! ${n} invaders landed.`)
+}
+function strike(s, e, b) {
+  if (!b || e.cool > 0) return
+  const d = foes[e.kind]
+  e.cool = d.period
+  b.hp -= d.hit
+  if (e.kind === 'drake' || (e.kind === 'raider' && random(s) < 0.12)) b.fire = 1
+  if (b.hp <= 0) remove(s, b, true)
+}
+function invade(s, e, dt) {
+  if (e.delay > 0) {
+    e.delay -= dt
+    return
+  }
+  const d = foes[e.kind]
+  e.cool -= dt
+  const fly = e.kind === 'drake'
+  const victim = s.people.find((p) => distance(e.i, p.i) < 1.2 && p.hp > 0)
+  if (victim && !fly && e.cool <= 0) {
+    victim.hp -= d.hit * 1.5
+    e.cool = d.period
+    return
+  }
+  if (fly) {
+    const target = all(s).find((b) => b.type === 'granary') || s.buildings[s.tiles[s.capital].b]
+    if (!target) return
+    if (distance(e.i, target.i) < 1.5) {
+      strike(s, e, target)
+      return
+    }
+    e.path = neighbors(e.i)
+      .sort((a, b) => distance(a, target.i) - distance(b, target.i))
+      .slice(0, 1)
+  } else {
+    if (e.rev !== s.revision) {
+      e.rev = s.revision
+      e.path = route(s, e.i, [s.capital], true)
+    }
+    if (!e.path?.length) return
+    const block = s.buildings[s.tiles[e.path[0]].b]
+    if (block && !passable(s, e.path[0], true)) {
+      e.step = 0
+      strike(s, e, block)
+      return
+    }
+    const soft = neighbors(e.i)
+      .map((i) => s.buildings[s.tiles[i].b])
+      .find((b) => b && b.type !== 'keep' && !book[b.type].pass)
+    if (soft && e.kind === 'raider') {
+      e.step = 0
+      strike(s, e, soft)
+      return
+    }
+  }
+  e.step += dt * d.speed
+  if (e.step >= 1) {
+    e.i = e.path.shift()
+    e.step -= 1
+  }
+}
+export function combat(s, dt) {
+  const danger = rules.danger[s.mode],
+    period = fleetPeriod(s.mode)
+  if (danger && s.time > 0 && s.time % period === period - 45)
+    log(s, 'Scouts report a fleet. Landing in 45 seconds.')
+  if (danger && s.time > 0 && s.time % period === 0) raid(s, s.time / period)
+  s.shots = s.shots.filter((a) => s.time - a.time < 0.5)
+  const live = (i) =>
+    nearest(
+      s.enemies.filter((e) => e.hp > 0 && e.delay <= 0),
+      i,
+    )
+  for (const b of all(s)) {
+    const d = book[b.type]
+    if (!d.range || !b.active || !s.enemies.length || b.cool > s.time) continue
+    if (d.requires && d.requires !== 'throne' && !hasBuilding(s, d.requires)) continue
+    if (d.fuel && !spend(s, { [d.fuel]: 2 }, b.i)) continue
+    const e = live(b.i).find((foe) => !(d.noAir && foe.kind === 'drake'))
+    if (e && distance(e.i, b.i) <= reach(b)) {
+      const damage = d.damage * b.level * (hasBuilding(s, 'chamber') ? 1.15 : 1)
+      for (const foe of s.enemies)
+        if (e === foe || distance(e.i, foe.i) <= d.splash) foe.hp -= damage
+      b.cool = s.time + d.reload
+      s.shots.push({ time: s.time, from: b.i, to: e.i, heavy: !!d.splash })
+    }
+  }
+  for (const p of s.people)
+    if (p.guard || p.archer) {
+      const post = s.buildings[p.guard || p.archer]
+      if (!post || p.hp <= 0) continue
+      ration(s, p)
+      p.cool -= dt
+      const e = live(p.i).find((e) => p.archer || e.kind !== 'drake')
+      if (!e) {
+        p.status = 'On patrol'
+        walk(s, p, entrances(s, post), 'post' + post.id, dt)
+      } else if (p.archer && distance(p.i, e.i) <= 5.5) {
+        if (p.cool <= 0) {
+          e.hp -= 10
+          s.shots.push({ time: s.time, from: p.i, to: e.i })
+          p.cool = 1.4
+          p.status = 'Firing'
+        }
+      } else if (distance(p.i, e.i) > 1.45) {
+        p.status = 'Intercepting'
+        walk(s, p, [e.i], 'chase' + e.i, dt)
+      } else if (p.cool <= 0) {
+        e.hp -= 16
+        p.cool = 1
+        p.status = 'In combat'
+      }
+    }
+  for (const e of s.enemies) if (e.hp > 0) invade(s, e, dt)
+  const n = s.enemies.length
+  s.enemies = s.enemies.filter((e) => e.hp > 0)
+  if (n && !s.enemies.length) log(s, 'The coast is clear. The defenders held!')
+}

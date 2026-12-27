@@ -1,0 +1,22 @@
+{
+  "name": "tidehold",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test",
+    "test:browser": "node browser-check.mjs",
+    "reference": "node reference.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/nunito-sans": "^6.0.0",
+    "@fontsource/cinzel": "^6.0.0",
+    "lucide": "^1.96.0",
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "vite": "7.3.8"
+  }
+}

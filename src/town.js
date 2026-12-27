@@ -1,0 +1,347 @@
+import { world, index, cells, distance, ground, neighbors, X, Z } from './world.js'
+import { book, goods, modeName, rules } from './catalog.js'
+export const all = (s) => Object.values(s.buildings)
+export const ready = (b) => b && b.work <= 0
+export const capacity = (b) => (book[b.type].store || 0) * b.level
+export const count = (stock) => Object.values(stock).reduce((a, b) => a + b, 0)
+// The Keep's landing supplies are usable from the moment the site is placed, even while it is being built.
+export const stores = (s) => all(s).filter((b) => (ready(b) || b.type === 'keep') && capacity(b))
+export const accepts = (b, k) => !book[b.type].accepts || book[b.type].accepts.includes(k)
+export const hasBuilding = (s, type) => all(s).some((b) => b.type === type && ready(b))
+export const hasTreasury = (s) => all(s).some((b) => ['throne', 'bigtreasure'].includes(b.type) && ready(b))
+export const irrigators = ['reservoir', 'bigreservoir', 'noria']
+export const canIrrigate = (s, i) =>
+  all(s).some(
+    (b) =>
+      book[b.type]?.irrigation &&
+      ready(b) &&
+      !b.paused &&
+      distance(b.i, i) <= book[b.type].radius,
+  )
+export const irrigation = canIrrigate
+export const soil = (s, i) => (s.tiles[i]?.soil ?? 1) || Number(irrigation(s, i))
+export const soilName = (s, i) => ['Barren', 'Fertile', 'Very fertile'][soil(s, i)]
+export const reach = (b) => (book[b.type].range ? book[b.type].range + (b.level - 1) * 2 : 0)
+export const roadType = (type) => ['road', 'stoneroad'].includes(type)
+export function stock(s) {
+  const total = Object.fromEntries(goods.map((k) => [k, 0]))
+  for (const b of stores(s)) for (const k in b.stock) total[k] += b.stock[k]
+  return total
+}
+export const enough = (total, cost) => Object.entries(cost).every(([k, v]) => total[k] >= v)
+export function log(s, text) {
+  s.log.unshift({ time: s.time, text })
+  s.log.length = Math.min(20, s.log.length)
+}
+export function record(s, k, n) {
+  const a = s.flow[n < 0 ? 'used' : 'made']
+  a[k] = (a[k] || 0) + Math.abs(n)
+}
+export function spend(s, cost, origin = s.capital, loads) {
+  if (!enough(stock(s), cost)) return false
+  const order = stores(s).sort((a, b) => distance(a.i, origin) - distance(b.i, origin))
+  for (let [k, n] of Object.entries(cost)) {
+    record(s, k, -n)
+    for (const b of order) {
+      const take = Math.min(n, b.stock[k] || 0)
+      if (take) {
+        if (loads && k !== 'gold') loads.push({ from: b.id, k, n: take })
+        b.stock[k] -= take
+        n -= take
+      }
+      if (!n) break
+    }
+  }
+  return true
+}
+export function deposit(s, k, n) {
+  // Prefer a specialist store (granary, treasure room, stockpile) over a general keep.
+  const order = stores(s).sort((a, b) => Number(!!book[b.type].accepts) - Number(!!book[a.type].accepts))
+  for (const b of order)
+    if (accepts(b, k)) {
+      const m = Math.min(n, capacity(b) - count(b.stock))
+      b.stock[k] = (b.stock[k] || 0) + m
+      n -= m
+      record(s, k, m)
+      if (!n) break
+    }
+  return n
+}
+export function discard(s, k) {
+  const n = Math.min(10, stock(s)[k] || 0)
+  if (n) spend(s, { [k]: n })
+}
+export const size = (d, rot) => (rot % 2 ? [d.d, d.w] : [d.w, d.d])
+export function nearby(s, i, r, fn) {
+  const a = [], span = Math.ceil(r)
+  for (let x = X(i) - span; x <= X(i) + span; x++)
+    for (let z = Z(i) - span; z <= Z(i) + span; z++) {
+      const j = index(x, z)
+      if (j >= 0 && distance(i, j) <= r && fn(s.tiles[j], j)) a.push(j)
+    }
+  return a.sort((a, b) => distance(a, i) - distance(b, i))
+}
+// True when a usable resource tile touches the footprint (including diagonals).
+export function touchesSource(s, area, source) {
+  for (const a of area)
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++) {
+        const j = index(X(a) + dx, Z(a) + dz)
+        if (j < 0 || area.includes(j)) continue
+        const t = s.tiles[j]
+        if (t.kind === source && t.left > 0 && !t.b) return true
+      }
+  return false
+}
+export function forestCount(s, area, r) {
+  const found = new Set()
+  for (const a of area)
+    for (let x = X(a) - r; x <= X(a) + r; x++)
+      for (let z = Z(a) - r; z <= Z(a) + r; z++) {
+        const j = index(x, z)
+        if (j < 0 || found.has(j)) continue
+        const t = s.tiles[j]
+        if (t.kind === 'tree' && t.left > 0 && !t.b && area.some((b) => distance(b, j) <= r)) found.add(j)
+      }
+  return found.size
+}
+export function invalid(s, type, i, rot = 0) {
+  const d = book[type]
+  if (!d) return 'Unknown building'
+  const area = cells(i, ...size(d, rot))
+  if (s.founding && type !== 'keep') return 'Choose a site for your keep first'
+  if (type === 'keep' && !s.founding) return 'Your capital is already built'
+  if (s.peak < d.unlock) return `Reach ${d.unlock} residents first`
+  if (type === 'cut') {
+    if (s.tiles[i]?.kind !== 'tree' || s.tiles[i].b) return 'Choose an unmarked tree'
+    // The tree must be walkable from a road, Keep or Outpost on the same landmass (no marking trees on other islands).
+    const seen = new Set(neighbors(i).filter((j) => passable(s, j))),
+      q = [...seen]
+    for (let n = 0; n < q.length; n++) {
+      const b = s.buildings[s.tiles[q[n]].b]
+      if (
+        b &&
+        ['road', 'stoneroad', 'bridge', 'stonebridge', 'drawbridge', 'pier', 'gate', 'woodgate', 'keep', 'outpost'].includes(b.type)
+      )
+        return ''
+      for (const k of neighbors(q[n])) {
+        if (seen.has(k) || !passable(s, k)) continue
+        seen.add(k)
+        q.push(k)
+      }
+    }
+    return 'Reach the tree from a road or the Keep first'
+  }
+  if (type === 'remove') {
+    if (!['rock', 'ore'].includes(s.tiles[i]?.kind) || s.tiles[i].b) return 'Choose a rock or ore deposit'
+    if (!enough(stock(s), d.cost)) return 'Need 30 wood, 45 gold and 10 tools'
+    return ''
+  }
+  if (type === 'bridge' && s.tiles[i]?.b) {
+    if (!['road', 'stoneroad', 'bridge', 'stonebridge', 'drawbridge', 'pier'].includes(s.buildings[s.tiles[i].b]?.type))
+      return 'Choose clear land or shallow water'
+  }
+  const waterBuild = !!d.waterBuild || type === 'bridge'
+  if (i < 0 || !ground(s, area, waterBuild))
+    return waterBuild ? 'Needs empty shallow water' : 'Choose clear, level land'
+  // Never wall in a neighbour: every building touching this plot must keep an open entrance afterwards.
+  if (!d.pass) {
+    const areaSet = new Set(area)
+    for (const j of area.flatMap(neighbors)) {
+      if (j < 0 || areaSet.has(j)) continue
+      const h = s.buildings[s.tiles[j].b]
+      if (!h || book[h.type].pass) continue
+      if (!h.area.flatMap(neighbors).some((k) => k >= 0 && !areaSet.has(k) && passable(s, k)))
+        return `Leave an entrance for the ${book[h.type].name}`
+    }
+    if (
+      !waterBuild &&
+      !['moat', 'wall', 'woodwall', 'remove'].includes(type) &&
+      !area.flatMap(neighbors).some((j) => j >= 0 && !areaSet.has(j) && passable(s, j))
+    )
+      return 'Leave an open entrance'
+  }
+  if ((s.people.some((p) => area.includes(p.i)) || s.enemies.some((e) => area.includes(e.i))) && !d.pass)
+    return 'Wait for the path to clear'
+  const edge = area.flatMap(neighbors).filter((j) => j >= 0 && !area.includes(j))
+  const edgeType = (j) => s.buildings[s.tiles[j].b]?.type
+  const pierTypes = ['pier', 'dock', 'bridge', 'drawbridge', 'stonebridge', 'seagate']
+  if (waterBuild && !edge.some((j) => passable(s, j) || pierTypes.includes(edgeType(j))))
+    return 'Start from the bank or a finished quay'
+  if (d.needsDock && !all(s).some((b) => b.type === 'dock' && ready(b) && distance(b.i, i) <= 5))
+    return 'Needs a Dock within 5 tiles'
+  if (type === 'keep' && !edge.some((j) => passable(s, j))) return 'Leave an open entrance'
+  const noRoad = ['keep', 'outpost', 'wall', 'woodwall', 'stairs', 'bridge', 'pier', 'drawbridge', 'stonebridge', 'seagate', 'moat', 'noria', 'aqueduct', 'cargoship', 'troopship', 'merchantship', 'remove', 'cut']
+  if (!noRoad.includes(type)) {
+    const road = (j) => ['road', 'stoneroad', 'bridge', 'stonebridge', 'drawbridge', 'pier', 'gate', 'woodgate'].includes(edgeType(j))
+    if (type === 'road' || type === 'stoneroad') {
+      if (!edge.some((j) => road(j) || edgeType(j) === 'keep'))
+        return 'Extend the road from the keep or another road'
+    } else if (!area.some((j) => nearby(s, j, 3, (_, k) => road(k)).length))
+      return 'Build a road within 3 tiles'
+  }
+  if (d.requires) {
+    const req = all(s).find((b) => b.type === d.requires)
+    if (!req) return `Requires ${book[d.requires].name}`
+    if (!ready(req)) return `Finish ${book[d.requires].name} first`
+  }
+  if (d.needsIrrigation && !canIrrigate(s, i)) return 'Needs a Reservoir, Large Reservoir or Noria in range'
+  if (d.grass && area.some((j) => s.tiles[j].kind !== 'grass' || !soil(s, j)))
+    return 'Needs fertile soil or irrigation'
+  if (d.shore && !edge.some((j) => !s.tiles[j].h || edgeType(j) === 'moat')) return 'Needs a shoreline'
+  if (d.touchSource) {
+    if (!touchesSource(s, area, d.source)) return `Needs an adjacent ${d.source === 'rock' ? 'stone' : d.source === 'ore' ? 'iron' : d.source} deposit`
+  } else if (d.forest) {
+    const trees = forestCount(s, area, d.forestRadius)
+    if (trees < d.forest) return `Needs a grove: ${d.forest} trees within ${d.forestRadius} tiles (found ${trees})`
+  } else if (d.source && !nearby(s, i, d.radius, (t) => t.kind === d.source && t.left).length)
+    return `Needs ${d.source} within ${d.radius} tiles`
+  if (!enough(stock(s), d.cost)) return 'Insufficient materials'
+  return ''
+}
+export function place(s, type, i, rot = 0, initial = false) {
+  const d = book[type]
+  const loads = []
+  if (!initial && (invalid(s, type, i, rot) || !spend(s, d.cost, i, loads))) return null
+  const [w, h] = size(d, rot),
+    area = cells(i, w, h),
+    id = s.next++
+  const b = {
+    id,
+    type,
+    i,
+    area,
+    w,
+    h,
+    rot,
+    stock: {},
+    loads,
+    work: initial ? 0 : d.work,
+    hp: d.hp,
+    level: 1,
+    progress: 0,
+    fire: 0,
+    active: false,
+    paused: false,
+    cool: 0,
+    builtAt: initial ? s.time : 0,
+    knowledge: 0,
+    burials: 0,
+  }
+  for (const j of area) s.tiles[j].b = id
+  s.buildings[id] = b
+  if (type === 'keep') s.capital = area[4]
+  s.revision++
+  return b
+}
+export function remove(s, b, attack = false) {
+  if (!attack && b.type === 'keep') return
+  if (!attack && b.type === 'bridge' && s.people.some((p) => p.i === b.i)) {
+    log(s, 'Wait for residents to cross before removing the bridge.')
+    return
+  }
+  if (b.type === 'keep') s.lost = 'Tidehall has fallen.'
+  for (const j of b.area) s.tiles[j].b = 0
+  if (b.type === 'moat') for (const j of b.area) s.tiles[j].kind = 'grass'
+  delete s.buildings[b.id]
+  if (['throne', 'bigtreasure'].includes(b.type) && !hasTreasury(s)) s.tax = 0
+  s.revision++
+  if (!attack && !ready(b))
+    for (const [k, v] of Object.entries(book[b.type].cost)) {
+      const left = deposit(s, k, v)
+      if (left) log(s, `No room to refund ${left} ${k}.`)
+    }
+  if (attack) log(s, `${book[b.type].name} destroyed!`)
+}
+export function improve(s, b, repair = false) {
+  const d = book[b.type]
+  if (!ready(b)) return false
+  if (repair) {
+    if ((b.hp >= d.hp * b.level && !b.fire) || !spend(s, { wood: rules.repair }, b.i)) return false
+    b.fire = 0
+  } else {
+    if (
+      b.level > 1 ||
+      !(d.store || d.beds || d.range || d.out || b.type === 'wall') ||
+      !spend(s, rules.upgrade, b.i)
+    )
+      return false
+    b.level++
+  }
+  b.hp = d.hp * b.level
+  s.revision++
+  return true
+}
+export function build(s, b, dt) {
+  if (ready(b)) return
+  b.work = Math.max(0, b.work - dt)
+  if (!b.work) {
+    b.builtAt = s.time
+    b.limit = undefined // construction crew target gives way to the finished building's job count
+    b.boost = 0
+    s.revision++
+    log(s, `${book[b.type].name} completed`)
+    if (b.type === 'keep') log(s, `${s.kingdom || 'Tidehold'} has grown into a Quiet Hamlet!`)
+  }
+}
+export function passable(s, i, enemy = false) {
+  const t = s.tiles[i],
+    b = s.buildings[t?.b]
+  if (!t) return false
+  if (b) {
+    const blocked = ['gate', 'woodgate', 'seagate']
+    const boarding = ['bridge', 'pier', 'drawbridge', 'stonebridge']
+    return !!book[b.type].pass && (!enemy || !blocked.includes(b.type)) && (!boarding.includes(b.type) || ready(b))
+  }
+  return t.kind === 'grass' || t.kind === 'sand'
+}
+export function settlement(seed = 71, mode = 'Summon', woods = 1, pioneer = false) {
+  const s = {
+    ...world(seed, woods),
+    version: 1,
+    initialSeed: seed,
+    mode: modeName(mode),
+    pioneer,
+    founding: pioneer,
+    time: 0,
+    next: 1,
+    people: [],
+    buildings: {},
+    capital: index(31, 31),
+    enemies: [],
+    shots: [],
+    peak: 0,
+    tax: 0,
+    festival: 0,
+    season: -1,
+    corpses: [],
+    joy: 70,
+    flow: { made: {}, used: {} },
+    last: null,
+    log: [],
+    lost: '',
+  }
+  const put = (t, x, z, r = 0) => place(s, t, index(x, z), r, true)
+  s.land = 0
+  if (pioneer) return s
+  const keep = put('keep', 30, 30)
+  keep.stock = { wood: 53, stone: 27, grain: 32, bread: 30, gold: 18, tools: 4 }
+  for (let x = 26; x <= 37; x++) put('road', x, 33)
+  for (let z = 27; z <= 36; z++) if (z !== 33) put('road', 29, z)
+  for (let x = 30; x <= 36; x++) put('road', x, 29)
+  put('hovel', 28, 32)
+  put('hovel', 27, 32)
+  put('hovel', 30, 34)
+  put('well', 32, 34)
+  put('logger', 27, 27)
+  put('quarry', 34, 27)
+  put('farm', 27, 30)
+  put('farm', 34, 30)
+  put('mill', 33, 32)
+  put('granary', 36, 31)
+  put('orchard', 31, 27)
+  put('tower', 35, 34)
+  put('warehouse', 27, 34)
+  log(s, 'Your banner rises over the bay.')
+  return s
+}
