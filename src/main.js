@@ -1,20 +1,73 @@
 import '@fontsource/cinzel/latin-700.css'
 import '@fontsource-variable/nunito-sans/wght.css'
 import './style.css'
+import * as T from 'three'
 import { view } from './view.js'
-import { scenery } from './models.js'
+import { scenery, preview } from './models.js'
 import { game, tick, restore, diplomacy, found, merchant } from './game.js'
 import { book, rules } from './catalog.js'
 import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach } from './town.js'
 import { assign, recruit, priorities, adjustCrew, autofillJobs } from './people.js'
 import { celebrate } from './council.js'
 import { index, X, Z, N, mid } from './world.js'
-import { setup, renderUI, slot, renderMarkers } from './ui.js'
+import { setup, renderUI, slot, renderMarkers, setThumbnailer } from './ui.js'
 const $ = (id) => document.getElementById(id),
   canvas = $('world'),
   v = view(canvas),
   draw = scenery(v)
 setup()
+// Renders each procedural building once into a small transparent thumbnail for the build menu cards.
+function makeThumbnails() {
+  const cache = new Map()
+  let renderer
+  try {
+    renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true })
+    renderer.setPixelRatio(1)
+    renderer.setSize(132, 132, false)
+    renderer.setClearColor(0x000000, 0)
+  } catch {
+    return () => ''
+  }
+  const scene = new T.Scene(),
+    cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200),
+    sun = new T.DirectionalLight(0xfff2d3, 2.3),
+    sky = new T.HemisphereLight(0xfff9ee, 0x8f8172, 1.9),
+    box = new T.Box3(),
+    mid = new T.Vector3(),
+    span = new T.Vector3()
+  sun.position.set(8, 14, 10)
+  scene.add(sun, sky)
+  return (type) => {
+    if (cache.has(type)) return cache.get(type)
+    let url = ''
+    try {
+      const group = preview(type)
+      scene.add(group)
+      box.setFromObject(group)
+      box.getCenter(mid)
+      box.getSize(span)
+      const fit = Math.max(span.x, span.y, span.z, 0.5)
+      cam.left = -fit * 0.58
+      cam.right = fit * 0.58
+      cam.top = fit * 0.58
+      cam.bottom = -fit * 0.58
+      cam.position.set(mid.x + fit * 1.2, mid.y + fit * 1.05, mid.z + fit * 1.2)
+      cam.lookAt(mid)
+      cam.updateProjectionMatrix()
+      renderer.render(scene, cam)
+      url = renderer.domElement.toDataURL('image/png')
+      scene.remove(group)
+      group.traverse((m) => {
+        if (m.isInstancedMesh) m.dispose()
+      })
+    } catch (e) {
+      console.warn('thumbnail failed', type, e)
+    }
+    cache.set(type, url)
+    return url
+  }
+}
+setThumbnailer(makeThumbnails())
 const u = {
   speed: 0,
   prior: 1,

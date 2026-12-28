@@ -2688,11 +2688,11 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0) {
       'library', 'greatlibrary', 'chapel', 'church', 'cathedral', 'bathhouse', 'fountain', 'bigfountain', 'outpost',
       'dragonbath', 'dragondoctor', 'firebrigade',
     ].includes(t)
-    scaffold(add, b, H, x, z, W, D, a, c, s, cut, stage, masonry)
+    scaffold(add, b, H, x, z, W, D, a, c, s, cut, stage, masonry, maxTop)
   }
 }
 
-function scaffold(add, b, H, x, z, W, D, a, cosA, sinA, cut, stage, masonry = false) {
+function scaffold(add, b, H, x, z, W, D, a, cosA, sinA, cut, stage, masonry = false, maxTop = 1) {
   const put = (g, k, u, y, v, w, h, d = w, r = 0, roll = 0, pitch = 0) =>
     add(g, k, x + u * cosA + v * sinA, H + y, z + v * cosA - u * sinA, w, h, d, r + a, roll, pitch)
   const box = (...args) => put(cube, ...args)
@@ -2706,14 +2706,25 @@ function scaffold(add, b, H, x, z, W, D, a, cosA, sinA, cut, stage, masonry = fa
   const woodB = masonry ? 0xb3ac96 : 0x95683d
   const plank = masonry ? 0xe7e0cc : 0xab7944
   const foot = masonry ? 0xa7a08b : 0x6d4d32
-  const postH = Math.min(5.2, Math.max(0.75, cut + 0.42))
+  // The frame is raised to the finished building's height straight away, so the site starts as a timber
+  // outline in the building's own shape while walls fill in from the bottom.
+  const postH = Math.min(5.4, Math.max(0.95, maxTop + 0.14))
+  const brace = masonry ? 0xc4bda7 : 0xa4723f
   if (W <= 1.25 && D <= 1.25) {
-    // Compact 1x1 site: just two trestle posts on the near side so the rising building stays readable.
+    // Compact 1x1 site: a full-height trestle frame on the near edge plus front posts.
     for (const j of [-1, 1]) {
       pole(j > 0 ? woodA : woodB, j * (W / 2 - 0.14), postH / 2, D / 2 - 0.12, 0.085, postH + 0.08)
+      pole(j > 0 ? woodA : woodB, j * (W / 2 - 0.14), postH / 2, -D / 2 + 0.12, 0.075, postH + 0.08)
       box(foot, j * (W / 2 - 0.14), 0.14, D / 2 - 0.12, 0.15, 0.09, 0.15)
+      box(foot, j * (W / 2 - 0.14), 0.14, -D / 2 + 0.12, 0.14, 0.09, 0.14)
     }
-    for (let y = 0.72; y < postH - 0.1; y += 0.72) box(plank, 0, y, D / 2 - 0.12, W - 0.16, 0.06, 0.06)
+    for (let y = 0.72; y < postH - 0.08; y += 0.68) {
+      box(plank, 0, y, D / 2 - 0.12, W - 0.16, 0.06, 0.06)
+      box(plank, 0, y, -D / 2 + 0.12, W - 0.16, 0.06, 0.06)
+      for (const j of [-1, 1]) box(plank, j * (W / 2 - 0.14), y, 0, 0.06, 0.06, D - 0.16)
+    }
+    box(brace, 0, 0.46, D / 2 - 0.12, Math.min(1.15, postH * 0.8), 0.05, 0.055, 0, 0.62)
+    box(brace, 0, 0.46, -D / 2 + 0.12, Math.min(1.15, postH * 0.8), 0.05, 0.055, 0, -0.62)
   } else {
     const idx = W > 1.3 ? 3 : 2,
       idz = D > 1.3 ? 3 : 2
@@ -2725,9 +2736,24 @@ function scaffold(add, b, H, x, z, W, D, a, cosA, sinA, cut, stage, masonry = fa
         pole((ux + vz) % 2 ? woodA : woodB, u, postH / 2, v, 0.09, postH + 0.08)
         box(foot, u, 0.15, v, 0.16, 0.1, 0.16)
       }
-    for (let y = 0.72; y < postH - 0.1; y += 0.68) {
+    for (let y = 0.72; y < postH - 0.08; y += 0.68) {
       for (const v of [-D / 2 + 0.12, D / 2 - 0.12]) box(plank, 0, y, v, W - 0.2, 0.065, 0.065)
       for (const u of [-W / 2 + 0.12, W / 2 - 0.12]) box(plank, u, y, 0, 0.065, 0.065, D - 0.2)
+    }
+    // Cross-bracing on the near and far faces.
+    for (const v of [-D / 2 + 0.14, D / 2 - 0.14]) {
+      const l = Math.min(W - 0.34, postH * 0.85),
+        t = Math.min(0.62, l / Math.max(0.7, postH * 0.7))
+      box(brace, 0, 0.44 + l * 0.16, v, l, 0.05, 0.055, 0, t)
+      box(brace, 0, 0.44 + l * 0.16, v, l, 0.05, 0.055, 0, -t)
+    }
+  }
+  // Roof frame: ridge pole, king posts and two rafters that hint the finished silhouette.
+  if (postH > 0.9) {
+    box(brace, 0, postH + 0.24, 0, 0.07, 0.07, Math.max(0.42, D - 0.18))
+    for (const q of [-1, 1]) {
+      pole(brace, 0, postH + 0.04, q * (D / 2 - 0.22), 0.055, 0.4)
+      box(brace, q * W * 0.25, postH + 0.08, 0, W * 0.6, 0.055, 0.06, 0, -q * 0.46)
     }
   }
   if (postH > 1.05) {
@@ -2769,6 +2795,21 @@ function scaffold(add, b, H, x, z, W, D, a, cosA, sinA, cut, stage, masonry = fa
   put(cube, 0x687376, W / 2 - 0.26, 0.53, D / 2 - 0.3, 0.25, 0.06, 0.23)
 }
 
+// A finished standalone model for build-menu thumbnails, using the same procedural geometry as the world.
+export function preview(type) {
+  const d = book[type],
+    { add, finish } = batch()
+  if (d)
+    model(
+      add,
+      { id: 0, type, i: 0, rot: 0, w: d.w, h: d.d, level: 1, work: 0, progress: 0, active: false, staff: 0, paused: false },
+      0,
+      false,
+      1,
+      0,
+    )
+  return finish()
+}
 export function scenery(v) {
   let land,
     town,
@@ -2913,7 +2954,7 @@ export function scenery(v) {
     for (const b of list) {
       if (!b.work || b.type === 'cut') continue
       const workingHere = s.people.reduce((n, p) => n + (p.job === b.id && ['Building', 'Clearing rock', 'Waiting for materials', 'Hauling', 'Fetching'].includes(p.status) ? 1 : 0), 0)
-      const count = workingHere ? Math.min(28, 12 + workingHere * 6) : 6
+      const count = workingHere ? Math.min(40, 18 + workingHere * 7) : 14
       const bx = X(b.i) + (b.w - 1) / 2,
         bz = Z(b.i) + (b.h - 1) / 2,
         gy = s.tiles[b.i].h
@@ -2923,7 +2964,7 @@ export function scenery(v) {
         const radius = (0.2 + life * 0.58) * Math.max(0.9, Math.max(b.w, b.d) * 0.56)
         const px = bx + Math.cos(ang) * radius * Math.min(1, b.w * 0.64 + 0.17)
         const pz = bz + Math.sin(ang) * radius * Math.min(1, b.d * 0.64 + 0.17)
-        const size = (0.18 + life * 0.33) * (workingHere ? 1 : 0.68)
+        const size = (0.2 + life * 0.36) * (workingHere ? 1 : 0.72)
         add(stone, n % 3 === 0 ? 0xfff7e5 : n % 3 === 1 ? 0xf1e2c6 : 0xddcbaa, px, gy + 0.18 + life * (1.2 + b.w * 0.16), pz, size, size * 1.12, size, ang)
         if (workingHere && n % 4 === 0) {
           // Wood chips / stone chips kicked away from the builder's tool.

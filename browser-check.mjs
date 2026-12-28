@@ -227,7 +227,25 @@ try {
   await page.evaluate(() => { const s = window.__tidehold.state, keep = Object.values(s.buildings).find((b) => b.type === 'keep'); keep.stock.stone = (keep.stock.stone || 0) + 10 })
   await click('upgrade')
   await expectText('#side', 'Level II')
-  // Hungry villagers get a food marker (triggered here by making one meal overdue while paused).
+  // The new hovel has no Well in range yet, so its residents show blue water-drop bubbles.
+  await page.waitForFunction(() => document.querySelectorAll('.person-alert.water').length >= 1, null, { timeout: 5000 })
+  // Build a Well within its 5-tile range: the water bubbles clear, then an overdue meal shows the food marker.
+  const wellSpot = await page.evaluate(async () => {
+    const { place, invalid, all } = await import('/src/town.js')
+    const { X, Z } = await import('/src/world.js')
+    const s = window.__tidehold.state
+    const home = all(s).find((b) => b.type === 'hovel')
+    let best = -1, bd = 1e9
+    for (let i = 0; i < s.tiles.length; i++) {
+      if (invalid(s, 'well', i)) continue
+      const d = Math.hypot(X(i) - X(home.i), Z(i) - Z(home.i))
+      if (d <= 4.5 && d < bd) { bd = d; best = i }
+    }
+    if (best >= 0) { place(s, 'well', best, 0, true); s.revision++ }
+    return best
+  })
+  assert(wellSpot >= 0, 'a Well fits within range of the hovel')
+  await page.waitForFunction(() => document.querySelectorAll('.person-alert.water').length === 0, null, { timeout: 5000 })
   await page.evaluate(() => { const s = window.__tidehold.state; s.people[0].meal = s.time - 1 })
   await page.waitForFunction(() => document.querySelectorAll('.person-alert.food').length >= 1, null, { timeout: 5000 })
   await click('menu'); await click('save')
