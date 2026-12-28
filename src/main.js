@@ -155,7 +155,7 @@ function swap(state) {
   accum = 0
   center()
 }
-const CHOOSE_POSE = { zoom: 98, tilt: 0.82, angle: 0.56 }
+const CHOOSE_POSE = { zoom: 50, tilt: 0.82, angle: 0.56 }
 function startChoosing() {
   u.choosing = true
   u.modal = ''
@@ -164,7 +164,9 @@ function startChoosing() {
   u.rot = 0
   u.reason = ''
   u.detail = ''
-  v.setPose({ x: mid, z: mid, ...CHOOSE_POSE })
+  // The picker shows the whole map without fog; the world is larger than the screen, so pan to explore islands.
+  s.fogOff = true
+  v.setPose({ x: 46, z: 46, ...CHOOSE_POSE })
   $('ui').classList.add('choosing')
   dirty = true
 }
@@ -491,20 +493,110 @@ function click(e) {
   else if (tile.kind === 'rival') show('diplomacy')
   else close()
 }
+// --- Drag placement: paint roads and 1x1 buildings, or box-select trees to fell ---
+const stampable = (type) => {
+  const d = book[type]
+  return !!d && d.w === 1 && d.d === 1 && !['cut', 'remove', 'keep'].includes(type)
+}
+function tileLine(a, b, fn) {
+  const x0 = X(a),
+    z0 = Z(a),
+    x1 = X(b),
+    z1 = Z(b),
+    n = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0))
+  for (let k = 0; k <= n; k++) {
+    const f = n ? k / n : 0
+    fn(index(Math.round(x0 + (x1 - x0) * f), Math.round(z0 + (z1 - z0) * f)))
+  }
+}
+function stampAt(i) {
+  if (i < 0 || !u.type || invalid(s, u.type, i, u.rot)) return false
+  if (!place(s, u.type, i, u.rot)) return false
+  assign(s)
+  dirty = true
+  return true
+}
 canvas.onpointerdown = (e) => {
   if (u.landing) return
   canvas.setPointerCapture(e.pointerId)
   drag = { x: e.clientX, y: e.clientY, b: e.button, moved: false }
+  if (e.button === 0 && u.type && !s.founding) {
+    if (u.type === 'cut') drag.box = { x: e.clientX, y: e.clientY, toX: e.clientX, toY: e.clientY }
+    else if (stampable(u.type)) {
+      drag.stamp = true
+      drag.last = -1
+      drag.count = 0
+    }
+  }
 }
 canvas.onpointermove = (e) => {
   pointer = e
   if (!drag) return
   if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.moved = true
+  if (drag.box) {
+    drag.box.toX = e.clientX
+    drag.box.toY = e.clientY
+    const box = $('dragbox')
+    if (drag.moved) {
+      box.style.display = 'block'
+      box.style.left = Math.min(drag.box.x, drag.box.toX) + 'px'
+      box.style.top = Math.min(drag.box.y, drag.box.toY) + 'px'
+      box.style.width = Math.abs(drag.box.toX - drag.box.x) + 'px'
+      box.style.height = Math.abs(drag.box.toY - drag.box.y) + 'px'
+    }
+    return
+  }
+  if (drag.stamp) {
+    if (!drag.moved) return
+    const i = target(e)
+    if (i >= 0 && i !== drag.last) {
+      const from = drag.last >= 0 ? drag.last : i
+      tileLine(from, i, (j) => {
+        if (stampAt(j)) drag.count++
+      })
+      drag.last = i
+      if (drag.count && drag.count % 2 === 0) ping(240)
+    }
+    return
+  }
   if (!drag.moved) return
   if (drag.b === 2 || drag.b === 1) v.move(0, 0, -e.movementX * 0.008, 1, e.movementY * 0.005)
   else v.move(-e.movementX, -e.movementY)
 }
 canvas.onpointerup = (e) => {
+  if (drag && drag.box) {
+    $('dragbox').style.display = 'none'
+    if (drag.moved) {
+      const a = v.pick(drag.box.x, drag.box.y, 0.32),
+        b = v.pick(drag.box.toX, drag.box.toY, 0.32)
+      if (a >= 0 && b >= 0) {
+        const x0 = Math.min(X(a), X(b)),
+          x1 = Math.max(X(a), X(b)),
+          z0 = Math.min(Z(a), Z(b)),
+          z1 = Math.max(Z(a), Z(b))
+        let n = 0
+        for (let z = z0; z <= z1; z++)
+          for (let x = x0; x <= x1; x++) {
+            const j = index(x, z)
+            if (!invalid(s, 'cut', j) && place(s, 'cut', j)) n++
+          }
+        if (n) {
+          assign(s)
+          dirty = true
+          ping(240)
+          notice(`${n} tree${n === 1 ? '' : 's'} marked for felling.`)
+        }
+      }
+      drag = null
+      return
+    }
+  }
+  if (drag && drag.stamp && drag.moved) {
+    if (!drag.count) notice('No room to build there.')
+    if (!['road', 'stoneroad', 'cut'].includes(u.type)) close()
+    drag = null
+    return
+  }
   if (drag && !drag.moved) {
     if (drag.b === 2) close()
     else click(e)
@@ -512,6 +604,7 @@ canvas.onpointerup = (e) => {
   drag = null
 }
 canvas.onpointercancel = () => {
+  $('dragbox').style.display = 'none'
   drag = null
 }
 canvas.onpointerleave = () => {

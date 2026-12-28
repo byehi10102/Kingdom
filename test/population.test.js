@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { game, tick } from '../src/game.js'
-import { place, all, remove, build, invalid, soil } from '../src/town.js'
+import { game, tick, found } from '../src/game.js'
+import { place, all, remove, build, invalid, soil, stock } from '../src/town.js'
 import { beds, population, assign, resident } from '../src/people.js'
 import { council } from '../src/council.js'
 import { rules } from '../src/catalog.js'
@@ -69,7 +69,7 @@ test('without a well nearby villagers run to the sea and put a fire out', () => 
   s.tiles.forEach((t, i) => {
     if (t.kind !== 'grass' || t.h !== 0.32 || t.b || invalid(s, 'hovel', i)) return
     if (!neighbors(i).some((j) => !s.tiles[j].h)) return
-    const d = Math.hypot((i % 128) - (s.capital % 128), Math.floor(i / 128) - Math.floor(s.capital / 128))
+    const d = Math.hypot((i % 192) - (s.capital % 192), Math.floor(i / 192) - Math.floor(s.capital / 192))
     if (d < best) {
       best = d
       spot = i
@@ -91,9 +91,9 @@ test('without a well nearby villagers run to the sea and put a fire out', () => 
 test('a well waters homes, farms and fires only within its limited range', () => {
   const s = game(71, 'Paxlon')
   const well = all(s).find((b) => b.type === 'well')
-  const wx = well.i % 128,
-    wz = Math.floor(well.i / 128)
-  const dist = (i) => Math.hypot((i % 128) - wx, Math.floor(i / 128) - wz)
+  const wx = well.i % 192,
+    wz = Math.floor(well.i / 192)
+  const dist = (i) => Math.hypot((i % 192) - wx, Math.floor(i / 192) - wz)
   const near = s.tiles.findIndex((t, i) => i !== well.i && t.kind === 'grass' && t.h === 0.32 && !t.b && dist(i) <= 4)
   const far = s.tiles.findIndex((t, i) => t.kind === 'grass' && t.h === 0.32 && !t.b && dist(i) > 7 && dist(i) < 12)
   assert(near >= 0 && far >= 0)
@@ -105,4 +105,29 @@ test('a well waters homes, farms and fires only within its limited range', () =>
   const farms = all(s).filter((b) => b.type === 'farm')
   assert(farms.some((b) => dist(b.i) <= 5 && b.watered), 'near farm is watered by the well')
   assert(farms.some((b) => dist(b.i) > 5 && !b.watered), 'far farm is not watered by the well')
+})
+
+test('villagers eat stored harvest and only turn hungry when food is missing', () => {
+  const s = game(71, 'Paxlon')
+  const keep = all(s).find((b) => b.type === 'keep')
+  keep.stock.bread = 80
+  const before = stock(s).bread
+  for (let i = 0; i < 150 * 4; i++) tick(s)
+  assert(stock(s).bread < before, 'stored bread is actually eaten')
+  assert(!s.people.some((p) => p.status === 'Hungry'), 'no hungry villagers while food is stored')
+})
+
+test('villagers with nothing to do are Idle and wander by the Keep', () => {
+  const s = game(71, 'Paxlon', 1, true)
+  let best = -1, bd = 1e9
+  for (let i = 0; i < s.tiles.length; i++) {
+    if (invalid(s, 'keep', i)) continue
+    const d = Math.hypot((i % 192) - 30, Math.floor(i / 192) - 30)
+    if (d < bd) { bd = d; best = i }
+  }
+  assert(found(s, best))
+  for (let i = 0; i < 14 * 4; i++) tick(s)
+  assert(s.people.length >= 5)
+  assert(s.people.every((p) => p.job === 0), 'no workplaces yet')
+  assert(s.people.some((p) => p.status === 'Idle'), 'jobless settlers are listed as Idle')
 })

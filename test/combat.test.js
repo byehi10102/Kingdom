@@ -52,7 +52,7 @@ test('a drake can fly over terrain and ignite food storage', () => {
   const s = start()
   raid(s, 3)
   s.enemies = s.enemies.slice(0, 1)
-  fight(s, 36)
+  fight(s, 120)
   assert(!all(s).some((b) => b.type === 'granary' && !b.fire))
 })
 

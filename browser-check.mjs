@@ -84,14 +84,14 @@ try {
   assert.equal(await page.inputValue('#kingdom'), 'Alderwatch')
   await click('startworld')
   // Settle on the large eastern island, not the default home island, to prove every island is playable.
-  await chooseKeep(100, 34)
+  await chooseKeep(146, 50)
   const founded = await page.evaluate(() => {
     const s = window.__tidehold.state, keep = Object.values(s.buildings).find((b) => b.type === 'keep')
-    return { kingdom: s.kingdom, mode: s.mode, keepWork: keep?.work, keep: keep && { x: keep.i % 128, z: Math.floor(keep.i / 128) }, people: s.people.length, housed: s.people.filter((p) => p.home).length, speed: window.__tidehold.ui.speed, buildings: Object.keys(s.buildings).length, reason: window.__tidehold.ui.reason }
+    return { kingdom: s.kingdom, mode: s.mode, keepWork: keep?.work, keep: keep && { x: keep.i % 192, z: Math.floor(keep.i / 192) }, people: s.people.length, housed: s.people.filter((p) => p.home).length, speed: window.__tidehold.ui.speed, buildings: Object.keys(s.buildings).length, reason: window.__tidehold.ui.reason }
   })
   assert.equal(founded.kingdom, 'Alderwatch')
   assert.equal(founded.mode, 'Paxlon')
-  assert(founded.keep.x >= 80 && founded.keep.x <= 120 && founded.keep.z >= 14 && founded.keep.z <= 54, 'Keep should sit on the eastern island')
+  assert(founded.keep.x >= 110 && founded.keep.x <= 182 && founded.keep.z >= 14 && founded.keep.z <= 86, 'Keep should sit on the eastern island')
   assert(founded.keepWork > 0, 'Keep must still be under construction at landfall')
   assert.equal(founded.people, 5)
   assert.equal(founded.housed, 0, 'settlers arrive without homes')
@@ -137,6 +137,7 @@ try {
 
   // A road can be placed on any open land next to the Keep; roads only make walking faster.
   await click('group:Town'); await click('build:road')
+  await page.waitForFunction(() => document.getElementById('tray').childElementCount === 0, null, { timeout: 3000 })
   const roadTile = await page.evaluate(async () => {
     const { invalid, passable } = await import('/src/town.js'), { entrances, route } = await import('/src/routes.js'), { neighbors } = await import('/src/world.js'), s = window.__tidehold.state
     const keep = Object.values(s.buildings).find((b) => b.type === 'keep')
@@ -153,7 +154,7 @@ try {
   assert(roadTile >= 0)
   await page.evaluate((i) => window.__tidehold.center(i), roadTile)
   await page.waitForTimeout(120)
-  const roadPos = await page.evaluate((i) => { const v = window.__tidehold.view, q = v.cam.position.clone().set((i % 128) + 0.5, 0.34, Math.floor(i / 128) + 0.5).project(v.cam); return [(q.x + 1) * innerWidth / 2, (1 - q.y) * innerHeight / 2] }, roadTile)
+  const roadPos = await page.evaluate((i) => { const v = window.__tidehold.view, q = v.cam.position.clone().set((i % 192) + 0.5, 0.34, Math.floor(i / 192) + 0.5).project(v.cam); return [(q.x + 1) * innerWidth / 2, (1 - q.y) * innerHeight / 2] }, roadTile)
   await page.mouse.move(roadPos[0], roadPos[1]); await page.waitForTimeout(100)
   await expectText('#hint', 'Click to place')
   await page.mouse.click(roadPos[0], roadPos[1])
@@ -179,7 +180,7 @@ try {
   await click('group:Industry'); await click('build:quarry')
   const hoverTile = async (i) => {
     await page.evaluate((i) => window.__tidehold.center(i), i); await page.waitForTimeout(90)
-    const pos = await page.evaluate((i) => { const v = window.__tidehold.view, p = v.cam.position.clone().set(i % 128 + 0.5, 0.34, Math.floor(i / 128) + 0.5).project(v.cam); return [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2] }, i)
+    const pos = await page.evaluate((i) => { const v = window.__tidehold.view, p = v.cam.position.clone().set(i % 192 + 0.5, 0.34, Math.floor(i / 192) + 0.5).project(v.cam); return [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2] }, i)
     await page.mouse.move(pos[0], pos[1]); await page.waitForTimeout(90)
   }
   await hoverTile(probe.bad); await expectText('#hint', 'adjacent stone')
@@ -202,7 +203,7 @@ try {
   assert(hovelTile >= 0)
   await page.evaluate((i) => window.__tidehold.center(i), hovelTile)
   await page.waitForTimeout(120)
-  const hovelPos = await page.evaluate((i) => { const v = window.__tidehold.view, q = v.cam.position.clone().set((i % 128) + 0.5, 0.34, Math.floor(i / 128) + 0.5).project(v.cam); return [(q.x + 1) * innerWidth / 2, (1 - q.y) * innerHeight / 2] }, hovelTile)
+  const hovelPos = await page.evaluate((i) => { const v = window.__tidehold.view, q = v.cam.position.clone().set((i % 192) + 0.5, 0.34, Math.floor(i / 192) + 0.5).project(v.cam); return [(q.x + 1) * innerWidth / 2, (1 - q.y) * innerHeight / 2] }, hovelTile)
   await page.mouse.move(hovelPos[0], hovelPos[1]); await page.waitForTimeout(100)
   await expectText('#hint', 'Click to place')
   await page.mouse.click(hovelPos[0], hovelPos[1])
@@ -218,7 +219,7 @@ try {
   await page.waitForTimeout(150)
   // Click the finished model through the normal world picking path.
   const pos = await page.evaluate(({ i, w, h }) => {
-    const v = window.__tidehold.view, p = v.cam.position.clone().set((i % 128) + (w - 1) / 2 + 0.5, 1.1, Math.floor(i / 128) + (h - 1) / 2 + 0.5).project(v.cam)
+    const v = window.__tidehold.view, p = v.cam.position.clone().set((i % 192) + (w - 1) / 2 + 0.5, 1.1, Math.floor(i / 192) + (h - 1) / 2 + 0.5).project(v.cam)
     return [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2]
   }, site)
   await page.mouse.click(pos[0], pos[1])
@@ -246,7 +247,7 @@ try {
   })
   assert(wellSpot >= 0, 'a Well fits within range of the hovel')
   await page.waitForFunction(() => document.querySelectorAll('.person-alert.water').length === 0, null, { timeout: 5000 })
-  await page.evaluate(() => { const s = window.__tidehold.state; s.people[0].meal = s.time - 1 })
+  await page.evaluate(() => { const s = window.__tidehold.state; s.people[0].meal = s.time - 20 })
   await page.waitForFunction(() => document.querySelectorAll('.person-alert.food').length >= 1, null, { timeout: 5000 })
   await click('menu'); await click('save')
   await expectText('#toast', 'Kingdom saved')
@@ -260,12 +261,12 @@ try {
   await page.selectOption('#mode', 'Summon')
   await page.fill('#worldseed', '512')
   await click('startworld')
-  await chooseKeep(92, 98)
+  await chooseKeep(140, 146)
   await expectText('#goods', 'Job Priority')
   await expectText('#title', 'Misthold')
   assert.equal(await page.locator('#goods .kc-total b').textContent(), '5')
-  const secondKeep = await page.evaluate(() => { const k = Object.values(window.__tidehold.state.buildings).find((b) => b.type === 'keep'); return { x: k.i % 128, z: Math.floor(k.i / 128) } })
-  assert(secondKeep.x >= 70 && secondKeep.x <= 114 && secondKeep.z >= 76 && secondKeep.z <= 120, 'second Keep should sit on the south-eastern island')
+  const secondKeep = await page.evaluate(() => { const k = Object.values(window.__tidehold.state.buildings).find((b) => b.type === 'keep'); return { x: k.i % 192, z: Math.floor(k.i / 192) } })
+  assert(secondKeep.x >= 104 && secondKeep.x <= 178 && secondKeep.z >= 108 && secondKeep.z <= 186, 'second Keep should sit on the south-eastern island')
   await page.keyboard.press('j'); await click('priority:Food'); await click('close')
   await page.keyboard.press('x'); await expectText('#hint', 'Fell tree'); await page.keyboard.press('Escape')
   await click('menu'); await click('load'); await click('restore')

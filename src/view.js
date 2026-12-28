@@ -33,7 +33,7 @@ export function batch() {
   }
   return { add, finish }
 }
-export function terrain(s) {
+export function terrain(s, vis = null) {
   const { add, finish } = batch()
   let n = 42
   const r = () => (n = Math.imul(n, 16807) >>> 0) / 4294967296
@@ -43,6 +43,12 @@ export function terrain(s) {
       v = r(),
       u = r(),
       q = r()
+    if (vis && !vis[i]) {
+      // Unexplored fog of war: a dark cloud tile hides terrain, trees and sea here.
+      add(cube, v < 0.5 ? 0x132b37 : 0x173340, x, 0.36, z, 1.03, 0.72, 1.03)
+      if (q < 0.24) add(stone, 0x1c3d4c, x + (u - 0.5) * 0.4, 0.82, z + (v - 0.5) * 0.4, 0.74, 0.22, 0.7, q * 5)
+      return
+    }
     if (!h) {
       const near =
         (Z(i) > 0 && s.tiles[i - N]?.h) ||

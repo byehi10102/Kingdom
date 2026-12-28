@@ -1,7 +1,7 @@
 import { icon, pic, crest } from './icons.js'
 import { rules, goods, groups, book, amounts, describe, foes, fleetPeriod } from './catalog.js'
 import { X, Z, N, distance } from './world.js'
-import { all, stock, ready, capacity, count, stores, size, hasTreasury, hasBuilding, soilName, reach } from './town.js'
+import { all, stock, ready, capacity, count, stores, size, hasTreasury, hasBuilding, soilName, reach, revealMap } from './town.js'
 import { meals, beds, priorities, occupation, enlisted, variety, crewMax, crewTarget } from './people.js'
 import { tier, neighborhood } from './council.js'
 import { harvest } from './work.js'
@@ -131,7 +131,7 @@ function panel(s, u, t) {
       const taxes = hasTreasury(s)
       return frame(
         'Town council',
-        `${row('Residents', `${n} / ${beds(s)} beds`)}${row('Children', s.people.filter((p) => p.baby).length)}${row('Visitors looking around', (s.guests || []).reduce((a, g) => a + g.n, 0))}${row('Homes without water', all(s).filter((b) => ready(b) && book[b.type].beds && b.residents > 0 && !waterAt(s, b)).length)}${row('Available workers', free)}${btn('jobs', icon('Hammer') + ' Job priority · J')}${row('Happiness', s.joy + '%')}${row('Health', Math.round(s.people.reduce((a, p) => a + p.hp, 0) / Math.max(n, 1)) + '%')}${row('Sick', s.people.filter((p) => p.sick).length)}${row('Awaiting burial', s.corpses?.length || 0)}${row('Tax per day', taxes ? Math.floor((n * s.tax) / 25) + ' gold' : 'Build throne room')}<div class="line">Tax rate <div>${btn('tax:-5', '−', 'Lower taxes', 'tiny', !taxes || !s.tax)} <b>${s.tax}%</b> ${btn('tax:5', '+', 'Raise taxes', 'tiny', !taxes || s.tax >= (rules.taxMax || 40))}</div></div>${s.visitors ? row('Last visitors', `${s.visitors.settled} / ${s.visitors.visitors} stayed`) + `<small>${s.visitors.reason}</small>` : ''}<p><b>Visitors</b> arrive in groups and stay only if they enjoy their visit (${rules.visitJoy}%+ happiness) with a spare bed and stored food. <b>Babies</b> are born in finished houses with two grown residents, a free bed, ${rules.birthJoy}%+ happiness and food, and grow up into workers after ${Math.round(rules.growUp / rules.day)} days. A finished house immediately adds its beds.</p><h3>Households</h3>${people(s.people)}`,
+        `${row('Residents', `${n} / ${beds(s)} beds`)}${row('Children', s.people.filter((p) => p.baby).length)}${row('Visitors looking around', (s.guests || []).reduce((a, g) => a + g.n, 0))}${row('Homes without water', all(s).filter((b) => ready(b) && book[b.type].beds && b.residents > 0 && !waterAt(s, b)).length)}${row('Idle workers', free)}${btn('jobs', icon('Hammer') + ' Job priority · J')}${row('Happiness', s.joy + '%')}${row('Health', Math.round(s.people.reduce((a, p) => a + p.hp, 0) / Math.max(n, 1)) + '%')}${row('Sick', s.people.filter((p) => p.sick).length)}${row('Awaiting burial', s.corpses?.length || 0)}${row('Tax per day', taxes ? Math.floor((n * s.tax) / 25) + ' gold' : 'Build throne room')}<div class="line">Tax rate <div>${btn('tax:-5', '−', 'Lower taxes', 'tiny', !taxes || !s.tax)} <b>${s.tax}%</b> ${btn('tax:5', '+', 'Raise taxes', 'tiny', !taxes || s.tax >= (rules.taxMax || 40))}</div></div>${s.visitors ? row('Last visitors', `${s.visitors.settled} / ${s.visitors.visitors} stayed`) + `<small>${s.visitors.reason}</small>` : ''}<p><b>Visitors</b> arrive in groups and stay only if they enjoy their visit (${rules.visitJoy}%+ happiness) with a spare bed and stored food. <b>Babies</b> are born in finished houses with two grown residents, a free bed, ${rules.birthJoy}%+ happiness and food, and grow up into workers after ${Math.round(rules.growUp / rules.day)} days. A finished house immediately adds its beds.</p><h3>Households</h3>${people(s.people)}`,
       )
     }
     case 'diplomacy': {
@@ -151,7 +151,7 @@ function panel(s, u, t) {
     case 'help':
       return frame(
         'Field guide',
-        `<h3>Settle an island</h3><p>For a fresh start choose Menu → New kingdom. Explore the archipelago and place your Keep on clear ground near trees, dark green soil and pale stone. Press X to mark trees (an axe appears over each marked tree) and J to prioritize work.</p><p>R rotates, Shift repeats and Esc cancels. Leave room for builders to collect materials and approach the site. <b>Buildings need no road nearby:</b> people can walk anywhere on their island, they simply walk much faster on Roads and Stone Roads — so lay roads for speed, not for permission.</p><h3>Resources</h3><p><b>Wood</b> — cut trees with X (Foresters replant, Woodcutters harvest a grove). Used by almost every building and by charcoal kilns.<br><b>Stone</b> — a Quarry beside pale grey rock. Walls, Keep, churches and industry.<br><b>Iron</b> — an Iron Mine beside rust-brown ore. Forged into tools by a Blacksmith.<br><b>Charcoal</b> — a Charcoal Maker burns wood (1 wood → 2 charcoal); heats homes, feeds Bakers and Blacksmiths.<br><b>Tools</b> — a Blacksmith forges iron + charcoal into tools; they speed up quarries, mines and foresters, equip soldiers and help Butchers and Fishmongers.<br><b>Food</b> — Farms grow wheat (a Baker bakes it into bread), Orchards give fruit, Fishing Huts on the shore send a boat to a fish shoal within 10 tiles — shoals teem with little fish and deplete if overfished, and boats shelter in storms — while Fishmongers turn fish + tools into fillets, Swineherds raise pigs (Butchers cut meat).<br><b>Gold</b> — a Treasure Room collects taxes (0–40%), a staffed Dock trades, and Greyhaven pays for gifts.</p><h3>Work and priorities · J</h3><p>Trades at the top of the list get workers first. Each workplace has <b>− / +</b> crew controls: set it to 0 to close it without demolishing, raise it to pull workers from lower-ranked trades, and use <b>Auto-fill</b> to reset every workplace to its maximum. Builders are assigned before farms and mines; lower construction priority if fields are starving.</p><p>Quarries and Iron Mines must sit directly beside a deposit. Woodcutters and Foresters need a real grove: three trees within two tiles.</p><h3>Before winter</h3><p>Wheat fields and orchards rest in winter. Protect grain in granaries and fruit in produce stores. Keep homes near wells and away from kiln smoke. A Treasure Room enables taxes.</p><h3>Growth: beds, visitors and babies</h3><p>A house only adds its beds once it is <b>finished</b> (Hovel 5, Cottage 12, Manor 25; upgrades double them). <b>Visitors</b> arrive in groups of 2–9 (more when happy) and look around for ${rules.visit}s; they stay only if they enjoyed the visit — at least ${rules.visitJoy}% happiness — with a spare bed and stored food. <b>Babies</b> are born in finished houses that have two grown residents, a free bed, ${rules.birthJoy}%+ happiness and food; they stay with family and grow into workers after ${Math.round(rules.growUp / rules.day)} days. Aim for spare beds, food and morale above 55% to grow quickly.</p><h3>Wells, fire and water</h3><p>A <b>Well</b> (5 wood, 5 stone) has a <b>limited range of ${book.well.radius} tiles</b>: inside it, homes get clean water (+5 morale and better health), farms survive drought and barren soil counts as fertile, and it is the first water source for fires. A housed villager whose home is outside every Well, Fountain or Large Fountain shows a blue <b>water-drop bubble</b> above their head — build a Well nearby to clear it. Fires spread and burn buildings down unless they are put out. Up to ${rules.fireCrew} villagers drop their work and carry buckets: from a Well covering the fire, or — if no well covers it — they run to the nearest shore for sea water and back. Rain slowly drowns fires (storms do not), and a staffed <b>Fire Brigade</b> puts out fires in its radius at once. Each bucket removes ${rules.bucket} fire.</p><h3>Peaceful opening</h3><p>Raids, lightning fires, marsh fever and natural illness stay away until your settlement has grown to <b>${rules.threatAt} residents</b> (peak). Fleets <b>also wait until you have raised real defences</b> — an Archer Tower, Barracks, Archer School, Ballista or Greek Fire Tower — and you always get a ${rules.raidNotice}-second warning before they land. Build a Well near homes so fires can be put out quickly.</p><h3>Controls</h3><p>Drag or WASD to pan · right drag to orbit and tilt · wheel to zoom · Q / E to turn · Home to center · Space to pause · 1 / 2 / 3 for speed. Click the map to travel.</p>${btn('military', 'Coast guard')}`,
+        `<h3>Settle an island</h3><p>For a fresh start choose Menu → New kingdom. Explore the archipelago and place your Keep on clear ground near trees, dark green soil and pale stone. Press X to mark trees (an axe appears over each marked tree) and J to prioritize work.</p><p>R rotates, Shift repeats and Esc cancels. <b>Drag to build:</b> roads and 1×1 buildings (farms, walls, wells…) are painted along the drag; with X held, drag a box to mark a whole patch of trees for felling. The building menu closes as soon as you pick a building. <b>Fog of war</b> hides everything outside the sight of your Keep, buildings, Outposts and roads — the island picker starts zoomed in, so pan to find the island you want; Greyhaven always settles on a large island you did not choose, and islands are flat (no unusable stone blocks). Click a construction site to see its materials (“3 / 5 wood · 2 needed”) and progress bars. Leave room for builders to collect materials and approach the site. <b>Buildings need no road nearby:</b> people can walk anywhere on their island, they simply walk much faster on Roads and Stone Roads — so lay roads for speed, not for permission.</p><h3>Resources</h3><p><b>Wood</b> — cut trees with X (Foresters replant, Woodcutters harvest a grove). Used by almost every building and by charcoal kilns.<br><b>Stone</b> — a Quarry beside pale grey rock. Walls, Keep, churches and industry.<br><b>Iron</b> — an Iron Mine beside rust-brown ore. Forged into tools by a Blacksmith.<br><b>Charcoal</b> — a Charcoal Maker burns wood (1 wood → 2 charcoal); heats homes, feeds Bakers and Blacksmiths.<br><b>Tools</b> — a Blacksmith forges iron + charcoal into tools; they speed up quarries, mines and foresters, equip soldiers and help Butchers and Fishmongers.<br><b>Food</b> — Farms grow wheat (a Baker bakes it into bread), Orchards give fruit, Fishing Huts on the shore send a boat to a fish shoal within 10 tiles — shoals teem with little fish and deplete if overfished, and boats shelter in storms — while Fishmongers turn fish + tools into fillets, Swineherds raise pigs (Butchers cut meat).<br><b>Gold</b> — a Treasure Room collects taxes (0–40%), a staffed Dock trades, and Greyhaven pays for gifts.</p><h3>Work and priorities · J</h3><p>Villagers with no job are <b>Idle</b> (they stroll by the Keep); the HUD “Idle” count and the Job Priority panel show how many are free. Villagers head for meals shortly before they are due, so a hungry bubble only appears when food is really missing or inaccessible. A Woodcutter fells trees near its hut and a Forester replants them, giving steady wood without manual felling orders. Trades at the top of the list get workers first. Each workplace has <b>− / +</b> crew controls: set it to 0 to close it without demolishing, raise it to pull workers from lower-ranked trades, and use <b>Auto-fill</b> to reset every workplace to its maximum. Builders are assigned before farms and mines; lower construction priority if fields are starving.</p><p>Quarries and Iron Mines must sit directly beside a deposit. Woodcutters and Foresters need a real grove: three trees within two tiles.</p><h3>Before winter</h3><p>Wheat fields and orchards rest in winter. Protect grain in granaries and fruit in produce stores. Keep homes near wells and away from kiln smoke. A Treasure Room enables taxes.</p><h3>Growth: beds, visitors and babies</h3><p>A house only adds its beds once it is <b>finished</b> (Hovel 5, Cottage 12, Manor 25; upgrades double them). <b>Visitors</b> arrive in groups of 2–9 (more when happy) and look around for ${rules.visit}s; they stay only if they enjoyed the visit — at least ${rules.visitJoy}% happiness — with a spare bed and stored food. <b>Babies</b> are born in finished houses that have two grown residents, a free bed, ${rules.birthJoy}%+ happiness and food; they stay with family and grow into workers after ${Math.round(rules.growUp / rules.day)} days. Aim for spare beds, food and morale above 55% to grow quickly.</p><h3>Wells, fire and water</h3><p>A <b>Well</b> (5 wood, 5 stone) has a <b>limited range of ${book.well.radius} tiles</b>: inside it, homes get clean water (+5 morale and better health), farms survive drought and barren soil counts as fertile, and it is the first water source for fires. A housed villager whose home is outside every Well, Fountain or Large Fountain shows a blue <b>water-drop bubble</b> above their head — build a Well nearby to clear it. Fires spread and burn buildings down unless they are put out. Up to ${rules.fireCrew} villagers drop their work and carry buckets: from a Well covering the fire, or — if no well covers it — they run to the nearest shore for sea water and back. Rain slowly drowns fires (storms do not), and a staffed <b>Fire Brigade</b> puts out fires in its radius at once. Each bucket removes ${rules.bucket} fire.</p><h3>Peaceful opening</h3><p>Raids, lightning fires, marsh fever and natural illness stay away until your settlement has grown to <b>${rules.threatAt} residents</b> (peak). Fleets <b>also wait until you have raised real defences</b> — an Archer Tower, Barracks, Archer School, Ballista or Greek Fire Tower — and you always get a ${rules.raidNotice}-second warning before they land. Build a Well near homes so fires can be put out quickly.</p><h3>Controls</h3><p>Drag or WASD to pan · right drag to orbit and tilt · wheel to zoom · Q / E to turn · Home to center · Space to pause · 1 / 2 / 3 for speed. Click the map to travel.</p>${btn('military', 'Coast guard')}`,
       )
     case 'person': {
       const p = s.people.find((p) => p.id === u.id)
@@ -198,11 +198,25 @@ function panel(s, u, t) {
         row('Condition', `${Math.ceil(b.hp)} / ${d.hp * level}${b.fire ? ' · On fire' : ''}`) +
         bar(b.hp, d.hp * level)
       if (!ready(b)) {
+        // Materials delivered / required for this site, plus the building progress bar.
+        const mats = Object.entries(d.cost || {}).map(([k, n]) => {
+          const left = (b.loads || []).filter((l) => l.k === k).reduce((a, l) => a + l.n, 0)
+          return { k, n, got: Math.max(0, n - left), left }
+        })
+        const need = mats.reduce((a, r) => a + r.n, 0),
+          pending = mats.reduce((a, r) => a + r.left, 0)
         text +=
-          row(b.staff ? 'Building' : 'Awaiting builder', Math.ceil(b.work) + 's labor') +
-          bar(d.work - b.work, d.work) +
-          (b.loads?.length ? row('Awaiting deliveries', b.loads.map((l) => `${l.n} ${l.k}`).join(' · ')) : '') +
-          row('Builders', `${b.staff} / ${crewTarget(b)} of ${crewMax(b)} ${btn('crew:-:' + b.id, '−', 'Remove a builder', 'tiny', crewTarget(b) <= 0)}${btn('crew:+:' + b.id, '+', 'Add a builder', 'tiny', crewTarget(b) >= crewMax(b) && b.staff >= crewMax(b))}`)
+          (mats.length
+            ? `<h3>Materials <small>delivered / needed</small></h3>${mats
+                .map(
+                  (r) =>
+                    `<div class="line matrow"><span>${pic(r.k)} ${r.k}</span><b>${r.got} / ${r.n}${r.left ? ` <small>(${r.left} needed)</small>` : ' <small class="green">ready</small>'}</b></div>`,
+                )
+                .join('')}${bar(need - pending, need || 1)}`
+            : '') +
+          row('Construction', `${Math.ceil(b.work)}s labor · ${Math.round((100 * (d.work - b.work)) / (d.work || 1))}%`) +
+          bar(d.work - b.work, d.work || 1) +
+          row(b.staff ? 'Building' : 'Awaiting builder', `${b.staff} / ${crewTarget(b)} of ${crewMax(b)} ${btn('crew:-:' + b.id, '−', 'Remove a builder', 'tiny', crewTarget(b) <= 0)}${btn('crew:+:' + b.id, '+', 'Add a builder', 'tiny', crewTarget(b) >= crewMax(b) && b.staff >= crewMax(b))}`)
       } else {
         if (d.beds) text += row('Occupied beds', `${b.residents} / ${d.beds * level}`)
         if (d.beds) {
@@ -360,7 +374,7 @@ function refreshTrayInfo() {
 }
 export function setup() {
   $('ui').innerHTML =
-    `<div id="status" class="plate"><div id="title"></div><div id="goods"></div></div><div id="nav" class="plate">${ib('help', 'CircleHelp', 'Field guide') + ib('log', 'Bell', 'Chronicle') + ib('menu', 'Menu', 'Game menu')}</div><div id="goal"></div><div id="clock" class="plate"></div><div id="dock" class="plate"></div><section id="side" class="plate"></section><section id="tray" class="plate"></section><aside id="map"><button id="mapbtn" aria-label="Explore map"><canvas width="192" height="192" id="mini"></canvas></button><span id="north">N</span>${ib('home', 'Castle', 'Return to Tidehall', 'home')}</aside><div id="markers"></div><div id="trayinfo"></div><div id="hint"></div><div id="toast" role="status"></div><div id="veil"><section id="modal" role="dialog" class="plate"></section></div><div id="landing" aria-hidden="true"><div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div><div class="cloud c4"></div><div class="landing-copy"><small>LANDFALL</small><b id="landing-name">Tidehold</b><span>Five settlers · one banner · an unfinished Keep</span></div></div><div id="placeui"><div class="place-title plate"><span class="place-crest">${crest}</span><span><strong id="place-name">Tidehold</strong><small>An Unpopulated Land</small></span></div><div class="place-banner">Build your Keep near fertile land, trees, and stone.</div><div class="place-controls">${btn('backsetup', 'Back to setup')}</div><div class="place-foot"><div id="placehint" class="place-hint plate"></div><div class="place-keys"><span><b>LMB</b> Place Keep</span><span><b>R</b> Rotate</span><span><b>Drag / WASD</b> Move</span><span><b>Wheel</b> Zoom</span><span><b>Esc</b> Back</span></div></div></div>`
+    `<div id="status" class="plate"><div id="title"></div><div id="goods"></div></div><div id="nav" class="plate">${ib('help', 'CircleHelp', 'Field guide') + ib('log', 'Bell', 'Chronicle') + ib('menu', 'Menu', 'Game menu')}</div><div id="goal"></div><div id="clock" class="plate"></div><div id="dock" class="plate"></div><section id="side" class="plate"></section><section id="tray" class="plate"></section><aside id="map"><button id="mapbtn" aria-label="Explore map"><canvas width="192" height="192" id="mini"></canvas></button><span id="north">N</span>${ib('home', 'Castle', 'Return to Tidehall', 'home')}</aside><div id="markers"></div><div id="dragbox" aria-hidden="true"><span></span></div><div id="trayinfo"></div><div id="hint"></div><div id="toast" role="status"></div><div id="veil"><section id="modal" role="dialog" class="plate"></section></div><div id="landing" aria-hidden="true"><div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div><div class="cloud c4"></div><div class="landing-copy"><small>LANDFALL</small><b id="landing-name">Tidehold</b><span>Five settlers · one banner · an unfinished Keep</span></div></div><div id="placeui"><div class="place-title plate"><span class="place-crest">${crest}</span><span><strong id="place-name">Tidehold</strong><small>An Unpopulated Land</small></span></div><div class="place-banner">Build your Keep near fertile land, trees, and stone.</div><div class="place-controls">${btn('backsetup', 'Back to setup')}</div><div class="place-foot"><div id="placehint" class="place-hint plate"></div><div class="place-keys"><span><b>LMB</b> Place Keep</span><span><b>R</b> Rotate</span><span><b>Drag / WASD</b> Move</span><span><b>Wheel</b> Zoom</span><span><b>Esc</b> Back</span></div></div></div>`
   // Hovering a building card shows the detail popover above the tray, like the original build menu.
   const root = $('ui')
   root.addEventListener('pointerover', (e) => {
@@ -485,10 +499,11 @@ export function renderUI(s, u, v) {
           .join('') +
           `<div class="divider"></div><div class="acts">${ib('ledger', 'ScrollText', 'Stores and trade')}${ib('military', 'Swords', 'Coast guard')}${ib('diplomacy', 'Handshake', 'Diplomacy')}</div>`,
   )
-  if (hoverType && (!u.group || book[hoverType]?.group !== u.group)) hoverType = ''
+  // The tray hides as soon as a building is picked so it never blocks the world while placing.
+  if (hoverType && (!u.group || u.type || book[hoverType]?.group !== u.group)) hoverType = ''
   const choices = Object.values(book).filter((d) => d.group === u.group && d.type !== 'keep')
   const tray =
-    u.group && !s.founding
+    u.group && !u.type && !s.founding
       ? `<div class="head"><h2>${u.group}</h2>${ib('close', 'X', 'Close')}</div><div class="cards">${choices.map((d) => {
           const missing = d.requires && !hasBuilding(s, d.requires)
           const locked = s.peak < d.unlock || missing
@@ -537,7 +552,7 @@ export function renderMarkers(s, v, alpha = 0) {
   for (const p of s.people) {
     const needsHome = !p.home
     const thirsty = !needsHome && !waterAt(s, s.buildings[p.home])
-    const hungry = !needsHome && !thirsty && (p.status === 'Hungry' || s.time >= p.meal)
+    const hungry = !needsHome && !thirsty && (p.status === 'Hungry' || s.time > p.meal + 6)
     if (!needsHome && !thirsty && !hungry) continue
     // Follow the same interpolated position the villager model is drawn at, so the marker tracks them between tiles.
     const i = p.i, j = p.path?.[0] ?? i, f = Math.min(1, (p.step || 0) + (i !== j ? alpha * 1.8 : 0))
@@ -566,16 +581,24 @@ export function renderMarkers(s, v, alpha = 0) {
 }
 function drawMap(s, v) {
   const ctx = $('mini').getContext('2d'),
-    k = 192 / N
-  ctx.fillStyle = '#318899'
+    k = 192 / N,
+    vis = s.fogOff || s.founding ? null : revealMap(s)
+  ctx.fillStyle = '#142a34'
   ctx.fillRect(0, 0, 192, 192)
   s.tiles.forEach((t, i) => {
-    if (!t.h && !t.b) return
+    if (vis && !vis[i]) return
+    const px = X(i) * k,
+      pz = Z(i) * k
+    if (!t.h && !t.b) {
+      ctx.fillStyle = t.kind === 'shoal' ? '#3aa7bd' : '#318899'
+      ctx.fillRect(px, pz, Math.ceil(k), Math.ceil(k))
+      return
+    }
     ctx.fillStyle = t.b
       ? '#f4d299'
-      : { tree: '#326944', grass: '#84ab59', sand: '#edce8c', cliff: '#938675', rival: '#bc6aad' }[t.kind] ||
+      : { tree: '#326944', grass: '#84ab59', sand: '#edce8c', cliff: '#938675', rival: '#bc6aad', shoal: '#3aa7bd' }[t.kind] ||
         '#d6c4a1'
-    ctx.fillRect(X(i) * k, Z(i) * k, Math.ceil(k), Math.ceil(k))
+    ctx.fillRect(px, pz, Math.ceil(k), Math.ceil(k))
   })
   ctx.fillStyle = '#f03425'
   for (const e of s.enemies) ctx.fillRect(X(e.i) * k - 2, Z(e.i) * k - 2, 7, 7)

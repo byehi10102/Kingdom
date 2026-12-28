@@ -1,6 +1,6 @@
 import { batch, cube, cone, stone, round, terrain } from './view.js'
 import { X, Z, index, distance } from './world.js'
-import { all } from './town.js'
+import { all, revealMap } from './town.js'
 import { book } from './catalog.js'
 
 // Palette and shapes follow the Kingdoms and Castles Buildings Visual Guide: pale grey blocky castle stone
@@ -2676,10 +2676,11 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0) {
     const hh = Math.min(h, cut - bottom)
     add(g, k, x + u * c + v * s, H + bottom + hh / 2, z + v * c - u * s, w, hh, d, r + a, roll, pitch)
   }
-  // Open-ground works (fields, bridges, piers, parks, felled trees) get no timber scaffold cage.
+  // Open-ground works (bridges, piers, parks, felled trees) get no timber scaffold cage; farms and civic plots do,
+  // so every placement starts with a readable frame and dust while it is being built.
   const cage = ![
-    'bridge', 'stonebridge', 'drawbridge', 'pier', 'moat', 'farm', 'orchard', 'garden', 'cemetery', 'cut', 'remove',
-    'dragonnest', 'dragonflight', 'jousting', 'theatre', 'square', 'pond', 'glorytree', 'goblet', 'reflectingpool',
+    'bridge', 'stonebridge', 'drawbridge', 'pier', 'moat', 'cut', 'remove',
+    'dragonnest', 'dragonflight', 'jousting', 'theatre', 'pond', 'glorytree', 'goblet', 'reflectingpool',
   ].includes(t)
   if (cage) {
     const masonry = [
@@ -2819,7 +2820,9 @@ export function scenery(v) {
     geo = -1,
     progress = '',
     mills = [],
-    boatDocks = new Map()
+    boatDocks = new Map(),
+    visMap = null,
+    fogDirty = true
   const sails = batch()
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2
@@ -2834,9 +2837,29 @@ export function scenery(v) {
         .filter((b) => b.work)
         .map((b) => `${b.id}/${Math.floor(b.work * 3)}/${b.work === 0 ? 0 : b.loads?.length || 0}`)
         .join('|')
-    if (prior !== s || geo !== s.land) {
-      land = v.replace(land, terrain(s))
+    if (prior !== s) {
+      visMap = null
+      fogDirty = true
+    }
+    // Fog of war: reveal around the settlement; the picker (fogOff) shows the whole map.
+    if (s.fogOff) {
+      if (visMap !== null) {
+        visMap = null
+        fogDirty = true
+      }
+    } else if (rev !== s.revision || visMap === null) {
+      const next = revealMap(s)
+      let changed = visMap === null
+      if (!changed) for (let k = 0; k < next.length; k++) if (next[k] !== visMap[k]) { changed = true; break }
+      if (changed) {
+        visMap = next
+        fogDirty = true
+      }
+    }
+    if (prior !== s || geo !== s.land || fogDirty) {
+      land = v.replace(land, terrain(s, visMap))
       geo = s.land
+      fogDirty = false
     }
     if (prior !== s || rev !== s.revision || stage !== progress) {
       const { add, finish } = batch()
@@ -2863,6 +2886,7 @@ export function scenery(v) {
         }
       }
       for (const site of s.rival.sites) {
+        if (visMap && !visMap[site.i]) continue
         const d = book[site.type]
         model(add, { ...site, w: d.w, h: d.d, rot: 0 }, s.tiles[site.i].h, true, 1)
       }
@@ -3017,8 +3041,8 @@ export function scenery(v) {
       )
     }
     for (let n = 0; n < 38; n++) {
-      const x = 18 + ((n * 17.53 + now * 0.36) % 38),
-        z = 64 + ((n * 7.46) % 12)
+      const x = 14 + ((n * 17.53 + now * 0.36) % 64),
+        z = 82 + ((n * 7.46) % 12)
       add(cube, 0xb8f3ea, x, 0.043, z, 0.4 + Math.sin(now + n) * 0.34, 0.02, 0.05)
     }
     if (s.weather === 'Rain' || s.weather === 'Storm')
@@ -3038,7 +3062,7 @@ export function scenery(v) {
     // Little fish darting around the shoals near the camera.
     for (const i of s.shoals || []) {
       const t = s.tiles[i]
-      if (!t || t.left <= 0) continue
+      if (!t || t.left <= 0 || (visMap && !visMap[i])) continue
       const cx = X(i),
         cz = Z(i)
       if (Math.abs(cx - v.focus.x) > 24 || Math.abs(cz - v.focus.z) > 24) continue

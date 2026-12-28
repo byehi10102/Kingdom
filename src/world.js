@@ -1,4 +1,4 @@
-export const N = 128,
+export const N = 192,
   mid = (N - 1) / 2,
   SHOAL_MAX = 90
 export const index = (x, z) => (x < 0 || z < 0 || x >= N || z >= N ? -1 : x + N * z)
@@ -72,19 +72,20 @@ export function world(seed = 71, woods = 1) {
   // An archipelago like the original game's maps: four large islands (the home island plus three neighbours)
   // and a scatter of small outlying isles. [cx, cz, radius]
   const isles = [
-    [38, 38, 25],
-    [100, 34, 20],
-    [92, 98, 22],
-    [30, 104, 18.5],
-    [66, 14, 5.5],
-    [118, 64, 5.5],
-    [65, 65, 5.4],
-    [52, 76, 5.2],
-    [14, 68, 6],
-    [10, 12, 5],
-    [120, 72, 4.8],
-    [78, 60, 4.6],
-    [78, 6, 4.4],
+    [46, 46, 32],
+    [146, 50, 30],
+    [140, 146, 32],
+    [50, 148, 30],
+    [96, 22, 7],
+    [108, 92, 7],
+    [86, 100, 6],
+    [18, 96, 8],
+    [176, 96, 6],
+    [10, 8, 5],
+    [10, 84, 5],
+    [184, 120, 5],
+    [62, 100, 5],
+    [84, 184, 5],
   ].map(([cx, cz, r], k) => ({
     cx,
     cz,
@@ -120,16 +121,10 @@ export function world(seed = 71, woods = 1) {
     shore += (roll() - 0.5) * 1.1
     // Level buildable plateau for the established home settlement on the large island.
     const home = isle === isles[0] && Math.hypot(x - 26, z - 31) <= 16.9
-    const hills = Math.sin(x * 0.42 + phase) + Math.cos(z * 0.33) + 0.5 * Math.sin((x + z) * 0.72)
+    // Flat islands with no unusable cliff blocks: sand along the shore and grass inland.
     let h = 0
-    if (home || shore > 0)
-      h =
-        shore < 1.2 && !home
-          ? 0.18
-          : hills > 1.4 && shore > 3.5 && !home
-            ? 0.65 + (hills - 1.4) * 1.9
-            : 0.32
-    let kind = !h ? 'water' : h < 0.3 ? 'sand' : h > 0.4 ? 'cliff' : 'grass'
+    if (home || shore > 0) h = shore < 1.2 && !home ? 0.18 : 0.32
+    let kind = !h ? 'water' : h < 0.3 ? 'sand' : 'grass'
     const core = x >= 25 && x <= 38 && z >= 27 && z <= 36
     if (kind === 'grass' && !core) {
       const forest = Math.max(0.08, 0.3 + 0.24 * Math.cos(x * 0.56 + z * 0.2) + 0.22 * Math.sin(z * 0.73 + isle.ph))
@@ -164,6 +159,7 @@ export function world(seed = 71, woods = 1) {
     }
   }
   s.shoals = s.tiles.map((t, i) => (t.kind === 'shoal' ? i : -1)).filter((i) => i >= 0)
+  s.isles = isles.map((c) => ({ cx: c.cx, cz: c.cz, r: c.r }))
   return s
 }
 export function cells(i, w = 1, d = 1) {

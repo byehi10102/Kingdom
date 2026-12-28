@@ -1,4 +1,4 @@
-import { world, index, cells, distance, ground, neighbors, X, Z } from './world.js'
+import { world, index, cells, distance, ground, neighbors, X, Z, N } from './world.js'
 import { book, goods, modeName, rules } from './catalog.js'
 export const all = (s) => Object.values(s.buildings)
 export const ready = (b) => b && b.work <= 0
@@ -26,6 +26,28 @@ export const soil = (s, i) => (s.tiles[i]?.soil ?? 1) || Number(irrigation(s, i)
 export const soilName = (s, i) => ['Barren', 'Fertile', 'Very fertile'][soil(s, i)]
 export const reach = (b) => (book[b.type].range ? book[b.type].range + (b.level - 1) * 2 : 0)
 export const roadType = (type) => ['road', 'stoneroad'].includes(type)
+// Fog of war: tiles within sight of the Keep, buildings, Outposts and roads are visible; the rest is hidden.
+export function revealMap(s) {
+  const vis = new Uint8Array(N * N)
+  const mark = (cx, cz, r) => {
+    const r2 = r * r
+    for (let dz = -r; dz <= r; dz++) {
+      const z = cz + dz
+      if (z < 0 || z >= N) continue
+      for (let dx = -r; dx <= r; dx++) {
+        const x = cx + dx
+        if (x < 0 || x >= N || dx * dx + dz * dz > r2) continue
+        vis[x + N * z] = 1
+      }
+    }
+  }
+  for (const b of Object.values(s.buildings)) {
+    if (b.type === 'cut' || b.type === 'remove') continue
+    const r = b.type === 'keep' ? 22 : b.type === 'outpost' ? 16 : roadType(b.type) ? 6 : 12
+    mark(X(b.i), Z(b.i), r)
+  }
+  return vis
+}
 export function stock(s) {
   const total = Object.fromEntries(goods.map((k) => [k, 0]))
   for (const b of stores(s)) for (const k in b.stock) total[k] += b.stock[k]
@@ -229,6 +251,8 @@ export function place(s, type, i, rot = 0, initial = false) {
     rot,
     stock: {},
     loads,
+    staff: 0,
+    residents: 0,
     work: initial ? 0 : d.work,
     hp: d.hp,
     level: 1,

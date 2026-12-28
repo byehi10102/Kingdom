@@ -340,7 +340,8 @@ export function population(s, dt) {
         continue
       }
     }
-    if (s.time >= p.meal && eat(s, p, dt)) continue
+    // Head for food a little before the meal is due so hungry bubbles only mean there is really no meal.
+    if (s.time >= p.meal - 8 && eat(s, p, dt)) continue
     if ((s.time + p.id * 2) % rules.day < 9 && home) {
       p.status = 'Resting'
       walk(s, p, entrances(s, home), `home${home.id}`, dt)
@@ -348,10 +349,18 @@ export function population(s, dt) {
     }
     if (job && !job.paused && p.builder === !!job.work) labor(s, p, job, dt)
     else if (count(p.cargo)) deliver(s, p, dt)
-    else {
+    else if (p.job) {
       p.status = 'Available'
       const dest = home || keep
       walk(s, p, entrances(s, dest), `idle${dest.id}`, dt)
+    } else {
+      // Villagers without a job are Idle: they stroll between the Keep doors while waiting for work.
+      p.status = 'Idle'
+      const doors = entrances(s, keep)
+      if (doors.length) {
+        const door = doors[(Math.floor((s.time + p.id * 3) / 5) + p.id) % doors.length]
+        walk(s, p, [door], `idle${door}`, dt)
+      }
     }
   }
   const dead = s.people.filter((p) => p.hp <= 0)

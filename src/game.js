@@ -16,7 +16,7 @@ import {
   accepts,
   hasTreasury,
 } from './town.js'
-import { index, random, distance, cells, neighbors, N, SHOAL_MAX } from './world.js'
+import { index, random, distance, cells, neighbors, N, X, Z, SHOAL_MAX } from './world.js'
 import { rules, book, modeName } from './catalog.js'
 import { combat, raid } from './combat.js'
 import { council } from './council.js'
@@ -25,17 +25,52 @@ import { route } from './routes.js'
 export function game(seed, mode = 'Summon', woods, pioneer = false) {
   const s = start(seed, mode, woods, pioneer)
   s.weather = 'Clear'
-  // Greyhaven sits on the large island east of the home island.
-  s.rival = { i: index(100, 34), pop: 5, wood: 8, grain: 15, trust: 25, war: false, sites: [] }
-  for (const [x, z, type] of [
-    [100, 33, 'cottage'],
-    [99, 34, 'hovel'],
-    [101, 35, 'farm'],
-    [98, 35, 'logger'],
-  ])
-    outpost(s, index(x, z), type)
-  if (!pioneer) choosePort(s)
+  // Greyhaven gets a large island of its own — never the player's island.
+  s.rival = { i: index(146, 50), pop: 5, wood: 8, grain: 15, trust: 25, war: false, sites: [] }
+  if (!pioneer) placeRival(s)
   return s
+}
+// Moves Greyhaven (and its outposts) onto a large island that is not the player's, and finds its war port.
+export function placeRival(s, avoid = s.capital) {
+  const r = s.rival
+  for (const site of r.sites) for (const j of plot(site.i, site.type)) if (s.tiles[j]?.kind === 'rival') s.tiles[j].kind = s.tiles[j].h ? 'grass' : 'water'
+  r.sites = []
+  const big = (s.isles || []).filter((c) => c.r >= 18).sort((a, b) => b.r - a.r)
+  const far = big.filter((c) => distance(index(Math.round(c.cx), Math.round(c.cz)), avoid) > c.r * 0.85 + 10)
+  const pick = far[(s.initialSeed || 0) % Math.max(1, far.length)] || far[0]
+  if (!pick) return false
+  const cx = Math.round(pick.cx),
+    cz = Math.round(pick.cz)
+  let centre = -1,
+    bd = 1e9
+  for (let z = cz - 10; z <= cz + 10; z++)
+    for (let x = cx - 10; x <= cx + 10; x++) {
+      const i = index(x, z)
+      if (i < 0 || s.tiles[i].kind !== 'grass' || s.tiles[i].h !== 0.32) continue
+      const area = cells(i, 3, 3)
+      if (area.some((j) => j < 0 || s.tiles[j].h !== 0.32 || s.tiles[j].b || s.tiles[j].kind === 'rival')) continue
+      const d = Math.hypot(x - cx, z - cz)
+      if (d < bd) {
+        bd = d
+        centre = i
+      }
+    }
+  if (centre < 0) return false
+  r.i = centre
+  for (const [dx, dz, type] of [
+    [0, -2, 'cottage'],
+    [-3, -1, 'hovel'],
+    [3, 0, 'farm'],
+    [-3, 2, 'logger'],
+  ]) {
+    const j = index(X(centre) + dx, Z(centre) + dz)
+    if (j < 0) continue
+    const area = plot(j, type)
+    if (area.some((k) => k < 0 || s.tiles[k].h !== 0.32 || s.tiles[k].b || s.tiles[k].kind === 'rival')) continue
+    outpost(s, j, type)
+  }
+  choosePort(s)
+  return true
 }
 // Any war fleet lands on a coast tile of the player's island that can reach the capital on foot.
 function choosePort(s) {
@@ -53,13 +88,15 @@ export function found(s, i, rot = 0) {
   const keep = place(s, 'keep', i, rot)
   if (!keep) return false
   s.founding = false
+  s.fogOff = false
   keep.stock = { ...rules.founding }
   // The Keep is a real construction site: residents become builders and raise it before moving on.
   keep.work = rules.keepWork || 24
   keep.builtAt = 0
   for (let n = 0; n < 5; n++) resident(s)
   assign(s)
-  choosePort(s)
+  // Greyhaven claims one of the other large islands that you did not choose.
+  placeRival(s)
   log(s, 'Landfall! Your Keep is under construction. Lay a road and build hovels for your people.')
   return true
 }

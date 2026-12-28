@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { index } from '../src/world.js'
-import { settlement, all, stock, capacity, stores, count, passable, place } from '../src/town.js'
+import { index, distance } from '../src/world.js'
+import { settlement, all, stock, capacity, stores, count, passable, place, invalid } from '../src/town.js'
 import { harvest, labor } from '../src/work.js'
 import { assign, start } from '../src/people.js'
-import { game } from '../src/game.js'
+import { game, tick } from '../src/game.js'
 
 test('logger walks, extracts finite timber, holds cargo when full and delivers', () => {
   const s = settlement(),
@@ -54,4 +54,27 @@ test('construction loads arrive in batches then several builders raise the struc
   const p = crew[0]
   for (let i = 0; i < 1800 && site.work > 0; i++) labor(s, p, site, 0.25)
   assert(site.work < 10 && site.work >= 0)
+})
+test('forester and woodcutter work together for steady wood without manual felling', () => {
+  const s = game(71, 'Paxlon')
+  for (const p of s.people) p.meal = 99999
+  const keep = all(s).find((b) => b.type === 'keep')
+  Object.assign(keep.stock, { bread: 60, grain: 20 })
+  const logger = all(s).find((b) => b.type === 'logger')
+  const wh = s.tiles.findIndex((_, i) => !invalid(s, 'warehouse', i))
+  place(s, 'warehouse', wh)
+  let best = -1, bd = 1e9
+  for (let i = 0; i < s.tiles.length; i++) {
+    if (invalid(s, 'nursery', i)) continue
+    const d = distance(i, logger.i)
+    if (d < bd) { bd = d; best = i }
+  }
+  assert(best >= 0)
+  const nur = place(s, 'nursery', best)
+  assert(nur)
+  const trees = () => s.tiles.filter((t, i) => t.kind === 'tree' && t.left > 0 && distance(i, logger.i) <= 8).length
+  const t0 = trees(), w0 = stock(s).wood
+  for (let i = 0; i < 300 * 4; i++) tick(s)
+  assert(stock(s).wood >= w0 + 30, 'the woodcutter keeps producing wood without felling orders')
+  assert(trees() >= t0, 'the forester replaces the trees the woodcutter fells')
 })
