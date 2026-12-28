@@ -316,6 +316,7 @@ export function settlement(seed = 71, mode = 'Summon', woods = 1, pioneer = fals
     time: 0,
     next: 1,
     people: [],
+    guests: [],
     buildings: {},
     capital: index(31, 31),
     enemies: [],

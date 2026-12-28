@@ -164,7 +164,7 @@ export function weather(s) {
         log(s, `Lightning struck the ${book[b.type].name}!`)
       }
     }
-    if (s.people.length > 20 && random(s) < 0.3) {
+    if ((s.peak || 0) >= rules.threatAt && s.people.length > 20 && random(s) < 0.3) {
       for (const p of s.people) if (random(s) < 0.16) p.sick = true
       log(s, 'Marsh fever is spreading.')
     }
@@ -183,13 +183,18 @@ export function weather(s) {
         b.fire = 0
         continue
       }
-      const well = list.some((w) => w.type === 'well' && ready(w) && distance(w.i, b.i) <= book.well.radius)
-      b.hp -= well ? 1 : 4
-      b.fire++
-      if ((well && b.fire >= 4) || s.weather === 'Rain' || b.fire > 20) b.fire = 0
-      if (b.fire && b.fire % 5 === 0) {
+      // Rain drowns a blaze; otherwise it slowly grows until villagers carry water onto it.
+      if (s.weather === 'Rain') {
+        b.fire = Math.max(0, b.fire - 2)
+        if (!b.fire) continue
+      } else b.fire++
+      b.hp -= 2
+      if (b.fire && b.fire % 8 === 0) {
         const next = pick(list.filter((a) => !a.fire && !book[a.type].pass && distance(a.i, b.i) <= 2.3))
-        if (next && random(s) < 0.55) next.fire = 1
+        if (next && random(s) < 0.5) {
+          next.fire = 1
+          log(s, `Fire spread to the ${book[next.type].name}!`)
+        }
       }
       if (b.hp <= 0) remove(s, b, true)
     }
@@ -246,6 +251,7 @@ export function restore(text) {
         t.left = 0
       }
     s.corpses ??= []
+    s.guests ??= []
     s.festival ??= 0
     s.season ??= Math.floor(s.time / rules.season)
     if (!hasTreasury(s)) s.tax = 0

@@ -5,7 +5,12 @@ export const rules = {
   day: 60,
   season: 180,
   meal: 45,
-  arrival: 24,
+  arrival: 18,
+  visit: 14,
+  visitJoy: 48,
+  birth: 45,
+  birthJoy: 55,
+  growUp: 240,
   raid: 360,
   gearBonus: 1.5,
   repair: 3,
@@ -19,15 +24,19 @@ export const rules = {
   festival: { gold: 50, joy: 15, arrivals: 10 },
   winterLoss: 0.22,
   taxMax: 30,
-  threatAt: 50,
+  threatAt: 100,
+  raidGrace: 120,
+  raidNotice: 45,
+  bucket: 10,
+  fireCrew: 4,
   builderSlots: 3,
   keepWork: 24,
 }
 export const food = ['bread', 'meat', 'fillets', 'fish', 'fruit', 'grain']
 export const foes = {
-  raider: { hp: 34, speed: 1.05, hit: 8, period: 1.6 },
-  ogre: { hp: 145, speed: 0.63, hit: 28, period: 2.5 },
-  drake: { hp: 104, speed: 1.4, hit: 12, period: 2.8 },
+  raider: { hp: 34, speed: 1.05, hit: 6, period: 1.6 },
+  ogre: { hp: 145, speed: 0.63, hit: 24, period: 2.5 },
+  drake: { hp: 104, speed: 1.4, hit: 10, period: 2.8 },
 }
 export const goods = ['wood', 'stone', ...food, 'pigs', 'coal', 'iron', 'tools', 'gold']
 export const groups = ['Village', 'Food', 'Industry', 'Civic', 'Defense', 'Castle', 'Town', 'Advanced', 'Maritime', 'Dragon', 'Parks']

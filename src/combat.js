@@ -1,8 +1,11 @@
 import { book, rules, foes, fleetPeriod } from './catalog.js'
 import { neighbors, distance, random } from './world.js'
-import { all, remove, passable, log, reach, hasBuilding, spend } from './town.js'
+import { all, remove, passable, log, reach, hasBuilding, spend, ready } from './town.js'
 import { nearest, route, walk, entrances } from './routes.js'
 import { ration } from './people.js'
+// The settlement can defend itself once a tower, barracks or archery school stands finished.
+export const defended = (s) =>
+  all(s).some((b) => ready(b) && ['tower', 'ballista', 'greekfire', 'barracks', 'archery'].includes(b.type))
 export function raid(s, wave = 1, war = false) {
   const coast = []
   for (let i = 0; i < s.tiles.length; i++)
@@ -16,7 +19,7 @@ export function raid(s, wave = 1, war = false) {
       .find((i) => route(s, i, [s.capital], true)) ?? null
   const land = war && s.rival.port != null ? s.rival.port : shore
   if (land == null) return
-  const n = war ? 3 : Math.min(24, Math.ceil((1 + wave + s.peak / 18) * rules.danger[s.mode]))
+  const n = war ? 3 : Math.min(24, Math.ceil((1 + wave + s.peak / 30) * rules.danger[s.mode]))
   for (let a = 0; a < n; a++) {
     const kind = war
       ? 'raider'
@@ -34,7 +37,7 @@ function strike(s, e, b) {
   const d = foes[e.kind]
   e.cool = d.period
   b.hp -= d.hit
-  if (e.kind === 'drake' || (e.kind === 'raider' && random(s) < 0.12)) b.fire = 1
+  if (e.kind === 'drake' || (e.kind === 'raider' && random(s) < 0.08)) b.fire = 1
   if (b.hp <= 0) remove(s, b, true)
 }
 function invade(s, e, dt) {
@@ -89,13 +92,26 @@ function invade(s, e, dt) {
   }
 }
 export function combat(s, dt) {
-  const danger = rules.danger[s.mode],
-    period = fleetPeriod(s.mode),
-    // Fleets only start once the settlement has grown past the peaceful opening.
-    active = danger && (s.peak || 0) >= rules.threatAt
-  if (active && s.time > 0 && s.time % period === period - 45)
-    log(s, 'Scouts report a fleet. Landing in 45 seconds.')
-  if (active && s.time > 0 && s.time % period === 0) raid(s, s.time / period)
+  const danger = rules.danger[s.mode]
+  // Fleets wait until the settlement is large AND has standing defences; a 45 s warning always precedes the first raid.
+  if (danger) {
+    if ((s.peak || 0) >= rules.threatAt && s.threatSince == null) s.threatSince = s.time
+    if (defended(s) && s.defenceAt == null) s.defenceAt = s.time
+    if (
+      s.threatSince != null &&
+      s.defenceAt != null &&
+      s.nextRaid == null &&
+      s.time >= Math.max(s.threatSince + rules.raidGrace, s.defenceAt + rules.raidNotice)
+    ) {
+      s.nextRaid = s.time + rules.raidNotice
+      log(s, `Scouts report a fleet. Landing in ${rules.raidNotice} seconds.`)
+    }
+    if (s.nextRaid != null && s.time >= s.nextRaid) {
+      s.wave = (s.wave || 0) + 1
+      raid(s, s.wave)
+      s.nextRaid = s.time + fleetPeriod(s.mode)
+    }
+  }
   s.shots = s.shots.filter((a) => s.time - a.time < 0.5)
   const live = (i) =>
     nearest(

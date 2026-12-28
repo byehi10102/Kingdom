@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { start, recruit, resident, assign } from '../src/people.js'
-import { all, place, passable } from '../src/town.js'
+import { all, place, passable, remove } from '../src/town.js'
 import { index } from '../src/world.js'
 import { combat, raid } from '../src/combat.js'
 import { council } from '../src/council.js'
@@ -58,6 +58,7 @@ test('a drake can fly over terrain and ignite food storage', () => {
 
 test('raids, storm fires and illness wait until the settlement has grown', () => {
   const s = start()
+  for (const b of all(s)) if (b.type === 'tower') remove(s, b)
   for (const p of s.people) p.meal = 99999
   for (let i = 0; i < 2600; i++) {
     s.time += 0.25
@@ -71,13 +72,23 @@ test('raids, storm fires and illness wait until the settlement has grown', () =>
   assert(!all(s).some((b) => b.fire), 'no lightning fires while the settlement is small')
   for (let i = 0; i < 800; i++) council(s)
   assert(!s.people.some((p) => p.sick), 'no natural illness while the settlement is small')
-  // Once the settlement reaches the threshold, fleets and storm fires can happen.
+  // Once the settlement reaches the threshold there are still no fleets until real defences stand.
   s.peak = rules.threatAt
-  for (let i = 0; i < 2600 && !s.enemies.length; i++) {
+  for (let i = 0; i < 800; i++) {
     s.time += 0.25
     combat(s, 0.25)
   }
-  assert(s.enemies.length > 0, 'fleets arrive after the threshold')
+  assert.equal(s.enemies.length, 0, 'no fleets without a tower or barracks')
+  // With a finished tower, the fleet warns first and then lands.
+  place(s, 'tower', index(34, 35), 0, true)
+  let warned = false
+  for (let i = 0; i < 1400 && !s.enemies.length; i++) {
+    s.time += 0.25
+    combat(s, 0.25)
+    if (s.log.some((l) => /Scouts report a fleet/.test(l.text))) warned = true
+  }
+  assert(warned, 'a fleet warning is logged before the first raid')
+  assert(s.enemies.length > 0, 'fleets arrive once defences stand')
   for (let i = 0; i < 40 && !all(s).some((b) => b.fire); i++) {
     s.time = 90 * 1000 + i * 90
     weather(s)

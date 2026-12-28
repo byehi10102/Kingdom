@@ -2841,8 +2841,9 @@ export function scenery(v) {
         z = Z(i) * (1 - f) + Z(j) * f,
         y = (s.tiles[i].h || 0.32) + 0.055 + (i === j ? 0 : Math.abs(Math.sin(time * 10)) * 0.053)
       const k = p.kind || '',
-        w = k === 'ogre' ? 0.41 : k ? 0.24 : 0.155,
-        h = k === 'ogre' ? 0.68 : k ? 0.4 : 0.255
+        sc = p.baby ? 0.62 : 1,
+        w = (k === 'ogre' ? 0.41 : k ? 0.24 : 0.155) * sc,
+        h = (k === 'ogre' ? 0.68 : k ? 0.4 : 0.255) * sc
       if (k === 'drake') {
         add(stone, 0x9d2716, x, 2.75, z, 0.66, 0.66, 1.6)
         for (const u of [-1, 1])

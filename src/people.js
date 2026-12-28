@@ -1,6 +1,6 @@
-import { index, random, distance } from './world.js'
+import { index, random, distance, neighbors, X, Z } from './world.js'
 import { book, food, rules } from './catalog.js'
-import { all, ready, count, log, settlement, stores, record, stock, spend } from './town.js'
+import { all, ready, count, log, settlement, stores, record, stock, spend, passable } from './town.js'
 import { entrances, walk, nearest, route } from './routes.js'
 import { labor, deliver } from './work.js'
 
@@ -135,9 +135,12 @@ export function assign(s) {
     p.guard = 0
     p.archer = 0
   }
+  // Spread residents evenly over the houses with free beds so households can grow (and have babies).
   for (const p of s.people)
     if (!p.home) {
-      const h = homes.find((b) => b.residents < book[b.type].beds * b.level)
+      const h = homes
+        .filter((b) => b.residents < book[b.type].beds * b.level)
+        .sort((a, b) => a.residents - b.residents || a.id - b.id)[0]
       if (h) {
         p.home = h.id
         h.residents++
@@ -153,7 +156,8 @@ export function assign(s) {
         (b.boost || 0) - (a.boost || 0) ||
         a.id - b.id,
     )
-  const workers = s.people.filter((p) => !enlisted(p))
+  // Babies stay with their families and do not take jobs until they grow up.
+  const workers = s.people.filter((p) => !enlisted(p) && !p.baby)
   let left = workers.length
   for (const b of queue) {
     vacancies[b.id] = Math.min(left, vacancies[b.id])
@@ -216,22 +220,125 @@ function eat(s, p, dt) {
   }
   return true
 }
+// A ready Well in range is the first choice for fire water; otherwise villagers run to the nearest shore.
+function waterSource(s, b) {
+  const well = all(s)
+    .filter((w) => w.type === 'well' && ready(w) && !w.paused && distance(w.i, b.i) <= (book.well.radius || 5))
+    .sort((x, y) => distance(x.i, b.i) - distance(y.i, b.i))[0]
+  if (well) return { key: 'well' + well.id, goals: entrances(s, well), label: 'Fetching water from the well' }
+  let best = null,
+    bd = 1e9
+  const bx = X(b.i),
+    bz = Z(b.i)
+  for (let dz = -16; dz <= 16; dz++)
+    for (let dx = -16; dx <= 16; dx++) {
+      const j = index(bx + dx, bz + dz)
+      const t = j >= 0 ? s.tiles[j] : null
+      if (!t || t.h) continue
+      const goals = neighbors(j).filter((k) => passable(s, k))
+      if (!goals.length) continue
+      const d = Math.hypot(dx, dz)
+      if (d < bd) {
+        bd = d
+        best = goals
+      }
+    }
+  return best ? { key: 'sea' + best[0], goals: best, label: 'Running to the sea for water' } : { key: 'none', goals: [], label: 'Looking for water' }
+}
+// Villagers carry buckets from a well or the shore to a burning building until the fire is out.
+function firefight(s, p, b, dt) {
+  if (p.fireStage === 'douse') {
+    p.status = 'Dousing the fire'
+    if (!walk(s, p, entrances(s, b), `douse${b.id}`, dt)) return
+    b.fire = Math.max(0, b.fire - rules.bucket)
+    if (!b.fire) {
+      log(s, `${p.name} put out the fire at the ${book[b.type].name}.`)
+      p.fireJob = 0
+      p.fireStage = ''
+      p.dest = null
+      return
+    }
+    p.fireStage = 'fetch'
+    p.dest = null
+    return
+  }
+  const src = waterSource(s, b)
+  p.status = src.label
+  if (!src.goals.length) return
+  if (walk(s, p, src.goals, 'water' + src.key, dt)) {
+    p.fireStage = 'douse'
+    p.dest = null
+  }
+}
+// Natural growth: a household with two adults, a free bed, decent morale and food may welcome a baby.
+export function baby(s, home) {
+  const p = resident(s)
+  p.baby = true
+  p.born = s.time
+  p.home = home.id
+  p.meal = s.time + rules.growUp + rules.meal
+  p.status = 'With family'
+  home.lastBirth = s.time
+  log(s, `${p.name} was born in the ${book[home.type].name}.`)
+  return p
+}
 export function population(s, dt) {
   const keep = s.buildings[s.tiles[s.capital].b],
     list = all(s)
   if (!keep) return
   for (const b of list) b.active = false
   if (s.time % 1 === 0) assign(s)
+  const burning = list.filter((b) => b.fire > 0),
+    crew = {}
+  for (const p of s.people)
+    if (p.fireJob && burning.some((b) => b.id === p.fireJob)) crew[p.fireJob] = (crew[p.fireJob] || 0) + 1
   for (const p of s.people) {
     if (p.hp <= 0 || p.guard || p.archer) continue
     const home = s.buildings[p.home],
       job = s.buildings[p.job]
-    if (s.time > p.meal + 12) p.hp -= dt * 1.15
+    if (!p.baby && s.time > p.meal + 12) p.hp -= dt * 1.15
+    // Firefighting: up to a few villagers per blaze drop what they are doing and fetch water.
+    if (p.fireJob && !burning.some((b) => b.id === p.fireJob)) {
+      p.fireJob = 0
+      p.fireStage = ''
+      p.dest = null
+    }
+    if (!p.baby && burning.length) {
+      if (!p.fireJob) {
+        const target = burning
+          .filter((b) => (crew[b.id] || 0) < rules.fireCrew)
+          .sort((x, y) => distance(x.i, p.i) - distance(y.i, p.i))[0]
+        if (target) {
+          p.fireJob = target.id
+          p.fireStage = 'fetch'
+          p.dest = null
+          crew[target.id] = (crew[target.id] || 0) + 1
+        }
+      }
+      const fire = burning.find((b) => b.id === p.fireJob)
+      if (fire) {
+        firefight(s, p, fire, dt)
+        continue
+      }
+    }
     const threatened = !book[job?.type]?.range && s.enemies.some((e) => distance(e.i, p.i) < 4)
-    if (threatened || list.some((b) => b.fire && distance(b.i, p.i) < 2)) {
+    if (threatened || burning.some((b) => distance(b.i, p.i) < 2)) {
       p.status = 'Fleeing'
       walk(s, p, entrances(s, keep), 'refuge', dt)
       continue
+    }
+    if (p.baby) {
+      if (s.time - p.born >= rules.growUp) {
+        p.baby = false
+        p.meal = s.time + 10
+        p.status = 'Grown up'
+        log(s, `${p.name} has grown up and can work.`)
+        assign(s)
+      } else {
+        p.status = 'With family'
+        if (home) walk(s, p, entrances(s, home), `home${home.id}`, dt)
+        continue
+      }
     }
     if (s.time >= p.meal && eat(s, p, dt)) continue
     if ((s.time + p.id * 2) % rules.day < 9 && home) {
@@ -258,26 +365,50 @@ export function population(s, dt) {
     s.lost = 'The last household is gone.'
     return
   }
-  if (s.time % rules.arrival === 0 || s.time === s.festival) {
-    const festival = s.time === s.festival
-    const visitors = festival ? rules.festival.arrivals : 1 + Math.floor(random(s) * 3)
-    const settled =
-      (s.joy >= 52 || festival) && entrances(s, keep).length
+  // Births: every settled household with two grown residents and a free bed may have a child.
+  if (s.time % 1 === 0) {
+    const total = meals(stock(s))
+    for (const h of list) {
+      if (!ready(h) || !book[h.type].beds) continue
+      if (s.people.filter((p) => p.home === h.id).length < 2) continue
+      if (s.people.filter((p) => p.home === h.id).length >= book[h.type].beds * h.level) continue
+      if (s.joy < rules.birthJoy || total <= s.people.length * 2) continue
+      if (h.lastBirth != null && s.time - h.lastBirth < rules.birth) continue
+      baby(s, h)
+    }
+  }
+  // Visitors arrive in groups, look around for a while, then stay only if they enjoyed their visit.
+  if (!Array.isArray(s.guests)) s.guests = []
+  if (s.time === s.festival) {
+    const visitors = rules.festival.arrivals,
+      settled = entrances(s, keep).length
         ? Math.max(0, Math.min(visitors, beds(s) - s.people.length, meals(stock(s)) - s.people.length))
         : 0
     for (let i = 0; i < settled; i++) resident(s)
     if (settled) assign(s)
-    const reason =
-      settled === visitors
-        ? ''
-        : beds(s) <= s.people.length
-          ? ' No spare beds.'
-          : s.joy < 52
-            ? ' Low morale.'
-            : ' Limited food or access.'
+    const reason = settled === visitors ? '' : beds(s) <= s.people.length ? ' No spare beds.' : ' Limited food or access.'
     s.visitors = { visitors, settled, reason }
-    if (settled || festival || s.time % 120 === 0)
-      log(s, `${festival ? 'Festival ended. ' : ''}${settled} of ${visitors} visitors stayed.${reason}`)
+    log(s, `Festival ended. ${settled} of ${visitors} visitors stayed.${reason}`)
+  } else if (s.time > 0 && s.time % rules.arrival === 0) {
+    if (entrances(s, keep).length && beds(s) > s.people.length && meals(stock(s)) > s.people.length * 2) {
+      const n = 2 + Math.floor(Math.max(0, s.joy) / 18) + Math.floor(random(s) * 3)
+      s.guests.push({ n, until: s.time + rules.visit })
+    }
+  }
+  for (let g = 0; g < s.guests.length; ) {
+    const guest = s.guests[g]
+    if (guest.until > s.time) {
+      g++
+      continue
+    }
+    s.guests.splice(g, 1)
+    const happy = s.joy >= rules.visitJoy,
+      room = happy ? Math.max(0, Math.min(guest.n, beds(s) - s.people.length, meals(stock(s)) - s.people.length * 2)) : 0
+    for (let i = 0; i < room; i++) resident(s)
+    if (room) assign(s)
+    const reason = room === guest.n ? '' : !happy ? ' They did not enjoy their stay.' : beds(s) <= s.people.length ? ' No spare beds.' : ' Not enough food.'
+    s.visitors = { visitors: guest.n, settled: room, reason }
+    if (room) log(s, `${room} of ${guest.n} visitors decided to stay.${reason}`)
   }
 }
 const foodGroup = (k) => (k === 'fruit' ? 'fruit' : ['grain', 'bread'].includes(k) ? 'staples' : 'protein')
@@ -293,7 +424,7 @@ export function recruit(s, b) {
     return false
   const field = b.type === 'archery' ? 'archer' : 'guard'
   if (s.people.filter((p) => p[field] === b.id).length >= (field === 'archer' ? 8 : 4)) return false
-  const p = s.people.find((p) => !enlisted(p) && !p.job && !count(p.cargo))
+  const p = s.people.find((p) => !enlisted(p) && !p.baby && !p.job && !count(p.cargo))
   if (!p || !spend(s, rules.recruit)) return false
   p[field] = b.id
   p.status = field === 'archer' ? 'Archer' : 'Guard'

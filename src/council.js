@@ -181,7 +181,7 @@ export function council(s) {
           (wantsTavern ? 10 : 0) -
           (wantsFaith ? 10 : 0) -
           (home ? 0 : 24) -
-          (p.job || enlisted(p) ? 0 : 7) -
+          (p.baby || p.job || enlisted(p) ? 0 : 7) -
           (p.sick ? 16 : 0) -
           (p.hp < 55 ? 9 : 0),
       ),
@@ -193,7 +193,7 @@ export function council(s) {
     const due = Math.floor((n * s.tax) / 25)
     if (due && deposit(s, 'gold', due)) log(s, 'No room for all taxes. Clear the storehouse.')
     if (s.joy < 35 && n > 1) {
-      const i = s.people.findIndex((p) => !p.job && !enlisted(p))
+      const i = s.people.findIndex((p) => !p.job && !enlisted(p) && !p.baby)
       if (i >= 0) {
         const [p] = s.people.splice(i, 1)
         log(s, `${p.name} left the settlement.`)

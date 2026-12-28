@@ -5,6 +5,7 @@ import { all, stock, ready, capacity, count, stores, size, hasTreasury, hasBuild
 import { meals, beds, priorities, occupation, enlisted, variety, crewMax, crewTarget } from './people.js'
 import { tier, neighborhood } from './council.js'
 import { harvest } from './work.js'
+import { defended } from './combat.js'
 
 const $ = (id) => document.getElementById(id)
 const btn = (act, txt, title = '', cls = '', disabled = false) =>
@@ -84,7 +85,7 @@ function ledger(s, t) {
 }
 function panel(s, u, t) {
   const n = s.people.length,
-    free = s.people.filter((p) => !p.job && !enlisted(p)).length
+    free = s.people.filter((p) => !p.job && !enlisted(p) && !p.baby).length
   const people = (a) =>
     a
       .map((p) => btn('person:' + p.id, `<span>${p.name}</span><small>${p.status}</small>`, '', 'person'))
@@ -120,7 +121,7 @@ function panel(s, u, t) {
       const taxes = hasTreasury(s)
       return frame(
         'Town council',
-        `${row('Residents', `${n} / ${beds(s)} beds`)}${row('Available workers', free)}${btn('jobs', icon('Hammer') + ' Job priority · J')}${row('Happiness', s.joy + '%')}${row('Health', Math.round(s.people.reduce((a, p) => a + p.hp, 0) / Math.max(n, 1)) + '%')}${row('Sick', s.people.filter((p) => p.sick).length)}${row('Awaiting burial', s.corpses?.length || 0)}${row('Tax per day', taxes ? Math.floor((n * s.tax) / 25) + ' gold' : 'Build throne room')}<div class="line">Tax rate <div>${btn('tax:-5', '−', 'Lower taxes', 'tiny', !taxes || !s.tax)} <b>${s.tax}%</b> ${btn('tax:5', '+', 'Raise taxes', 'tiny', !taxes || s.tax >= (rules.taxMax || 60))}</div></div>${s.visitors ? row('Last visitors', `${s.visitors.settled} / ${s.visitors.visitors} stayed`) + `<small>${s.visitors.reason}</small>` : ''}<p>Growth needs 52% happiness, a free bed and a stored meal per resident.</p><h3>Households</h3>${people(s.people)}`,
+        `${row('Residents', `${n} / ${beds(s)} beds`)}${row('Children', s.people.filter((p) => p.baby).length)}${row('Visitors looking around', (s.guests || []).reduce((a, g) => a + g.n, 0))}${row('Available workers', free)}${btn('jobs', icon('Hammer') + ' Job priority · J')}${row('Happiness', s.joy + '%')}${row('Health', Math.round(s.people.reduce((a, p) => a + p.hp, 0) / Math.max(n, 1)) + '%')}${row('Sick', s.people.filter((p) => p.sick).length)}${row('Awaiting burial', s.corpses?.length || 0)}${row('Tax per day', taxes ? Math.floor((n * s.tax) / 25) + ' gold' : 'Build throne room')}<div class="line">Tax rate <div>${btn('tax:-5', '−', 'Lower taxes', 'tiny', !taxes || !s.tax)} <b>${s.tax}%</b> ${btn('tax:5', '+', 'Raise taxes', 'tiny', !taxes || s.tax >= (rules.taxMax || 30))}</div></div>${s.visitors ? row('Last visitors', `${s.visitors.settled} / ${s.visitors.visitors} stayed`) + `<small>${s.visitors.reason}</small>` : ''}<p><b>Visitors</b> arrive in groups and stay only if they enjoy their visit (${rules.visitJoy}%+ happiness) with a spare bed and stored food. <b>Babies</b> are born in finished houses with two grown residents, a free bed, ${rules.birthJoy}%+ happiness and food, and grow up into workers after ${Math.round(rules.growUp / rules.day)} days. A finished house immediately adds its beds.</p><h3>Households</h3>${people(s.people)}`,
       )
     }
     case 'diplomacy': {
@@ -133,21 +134,21 @@ function panel(s, u, t) {
     case 'military':
       return frame(
         'Coast guard',
-        `${row('Guards', s.people.filter((p) => p.guard).length)}${row('Archers', s.people.filter((p) => p.archer).length)}${row('Invaders', s.enemies.length)}${row('Ready towers', all(s).filter((b) => book[b.type].range && b.active).length)}${row('Next fleet', fleet(s))}<p>Staff towers and train guards at a barracks. Raiders attack homes, ogres breach defenses and flying drakes target granaries.</p>${s.enemies.map((e) => btn('locate:' + e.i, `${icon('Crosshair')} ${e.kind} · ${Math.ceil(e.hp)} / ${foes[e.kind].hp}`)).join('')}${btn('group:Defense', icon('Shield') + ' Build defenses')}`,
+        `${row('Guards', s.people.filter((p) => p.guard).length)}${row('Archers', s.people.filter((p) => p.archer).length)}${row('Invaders', s.enemies.length)}${row('Defences', defended(s) ? 'Ready' : 'None yet')}${row('Ready towers', all(s).filter((b) => book[b.type].range && b.active).length)}${row('Next fleet', fleet(s))}<p>Raiders only come once your settlement has <b>${rules.threatAt} residents</b> (peak) and you have raised real defences — an Archer Tower, Barracks, Archer School, Ballista or Greek Fire Tower — and you always get a ${rules.raidNotice}-second fleet warning. Staff towers and train guards at a barracks. Raiders attack homes, ogres breach defenses and flying drakes target granaries. Burning buildings can be saved: villagers carry water from a nearby Well, or run to the sea if there is none.</p>${s.enemies.map((e) => btn('locate:' + e.i, `${icon('Crosshair')} ${e.kind} · ${Math.ceil(e.hp)} / ${foes[e.kind].hp}`)).join('')}${btn('group:Defense', icon('Shield') + ' Build defenses')}`,
       )
     case 'log':
       return frame('Chronicle', s.log.map((l) => `<p><b>Day ${day(l)}</b> · ${l.text}</p>`).join(''))
     case 'help':
       return frame(
         'Field guide',
-        `<h3>Settle an island</h3><p>For a fresh start choose Menu → New kingdom. Explore the archipelago and place your Keep on clear ground near trees, dark green soil and pale stone. Press X to mark trees (an axe appears over each marked tree) and J to prioritize work.</p><p>R rotates, Shift repeats and Esc cancels. Leave room for builders to collect materials and approach the site. <b>Buildings need no road nearby:</b> people can walk anywhere on their island, they simply walk much faster on Roads and Stone Roads — so lay roads for speed, not for permission.</p><h3>Resources</h3><p><b>Wood</b> — cut trees with X (Foresters replant, Woodcutters harvest a grove). Used by almost every building and by charcoal kilns.<br><b>Stone</b> — a Quarry beside pale grey rock. Walls, Keep, churches and industry.<br><b>Iron</b> — an Iron Mine beside rust-brown ore. Forged into tools by a Blacksmith.<br><b>Charcoal</b> — a Charcoal Maker burns wood (1 wood → 2 charcoal); heats homes, feeds Bakers and Blacksmiths.<br><b>Tools</b> — a Blacksmith forges iron + charcoal into tools; they speed up quarries, mines and foresters, equip soldiers and help Butchers and Fishmongers.<br><b>Food</b> — Farms grow wheat (a Baker bakes it into bread), Orchards give fruit, Fishing Huts catch fish (Fishmongers fillet them), Swineherds raise pigs (Butchers cut meat).<br><b>Gold</b> — a Treasure Room collects taxes (0–30%), a staffed Dock trades, and Greyhaven pays for gifts.</p><h3>Work and priorities · J</h3><p>Trades at the top of the list get workers first. Each workplace has <b>− / +</b> crew controls: set it to 0 to close it without demolishing, raise it to pull workers from lower-ranked trades, and use <b>Auto-fill</b> to reset every workplace to its maximum. Builders are assigned before farms and mines; lower construction priority if fields are starving.</p><p>Quarries and Iron Mines must sit directly beside a deposit. Woodcutters and Foresters need a real grove: three trees within two tiles.</p><h3>Before winter</h3><p>Wheat fields and orchards rest in winter. Protect grain in granaries and fruit in produce stores. Keep homes near wells and away from kiln smoke. A Treasure Room enables taxes.</p><h3>Peaceful opening</h3><p>Raids, lightning fires and fevers stay away until your settlement has grown to <b>${rules.threatAt} residents</b>. After that, fleets land on your coast, storms can spark fires and dirty water can make people ill — keep defences, wells and a Fire Brigade ready.</p><h3>Controls</h3><p>Drag or WASD to pan · right drag to orbit and tilt · wheel to zoom · Q / E to turn · Home to center · Space to pause · 1 / 2 / 3 for speed. Click the map to travel.</p>${btn('military', 'Coast guard')}`,
+        `<h3>Settle an island</h3><p>For a fresh start choose Menu → New kingdom. Explore the archipelago and place your Keep on clear ground near trees, dark green soil and pale stone. Press X to mark trees (an axe appears over each marked tree) and J to prioritize work.</p><p>R rotates, Shift repeats and Esc cancels. Leave room for builders to collect materials and approach the site. <b>Buildings need no road nearby:</b> people can walk anywhere on their island, they simply walk much faster on Roads and Stone Roads — so lay roads for speed, not for permission.</p><h3>Resources</h3><p><b>Wood</b> — cut trees with X (Foresters replant, Woodcutters harvest a grove). Used by almost every building and by charcoal kilns.<br><b>Stone</b> — a Quarry beside pale grey rock. Walls, Keep, churches and industry.<br><b>Iron</b> — an Iron Mine beside rust-brown ore. Forged into tools by a Blacksmith.<br><b>Charcoal</b> — a Charcoal Maker burns wood (1 wood → 2 charcoal); heats homes, feeds Bakers and Blacksmiths.<br><b>Tools</b> — a Blacksmith forges iron + charcoal into tools; they speed up quarries, mines and foresters, equip soldiers and help Butchers and Fishmongers.<br><b>Food</b> — Farms grow wheat (a Baker bakes it into bread), Orchards give fruit, Fishing Huts catch fish (Fishmongers fillet them), Swineherds raise pigs (Butchers cut meat).<br><b>Gold</b> — a Treasure Room collects taxes (0–30%), a staffed Dock trades, and Greyhaven pays for gifts.</p><h3>Work and priorities · J</h3><p>Trades at the top of the list get workers first. Each workplace has <b>− / +</b> crew controls: set it to 0 to close it without demolishing, raise it to pull workers from lower-ranked trades, and use <b>Auto-fill</b> to reset every workplace to its maximum. Builders are assigned before farms and mines; lower construction priority if fields are starving.</p><p>Quarries and Iron Mines must sit directly beside a deposit. Woodcutters and Foresters need a real grove: three trees within two tiles.</p><h3>Before winter</h3><p>Wheat fields and orchards rest in winter. Protect grain in granaries and fruit in produce stores. Keep homes near wells and away from kiln smoke. A Treasure Room enables taxes.</p><h3>Growth: beds, visitors and babies</h3><p>A house only adds its beds once it is <b>finished</b> (Hovel 5, Cottage 12, Manor 25; upgrades double them). <b>Visitors</b> arrive in groups of 2–9 (more when happy) and look around for ${rules.visit}s; they stay only if they enjoyed the visit — at least ${rules.visitJoy}% happiness — with a spare bed and stored food. <b>Babies</b> are born in finished houses that have two grown residents, a free bed, ${rules.birthJoy}%+ happiness and food; they stay with family and grow into workers after ${Math.round(rules.growUp / rules.day)} days. Aim for spare beds, food and morale above 55% to grow quickly.</p><h3>Fire and water</h3><p>Fires spread and burn buildings down unless they are put out. Up to ${rules.fireCrew} villagers drop their work and carry buckets: from a <b>Well within ${book.well.radius} tiles</b> of the fire, or — if no well covers it — they run to the nearest shore for sea water and back. Rain and storms drown fires, and a staffed <b>Fire Brigade</b> puts out fires in its radius at once. Each bucket removes ${rules.bucket} fire; watch for the alert beyond the water source.</p><h3>Peaceful opening</h3><p>Raids, lightning fires, marsh fever and natural illness stay away until your settlement has grown to <b>${rules.threatAt} residents</b> (peak). Fleets <b>also wait until you have raised real defences</b> — an Archer Tower, Barracks, Archer School, Ballista or Greek Fire Tower — and you always get a ${rules.raidNotice}-second warning before they land. Build a Well near homes so fires can be put out quickly.</p><h3>Controls</h3><p>Drag or WASD to pan · right drag to orbit and tilt · wheel to zoom · Q / E to turn · Home to center · Space to pause · 1 / 2 / 3 for speed. Click the map to travel.</p>${btn('military', 'Coast guard')}`,
       )
     case 'person': {
       const p = s.people.find((p) => p.id === u.id)
       if (!p) return frame('Resident', 'This resident has left.')
       return frame(
         p.name,
-        `${row('Health', `${Math.ceil(p.hp)}%${p.sick ? ' · sick' : ''}`)}${row('Diet variety', variety(s, p) + ' / 3')}${row('Happiness', p.joy + '%')}${row('Home', book[s.buildings[p.home]?.type]?.name || 'Homeless')}${row('Work', p.archer ? 'Archer' : p.guard ? 'Guard' : book[s.buildings[p.job]?.type]?.name || 'Available')}${row('Activity', p.status)}${row('Meal due', Math.max(0, Math.ceil(p.meal - s.time)) + 's')}${row('Cargo', amounts(p.cargo) || 'None')}${btn('locate:' + p.i, 'Find resident')}${enlisted(p) ? btn('dismiss:' + p.id, 'Return to civilian work') : ''}`,
+        `${p.baby ? row('Age', `Child · grows up in ${Math.max(0, Math.ceil(rules.growUp - (s.time - p.born)))}s`) : ''}${row('Health', `${Math.ceil(p.hp)}%${p.sick ? ' · sick' : ''}`)}${row('Diet variety', variety(s, p) + ' / 3')}${row('Happiness', p.joy + '%')}${row('Home', book[s.buildings[p.home]?.type]?.name || 'Homeless')}${row('Work', p.baby ? 'Child' : p.archer ? 'Archer' : p.guard ? 'Guard' : book[s.buildings[p.job]?.type]?.name || 'Available')}${row('Activity', p.status)}${row('Meal due', p.baby ? '–' : Math.max(0, Math.ceil(p.meal - s.time)) + 's')}${row('Cargo', amounts(p.cargo) || 'None')}${btn('locate:' + p.i, 'Find resident')}${enlisted(p) ? btn('dismiss:' + p.id, 'Return to civilian work') : ''}`,
       )
     }
     case 'tile': {
@@ -281,10 +282,12 @@ function modal(s, u) {
   }
 }
 function fleet(s) {
-  // Raids stay away until the settlement has grown past the peaceful opening.
+  // Raids wait for a large settlement with standing defences, then always warn before landing.
+  if (!isFinite(fleetPeriod(s.mode))) return 'None'
   if ((s.peak || 0) < rules.threatAt) return `After ${rules.threatAt} residents`
-  const p = fleetPeriod(s.mode)
-  return !isFinite(p) ? 'None' : Math.ceil(p - (s.time % p)) + 's'
+  if (!defended(s) && s.defenceAt == null) return 'Raise a Tower or Barracks first'
+  if (s.nextRaid != null) return Math.max(0, Math.ceil(s.nextRaid - s.time)) + 's'
+  return 'Scouts are watching'
 }
 const cost = (d) =>
   Object.entries(d.cost)
@@ -309,7 +312,7 @@ export function renderUI(s, u, v) {
   const kingdom = (s.kingdom || 'Tidehold').replace(/[<>&]/g, '')
   document.title = `${kingdom} · Tidehold`
   const bedsN = beds(s),
-    free = s.people.filter((p) => !p.job && !enlisted(p)).length,
+    free = s.people.filter((p) => !p.job && !enlisted(p) && !p.baby).length,
     health = n ? Math.round(s.people.reduce((a, p) => a + p.hp, 0) / n) : 0,
     built = all(s).filter((b) => !['cut', 'remove'].includes(b.type)),
     integrity = Math.round(
