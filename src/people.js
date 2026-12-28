@@ -72,40 +72,57 @@ export function crewTarget(b) {
   const max = crewMax(b)
   return Math.min(max, Math.max(0, b.limit ?? max))
 }
-export function promoteSector(s, key, steps = 1) {
-  const order = (s.priorities ??= [...priorities])
-  let i = order.indexOf(key)
-  if (i < 0) return false
-  while (i > 0 && steps-- > 0) {
-    ;[order[i - 1], order[i]] = [order[i], order[i - 1]]
-    i--
-  }
-  return i !== order.indexOf(key)
+// Field (trade) totals for the Job Priority panel.
+export function sectorInfo(s) {
+  const list = all(s).filter((b) => !b.paused && crewMax(b) > 0)
+  const keys = [...new Set([...priorities, ...list.map(occupation)])]
+  return keys
+    .map((key) => {
+      const sites = list.filter((b) => occupation(b) === key)
+      return {
+        key,
+        sites,
+        staff: sites.reduce((n, b) => n + (b.staff || 0), 0),
+        cap: sites.reduce((n, b) => n + crewMax(b), 0),
+      }
+    })
+    .filter((r) => r.cap > 0)
 }
-// +/- controls from the Job Priority panel. Each click changes a real crew target now.
+// + / − on a field adds or removes one worker for that whole trade; larger worker counts outrank smaller fields.
+export function adjustSector(s, key, delta) {
+  const row = sectorInfo(s).find((r) => r.key === key)
+  if (!row) return false
+  if (delta > 0 && row.staff >= row.cap) return false
+  if (delta < 0 && row.staff <= 0) return false
+  s.quotas ??= {}
+  const base = s.quotas[key] ?? row.staff
+  s.quotas[key] = Math.min(row.cap, Math.max(0, base + delta))
+  assign(s)
+  return true
+}
+// + / − on one workplace changes its crew target; + on a full-target but short-staffed workplace asks its field for another worker.
 export function adjustCrew(s, b, delta) {
   if (!b || !crewMax(b)) return false
-  const max = crewMax(b)
-  const target = crewTarget(b)
+  const max = crewMax(b),
+    target = crewTarget(b)
   if (delta > 0) {
     if (target >= max && b.staff >= max) return false
     if (target < max) b.limit = target + 1
-    if (b.staff < crewTarget(b)) {
-      b.boost = (b.boost || 0) + 1
-      assign(s)
-      const order = (s.priorities ??= [...priorities])
-      const key = occupation(b)
-      while (b.staff < crewTarget(b) && order.indexOf(key) > 0) {
-        promoteSector(s, key)
-        assign(s)
-      }
-    } else assign(s)
+    else {
+      const key = occupation(b),
+        cur = all(s)
+          .filter((v) => occupation(v) === key)
+          .reduce((n, v) => n + (v.staff || 0), 0)
+      s.quotas ??= {}
+      s.quotas[key] = Math.max(s.quotas[key] ?? cur, cur) + 1
+    }
+    b.boost = (b.boost || 0) + 1
   } else {
     if (target <= 0) return false
     b.limit = target - 1
     b.boost = 0
-    assign(s)
   }
+  assign(s)
   return true
 }
 export function autofillJobs(s) {
@@ -113,6 +130,7 @@ export function autofillJobs(s) {
     b.limit = undefined
     b.boost = 0
   }
+  s.quotas = {}
   assign(s)
 }
 export function assign(s) {
@@ -124,6 +142,7 @@ export function assign(s) {
     b.residents = 0
     vacancies[b.id] = b.paused ? 0 : crewTarget(b)
   }
+  const prevJob = new Map()
   for (const p of s.people) {
     const h = s.buildings[p.home]
     if (h && h.residents < book[h.type].beds * h.level) h.residents++
@@ -134,6 +153,8 @@ export function assign(s) {
     }
     p.guard = 0
     p.archer = 0
+    const j = s.buildings[p.job]
+    if (j) prevJob.set(p, j)
   }
   // Spread residents evenly over the houses with free beds so households can grow (and have babies).
   for (const p of s.people)
@@ -146,31 +167,79 @@ export function assign(s) {
         h.residents++
       }
     }
-  // Keep incumbents on funded shifts so a new assignment doesn't reset a delivery every second.
-  const order = s.priorities || priorities
-  const queue = list
-    .filter((b) => vacancies[b.id])
-    .sort(
-      (a, b) =>
-        order.indexOf(occupation(a)) - order.indexOf(occupation(b)) ||
-        (b.boost || 0) - (a.boost || 0) ||
-        a.id - b.id,
-    )
   // Babies stay with their families and do not take jobs until they grow up.
   const workers = s.people.filter((p) => !enlisted(p) && !p.baby)
-  let left = workers.length
-  for (const b of queue) {
-    vacancies[b.id] = Math.min(left, vacancies[b.id])
-    left -= vacancies[b.id]
-  }
-  const free = []
-  for (const p of workers) {
-    const j = s.buildings[p.job]
-    if (j && j.staff < vacancies[j.id] && p.builder === !!j.work) {
-      j.staff++
-      continue
+  // Group workplaces by field (trade) and compute each field's worker budget for this pass.
+  const groups = new Map()
+  for (const b of list)
+    if (vacancies[b.id]) {
+      const key = occupation(b)
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(b)
     }
-    if (p.job) {
+  for (const bs of groups.values()) bs.sort((a, b) => (b.boost || 0) - (a.boost || 0) || a.id - b.id)
+  const caps = new Map([...groups].map(([key, bs]) => [key, bs.reduce((n, b) => n + vacancies[b.id], 0)]))
+  const quotas = s.quotas || {}
+  const budget = (key) => Math.max(0, Math.min(caps.get(key), quotas[key] == null ? caps.get(key) : Math.floor(quotas[key])))
+  // Fields are filled largest-requested first (more workers = higher priority), then in the default field order.
+  const keys = [...groups.keys()].sort((a, b) => {
+    const qa = quotas[a] == null ? -1 : quotas[a],
+      qb = quotas[b] == null ? -1 : quotas[b]
+    return qa !== qb ? qb - qa : priorities.indexOf(a) - priorities.indexOf(b)
+  })
+  // Allocate field by field in priority order. Each field first keeps its own incumbents (so deliveries are not
+  // reset), then pulls idle workers before workers from lower-priority fields.
+  const taken = new Set()
+  const moveTo = (p, b) => {
+    const old = s.buildings[p.job]
+    if (old && old.id !== b.id) {
+      if (old.loads?.[0]?.worker === p.id) {
+        old.loads[0].worker = null
+        old.loads[0].carried = 0
+      }
+      p.store = 0
+      p.dest = null
+      p.returning = !!count(p.cargo)
+    }
+    vacancies[b.id]--
+    b.staff++
+    p.job = b.id
+    p.builder = !!b.work
+    p.dest = null
+    taken.add(p)
+  }
+  for (const key of keys) {
+    const bs = groups.get(key)
+    let need = budget(key)
+    // 1) Incumbents of this field stay put.
+    for (const p of workers) {
+      if (need <= 0) break
+      if (taken.has(p)) continue
+      const j = prevJob.get(p)
+      if (!j || occupation(j) !== key || vacancies[j.id] <= 0 || p.builder !== !!j.work) continue
+      vacancies[j.id]--
+      j.staff++
+      p.job = j.id
+      p.builder = !!j.work
+      taken.add(p)
+      need--
+    }
+    // 2) Idle workers first, then workers pulled out of lower-priority fields.
+    for (const idleOnly of [true, false]) {
+      for (const p of workers) {
+        if (need <= 0) break
+        if (taken.has(p)) continue
+        if (idleOnly && prevJob.get(p)) continue
+        const b = bs.find((b) => vacancies[b.id] > 0)
+        if (!b) break
+        moveTo(p, b)
+        need--
+      }
+    }
+  }
+  // Anyone still holding an old job that was not kept becomes Idle.
+  for (const p of workers)
+    if (!taken.has(p) && p.job) {
       const old = s.buildings[p.job]
       if (old?.loads?.[0]?.worker === p.id) {
         old.loads[0].worker = null
@@ -180,16 +249,6 @@ export function assign(s) {
       p.dest = null
       p.returning = !!count(p.cargo)
       p.job = 0
-    }
-    free.push(p)
-  }
-  for (const b of queue)
-    while (b.staff < vacancies[b.id]) {
-      const p = free.shift()
-      p.job = b.id
-      p.builder = !!b.work
-      p.dest = null
-      b.staff++
     }
 }
 function eat(s, p, dt) {
@@ -359,7 +418,8 @@ export function population(s, dt) {
       const doors = entrances(s, keep)
       if (doors.length) {
         const door = doors[(Math.floor((s.time + p.id * 3) / 5) + p.id) % doors.length]
-        walk(s, p, [door], `idle${door}`, dt)
+        if (route(s, p.i, [door])) walk(s, p, [door], `idle${door}`, dt)
+        else walk(s, p, doors, 'idlekeep', dt)
       }
     }
   }

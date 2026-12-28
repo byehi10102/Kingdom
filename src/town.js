@@ -26,6 +26,17 @@ export const soil = (s, i) => (s.tiles[i]?.soil ?? 1) || Number(irrigation(s, i)
 export const soilName = (s, i) => ['Barren', 'Fertile', 'Very fertile'][soil(s, i)]
 export const reach = (b) => (book[b.type].range ? book[b.type].range + (b.level - 1) * 2 : 0)
 export const roadType = (type) => ['road', 'stoneroad'].includes(type)
+// Roads turn themselves to face whatever they connect to (north/south runs are rotated 90°).
+export function roadRot(s, i) {
+  const link = (j) => {
+    if (j < 0) return false
+    const b = s.buildings[s.tiles[j]?.b]
+    return !!b && !['wall', 'woodwall', 'stairs', 'moat', 'seagate', 'tower', 'ballista', 'greekfire'].includes(b.type)
+  }
+  const [e, w, so, n] = neighbors(i)
+  const E = link(e), W = link(w), S = link(so), N = link(n)
+  return (N || S) && !(E || W) ? 1 : N && S ? 1 : 0
+}
 // Fog of war: tiles within sight of the Keep, buildings, Outposts and roads are visible; the rest is hidden.
 export function revealMap(s) {
   const vis = new Uint8Array(N * N)
@@ -43,7 +54,16 @@ export function revealMap(s) {
   }
   for (const b of Object.values(s.buildings)) {
     if (b.type === 'cut' || b.type === 'remove') continue
-    const r = b.type === 'keep' ? 22 : b.type === 'outpost' ? 16 : roadType(b.type) ? 6 : 12
+    const r =
+      b.type === 'keep'
+        ? 22
+        : b.type === 'outpost'
+          ? 16
+          : b.type === 'explorership'
+            ? book.explorership.radius
+            : roadType(b.type)
+              ? 6
+              : 12
     mark(X(b.i), Z(b.i), r)
   }
   return vis
@@ -202,8 +222,7 @@ export function invalid(s, type, i, rot = 0) {
     )
       return 'Leave an open entrance'
   }
-  if ((s.people.some((p) => area.includes(p.i)) || s.enemies.some((e) => area.includes(e.i))) && !d.pass)
-    return 'Wait for the path to clear'
+  // Villagers standing on the plot do not block placement — they simply step aside.
   const edge = area.flatMap(neighbors).filter((j) => j >= 0 && !area.includes(j))
   const edgeType = (j) => s.buildings[s.tiles[j].b]?.type
   const pierTypes = ['pier', 'dock', 'bridge', 'drawbridge', 'stonebridge', 'seagate']
@@ -238,6 +257,7 @@ export function place(s, type, i, rot = 0, initial = false) {
   const d = book[type]
   const loads = []
   if (!initial && (invalid(s, type, i, rot) || !spend(s, d.cost, i, loads))) return null
+  if (roadType(type) || ['bridge', 'stonebridge'].includes(type)) rot = roadRot(s, i)
   const [w, h] = size(d, rot),
     area = cells(i, w, h),
     id = s.next++

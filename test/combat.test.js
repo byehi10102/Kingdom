@@ -2,8 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { start, recruit, resident, assign } from '../src/people.js'
 import { all, place, passable, remove, stock } from '../src/town.js'
-import { index, neighbors } from '../src/world.js'
+import { index, neighbors, X, Z, distance } from '../src/world.js'
 import { combat, raid } from '../src/combat.js'
+import { game, found } from '../src/game.js'
+import { invalid } from '../src/town.js'
 import { council } from '../src/council.js'
 import { weather } from '../src/game.js'
 import { rules } from '../src/catalog.js'
@@ -125,4 +127,26 @@ test('vikings reuse their landing beach and raiders steal gold and flee', () => 
   assert(stock(s).gold < 50, 'raiders steal gold')
   assert.equal(s.enemies.length, 0, 'raiders flee once they have a haul')
   assert(s.log.some((l) => /fled with \d+ gold/.test(l.text)))
+})
+
+test('a few wolves roam forest dens near the Keep and stay around them', () => {
+  const s = game(71, 'Summon', 1, true)
+  let best = -1, bd = 1e9
+  for (let i = 0; i < s.tiles.length; i++) {
+    if (invalid(s, 'keep', i)) continue
+    const d = Math.hypot(X(i) - 30, Z(i) - 30)
+    if (d < bd) { bd = d; best = i }
+  }
+  assert(found(s, best))
+  const wolves = s.enemies.filter((e) => e.kind === 'wolf')
+  assert(wolves.length >= 1 && wolves.length <= 4, 'only a few wolves')
+  assert(wolves.every((w) => s.tiles[w.den].kind === 'tree'), 'wolves live in the forest')
+  const keep = all(s).find((b) => b.type === 'keep')
+  const hp = keep.hp
+  for (let i = 0; i < 80 * 4; i++) {
+    s.time += 0.25
+    combat(s, 0.25)
+  }
+  for (const w of s.enemies.filter((e) => e.kind === 'wolf')) assert(distance(w.i, w.den) <= 7, 'wolves stay near their den')
+  assert.equal(keep.hp, hp, 'wolves do not march on the Keep')
 })

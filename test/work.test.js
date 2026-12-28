@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { index, distance } from '../src/world.js'
-import { settlement, all, stock, capacity, stores, count, passable, place, invalid } from '../src/town.js'
+import { settlement, all, stock, capacity, stores, count, passable, place, invalid, build } from '../src/town.js'
 import { harvest, labor } from '../src/work.js'
 import { assign, start } from '../src/people.js'
 import { game, tick } from '../src/game.js'
@@ -77,4 +77,27 @@ test('forester and woodcutter work together for steady wood without manual felli
   for (let i = 0; i < 300 * 4; i++) tick(s)
   assert(stock(s).wood >= w0 + 30, 'the woodcutter keeps producing wood without felling orders')
   assert(trees() >= t0, 'the forester replaces the trees the woodcutter fells')
+})
+test('swineherd feeds pigs from grain and the butcher turns pigs + tools into meat', () => {
+  const s = game(71, 'Paxlon')
+  const keep = all(s).find((b) => b.type === 'keep')
+  Object.assign(keep.stock, { wood: keep.stock.wood + 200, stone: keep.stock.stone + 100, gold: keep.stock.gold + 150, grain: 60, tools: 10, bread: 120 })
+  for (const p of s.people) p.meal = 99999
+  const stySpot = s.tiles.findIndex((_, i) => !invalid(s, 'sty', i)),
+    butcherSpot = s.tiles.findIndex((_, i) => !invalid(s, 'butcher', i))
+  assert(stySpot >= 0 && butcherSpot >= 0, 'Swineherd and Butcher are buildable')
+  const sty = place(s, 'sty', stySpot),
+    butcher = place(s, 'butcher', butcherSpot)
+  assert(sty && butcher)
+  build(s, sty, 100)
+  build(s, butcher, 100)
+  assign(s)
+  let meat = false, pigs = false
+  for (let i = 0; i < 300 * 4 && !meat; i++) {
+    tick(s)
+    meat = stock(s).meat > 0
+    pigs = pigs || (s.flow.made.pigs || 0) > 0 || (s.last?.made.pigs || 0) > 0 || stock(s).pigs > 0
+  }
+  assert(pigs, 'the Swineherd raises pigs from grain')
+  assert(meat, 'the Butcher turns pigs and tools into meat')
 })

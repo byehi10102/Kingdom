@@ -141,6 +141,10 @@ const art = {
   iron: '<path fill="#8a5a45" d="M3 22L9 10L20 6L29 14L27 25L15 28Z"/><path fill="#b97d5f" d="M3 22L10 10L20 6L17 16Z"/><path fill="#6b4234" d="M17 16L29 14L27 25L15 28Z"/><path fill="#d59a7c" d="M12 12L17 10L16 14L12 15Z"/>',
   tools: '<path fill="#8d99a6" d="M5 15L14 6L19 11L10 20Z"/><rect x="12.5" y="14" width="4" height="15" rx="1.5" transform="rotate(45 12.5 14)" fill="#9a6234"/><path fill="#c8d2dc" d="M14 6L19 11L21 9L16 4Z"/><circle cx="22" cy="22" r="5" fill="#5c6772"/><circle cx="22" cy="22" r="2" fill="#8d99a6"/><rect x="21" y="4" width="4" height="13" rx="1.5" fill="#a9743c"/><path fill="#6e909f" d="M17 5H29V9H17Z"/>',
   fish: '<path fill="#4fa6c9" d="M3 16Q10 7 19 13L28 6L26 16L28 26L19 19Q10 25 3 16Z"/><path fill="#86d0e6" d="M5 15Q10 9 18 14L10 17Z"/><circle cx="10" cy="14" r="1.8" fill="#173c4d"/><path fill="#2b7a99" d="M19 13L26 16L19 19Z"/>',
+  bread: '<path fill="#c98a3f" d="M4 20Q4 10 16 8Q28 10 28 20V24H4Z"/><path fill="#e8b061" d="M7 18Q8 11 16 10Q24 11 25 18Z"/><path stroke="#8a5a24" stroke-width="1.6" d="M10 13L13 18M16 11L19 17M22 13L24 19"/>',
+  fruit: '<circle cx="16" cy="19" r="9" fill="#d94a3a"/><path fill="#e8725f" d="M9 17Q10 11 16 11Q13 14 12 19Z"/><path stroke="#6a4426" stroke-width="2" d="M16 10Q16 5 20 4"/><path fill="#5f9b3b" d="M17 7Q22 3 25 7Q21 10 17 7Z"/>',
+  meat: '<path fill="#b8563c" d="M5 20Q4 10 14 8Q22 7 26 14Q29 21 22 24Q14 27 8 25Z"/><path fill="#e08565" d="M9 17Q10 11 16 11Q13 15 12 20Z"/><circle cx="21" cy="18" r="2.4" fill="#f3d2b3"/>',
+  meals: '<path fill="#8a5a34" d="M3 15H29Q27 27 16 27Q5 27 3 15Z"/><path fill="#e8b061" d="M6 15Q16 11 26 15Z"/><circle cx="11" cy="12" r="1.6" fill="#7fae43"/><circle cx="18" cy="11" r="1.6" fill="#d95b3a"/>',
   pigs: '<ellipse cx="16" cy="19" rx="10" ry="7.5" fill="#f0a6a3"/><circle cx="25" cy="16" r="5" fill="#f6b8b5"/><circle cx="6.5" cy="15" r="4" fill="#e89492"/><ellipse cx="26" cy="17" rx="2.6" ry="2" fill="#e58e8c"/><circle cx="24" cy="14.3" r="0.9" fill="#3b2b2b"/><rect x="10" y="23" width="3" height="7" rx="1" fill="#d98886"/><rect x="19" y="23" width="3" height="7" rx="1" fill="#d98886"/>',
   Village:
     '<path fill="#ffdd9e" d="M6 13H26V29H6Z"/><path fill="#ad5932" d="M6 15H26V18H6ZM12 21H19V29H12ZM22 6H26V15H22Z"/><path fill="#e4663e" d="M1 16L16 3L31 16Z"/><path fill="#ffab62" d="M2 16L16 3L16 7L6 16Z"/><rect x="14" y="10" width="4" height="5" fill="#75402b"/>',
@@ -152,6 +156,7 @@ const art = {
     '<path fill="#ebc16b" d="M3 5L16 2L29 5V17Q27 26 16 31Q4 25 3 17Z"/><path fill="#427898" d="M6 8L16 5L26 8V17Q24 23 16 27Q8 23 6 17Z"/><path fill="#295276" d="M16 5L26 8V17Q24 23 16 27Z"/><path fill="#ffe09b" d="M14 10H18V14H22V17H18V22H14V17H10V14H14Z"/>',
 }
 art.Food = art.food
+art.grain = art.food
 art.Castle = '<path fill="#d4c7aa" d="M5 29V14h4V9l3 3 4-3 4 3 3-3v5h4v15Z"/><path fill="#9c9686" d="M5 29V21h22v8Z"/><path fill="#7e3030" d="M13 29v-7q3-4 6 0v7Z"/><path fill="#7e3030" d="M24 3h7v11l-3.5-3L24 14Z"/><path fill="#ffe09b" d="M3 15l13-5 13 5v3H3Z"/>'
 art.Town = art.Village
 art.Advanced = '<path fill="#eed698" d="M5 28V18h7V13h8v5h7v10ZM9 16v-5q0-4 3-6 1 4 1 8H9ZM19 13V8q0-4 3-6 1 4 1 8h-2Z"/><path fill="#4b9da7" d="M10 14l9-10 11 7-3 3-8-6-6 8Z"/><path fill="#ffc748" d="M5 29h23v2H5Z"/><path fill="#724532" d="M14 29v-6h5v6Z"/>'

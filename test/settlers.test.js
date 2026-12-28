@@ -51,7 +51,8 @@ test('priority reassigns work and preserves cargo; an archer cannot be hired twi
   s.people = s.people.slice(0, 5)
   assign(s)
   assert.equal(quarry.staff, 0)
-  s.priorities = ['Industry', ...priorities.filter((t) => t !== 'Industry')]
+  // Asking the Industry field for more workers (the Job Priority + button) pulls them from other fields.
+  s.quotas = { Industry: 4 }
   assign(s)
   assert.equal(quarry.staff, 4)
   const a = instant(s, 'archery', 35, 35),

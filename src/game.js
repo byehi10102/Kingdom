@@ -17,7 +17,7 @@ import {
   hasTreasury,
 } from './town.js'
 import { index, random, distance, cells, neighbors, N, X, Z, SHOAL_MAX } from './world.js'
-import { rules, book, modeName } from './catalog.js'
+import { rules, book, modeName, foes } from './catalog.js'
 import { combat, raid } from './combat.js'
 import { council } from './council.js'
 import { route } from './routes.js'
@@ -83,6 +83,23 @@ function choosePort(s) {
   )
   r.port = coast.find((i) => route(s, i, [s.capital], true)) ?? null
 }
+// A few wolves roam the forests near the player's Keep — not many, and they stay around their dens.
+export function spawnWolves(s, n = 4) {
+  const spots = []
+  for (let i = 0; i < s.tiles.length; i++) {
+    const t = s.tiles[i]
+    if (t.kind !== 'tree' || t.b) continue
+    const d = distance(i, s.capital)
+    if (d < 16 || d > 34) continue
+    if (!neighbors(i).some((j) => passable(s, j))) continue
+    if (route(s, i, [s.capital], true) == null) continue
+    spots.push(i)
+  }
+  for (let k = 0; k < n && spots.length; k++) {
+    const i = spots[Math.floor(random(s) * spots.length)]
+    s.enemies.push({ id: s.next++, kind: 'wolf', i, den: i, hp: foes.wolf.hp, step: 0, cool: 0, delay: random(s) * 3, war: false })
+  }
+}
 export function found(s, i, rot = 0) {
   if (!s.founding) return false
   const keep = place(s, 'keep', i, rot)
@@ -90,6 +107,20 @@ export function found(s, i, rot = 0) {
   s.founding = false
   s.fogOff = false
   keep.stock = { ...rules.founding }
+  // Clear trees and rocks in the one-tile border (corners included) around the Keep so every door connects.
+  const xs = keep.area.map(X),
+    zs = keep.area.map(Z)
+  for (let z = Math.min(...zs) - 1; z <= Math.max(...zs) + 1; z++)
+    for (let x = Math.min(...xs) - 1; x <= Math.max(...xs) + 1; x++) {
+      const j = index(x, z)
+      if (j < 0 || keep.area.includes(j)) continue
+      const t = s.tiles[j]
+      if (t && (t.kind === 'tree' || t.kind === 'rock' || t.kind === 'ore')) {
+        t.kind = 'grass'
+        t.left = 0
+        s.land++
+      }
+    }
   // The Keep is a real construction site: residents become builders and raise it before moving on.
   keep.work = rules.keepWork || 24
   keep.builtAt = 0
@@ -97,6 +128,7 @@ export function found(s, i, rot = 0) {
   assign(s)
   // Greyhaven claims one of the other large islands that you did not choose.
   placeRival(s)
+  spawnWolves(s, 4)
   log(s, 'Landfall! Your Keep is under construction. Lay a road and build hovels for your people.')
   return true
 }

@@ -38,6 +38,7 @@ export const foes = {
   raider: { hp: 34, speed: 1.05, hit: 6, period: 1.6 },
   ogre: { hp: 145, speed: 0.63, hit: 24, period: 2.5 },
   drake: { hp: 104, speed: 1.4, hit: 10, period: 2.8 },
+  wolf: { hp: 24, speed: 1.15, hit: 5, period: 1.5 },
 }
 export const goods = ['wood', 'stone', ...food, 'pigs', 'coal', 'iron', 'tools', 'gold']
 export const groups = ['Village', 'Food', 'Industry', 'Civic', 'Defense', 'Castle', 'Town', 'Advanced', 'Maritime', 'Dragon', 'Parks']
@@ -170,6 +171,7 @@ more('outpost', 'Outpost', 'Maritime', 33, { wood: 100, stone: 200, gold: 250 },
 more('cargoship', 'Transport Ship', 'Maritime', 11, { wood: 45, gold: 50 }, 8, { waterBuild: true, store: 270, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'grain', 'bread', 'fish', 'fruit', 'pigs', 'meat'], hp: 100, needsDock: true, approx: true, note: 'Tidehold treats the ship as a floating dock store at a dock.', info: 'Cargo ship ordered at a dock. Carries up to 270 mixed resources between docks.' })
 more('troopship', 'Troop Transport Ship', 'Maritime', 11, { wood: 60, gold: 150 }, 10, { waterBuild: true, hp: 150, needsDock: true, approx: true, note: 'Unit approximated as a harbour building. Crew/worker counts unverified.', info: 'Sturdy transport for troops, envoys and siege engines.' })
 more('merchantship', 'Merchant Ship', 'Maritime', 11, { wood: 45, stone: 10, gold: 90 }, 10, { waterBuild: true, store: 270, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'grain', 'bread', 'fish', 'fruit', 'pigs', 'meat'], hp: 110, needsDock: true, approx: true, note: 'Cost unpublished. Uses dock-adjacent water placement in Tidehold.', info: 'Player-built trading vessel for dock-to-dock commerce.' })
+more('explorership', 'Exploration Ship', 'Maritime', 11, { wood: 45, gold: 60 }, 8, { waterBuild: true, hp: 110, radius: 34, info: 'Tidehold extra: a swift scout ship. Place it on the water beside any coast to chart the seas — it reveals Greyhaven buildings within 34 tiles (islands and resources are always visible).' })
 
 /* ── Dragon taming (Dragon Husbandry research) ──────────────────── */
 more('dragonnest', 'Dragon Nest', 'Dragon', 55, { wood: 120, stone: 100, gold: 300 }, 30, { requires: 'greatlibrary', jobs: 2, joy: 3, radius: 8, approx: true, note: 'Published build costs unavailable. Placement/cost are Tidehold estimates.', hp: 300, info: 'Home for two adult dragons and an offspring. Gold and meat attract a roost.' })
@@ -257,7 +259,7 @@ Object.assign(book.logger, { source: 'tree', radius: 8, forest: 3, forestRadius:
 Object.assign(book.nursery, { forest: 3, forestRadius: 2 })
 groups.splice(0, groups.length, 'Castle', 'Town', 'Food', 'Industry', 'Advanced', 'Maritime', 'Dragon', 'Parks')
 // Tidehold work orders and legacy extras are not part of the original 115-entry building count.
-export const extras = ['cut', 'warehouse', 'logger']
+export const extras = ['cut', 'warehouse', 'logger', 'explorership']
 export const originalBuildingEntries = 115
 
 export const amounts = (obj) =>

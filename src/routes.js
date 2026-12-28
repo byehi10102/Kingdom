@@ -21,7 +21,7 @@ export function route(s, from, goals, enemy = false) {
   if (!goals.length) return null
   const ends = new Set(goals),
     cost = new Uint16Array(N * N).fill(65535),
-    prev = new Int16Array(N * N)
+    prev = new Int32Array(N * N)
   const q = [[from]]
   cost[from] = 0
   for (let n = 0; n < q.length; n++) {

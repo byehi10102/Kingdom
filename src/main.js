@@ -5,12 +5,12 @@ import * as T from 'three'
 import { view } from './view.js'
 import { scenery, preview } from './models.js'
 import { game, tick, restore, diplomacy, found, merchant } from './game.js'
-import { book, rules } from './catalog.js'
-import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach } from './town.js'
-import { assign, recruit, priorities, adjustCrew, autofillJobs } from './people.js'
+import { book, rules, amounts } from './catalog.js'
+import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach, all, ready } from './town.js'
+import { assign, recruit, adjustSector, adjustCrew, autofillJobs } from './people.js'
 import { celebrate } from './council.js'
-import { index, X, Z, N, mid } from './world.js'
-import { setup, renderUI, slot, renderMarkers, setThumbnailer } from './ui.js'
+import { index, X, Z, N, mid, distance } from './world.js'
+import { setup, renderUI, slot, renderMarkers, setThumbnailer, townIssue } from './ui.js'
 const $ = (id) => document.getElementById(id),
   canvas = $('world'),
   v = view(canvas),
@@ -131,6 +131,87 @@ function show(panel, id) {
   close()
   u.panel = panel
   u.id = id
+}
+// Clicking the town-issue alarm tries to help: start placing the cure (clinic/hospital, tavern, chapel…)
+// or clear a blocked path by removing nearby walls / cancelling an unreachable site for free.
+function fixTownIssue() {
+  if (s.enemies.some((e) => e.kind !== 'wolf')) {
+    show('military')
+    return
+  }
+  const issue = townIssue(s)
+  if (!issue) {
+    show('council')
+    return
+  }
+  const startPlacing = (type, why) => {
+    u.group = book[type].group
+    u.type = type
+    u.rot = 0
+    center()
+    dirty = true
+    notice(`Placing a ${book[type].name} — ${why}. It needs ${amounts(book[type].cost) || 'no materials'}.`)
+  }
+  if (issue === 'Illness in town') {
+    const hasClinic = all(s).some((b) => b.type === 'clinic' && ready(b))
+    const type = hasClinic ? 'hospital' : 'clinic'
+    if (book[type]) startPlacing(type, 'clean water and treatment help the sick')
+    return
+  }
+  if (issue === 'Peasants want a Tavern') {
+    startPlacing('tavern', 'a Tavern lifts morale')
+    return
+  }
+  if (issue === 'Build a Church or Library') {
+    const type = all(s).some((b) => b.type === 'throne' && ready(b)) ? 'chapel' : 'library'
+    startPlacing(type, 'faith and learning lift morale')
+    return
+  }
+  if (issue === 'Food running low') {
+    close()
+    u.group = 'Food'
+    dirty = true
+    notice('Open a Food building — farm, fishing hut or storage — to feed everyone.')
+    return
+  }
+  if (issue === 'Check storage access') {
+    show('ledger')
+    notice('Stores are full — build a Storehouse, Granary or Stockpile.')
+    return
+  }
+  if (issue === 'Blocked path') {
+    const stuck = s.people.find((p) => p.status === 'No path')
+    if (!stuck) {
+      notice('No blocked workers right now.')
+      return
+    }
+    const target = s.buildings[stuck.job] || s.buildings[stuck.home]
+    let removed = 0
+    if (target)
+      for (const b of [...all(s)])
+        if (['wall', 'woodwall', 'moat', 'gate', 'woodgate'].includes(b.type) && distance(b.i, target.i) <= 3) {
+          remove(s, b)
+          removed++
+        }
+    if (!removed) {
+      const site = s.buildings[stuck.job]
+      if (site && site.work) remove(s, site)
+      stuck.job = 0
+      stuck.dest = null
+      stuck.rev = -1
+      assign(s)
+    }
+    s.revision++
+    center(stuck.i)
+    dirty = true
+    notice(
+      removed
+        ? `Cleared ${removed} blocking wall${removed === 1 ? '' : 's'} around the ${book[target?.type]?.name || 'site'}.`
+        : 'Cancelled the unreachable site and freed the stuck worker.',
+    )
+    return
+  }
+  show('council')
 }
 function center(i = s.capital) {
   v.focus.set(X(i), 0, Z(i))
@@ -347,22 +428,12 @@ function action(cmd) {
           : 'Needs 50 gold and an available square.',
       )
       break
-    case 'priority': {
-      const order = (s.priorities ??= [...priorities]),
-        i = order.indexOf(val)
-      if (i > 0) {
-        ;[order[i - 1], order[i]] = [order[i], order[i - 1]]
-        assign(s)
-      }
+    case 'fixtown':
+      fixTownIssue()
       break
-    }
-    case 'prioritydown': {
-      const order = (s.priorities ??= [...priorities]),
-        i = order.indexOf(val)
-      if (i >= 0 && i < order.length - 1) {
-        ;[order[i + 1], order[i]] = [order[i], order[i + 1]]
-        assign(s)
-      }
+    case 'sector': {
+      if (!adjustSector(s, extra, val === '+' ? 1 : -1))
+        notice(val === '+' ? 'That field has no free workplace slots.' : 'No worker in that field to remove.')
       break
     }
     case 'crew': {
@@ -373,7 +444,7 @@ function action(cmd) {
     }
     case 'autofill':
       autofillJobs(s)
-      notice('Crew targets reset to full staffing.')
+      notice('Auto-balanced every field and workplace.')
       break
     case 'trade':
       notice(merchant(s, val) ? 'Trade complete.' : 'Check supplies, storage and dock staff.')
@@ -560,7 +631,8 @@ canvas.onpointermove = (e) => {
     return
   }
   if (!drag.moved) return
-  if (drag.b === 2 || drag.b === 1) v.move(0, 0, -e.movementX * 0.008, 1, e.movementY * 0.005)
+  // Left-drag pans; hold Shift (or use the right/middle button) to orbit and tilt instead.
+  if (drag.b === 2 || drag.b === 1 || e.shiftKey) v.move(0, 0, -e.movementX * 0.008, 1, e.movementY * 0.005)
   else v.move(-e.movementX, -e.movementY)
 }
 canvas.onpointerup = (e) => {

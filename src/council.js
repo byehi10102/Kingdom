@@ -147,6 +147,11 @@ export function council(s) {
       }
     }
   }
+  const why = { base: 0, tax: 0, services: 0, neighborhood: 0, festival: 0, diet: 0, hunger: 0, demands: 0, housing: 0, homeless: 0, jobless: 0, sick: 0, health: 0 }
+  let careN = 0,
+    cleanN = 0,
+    dietSum = 0,
+    hpSum = 0
   for (const p of s.people) {
     const home = s.buildings[p.home],
       tile = home?.i ?? p.i
@@ -167,30 +172,42 @@ export function council(s) {
     if (plague && !p.sick && !care && random(s) < ((clean ? 0.00004 : 0.0003) * (n > 24 ? 2 : 1)) / (diet || 1))
       p.sick = true
     const hunger = s.time > p.meal + 6 ? 36 : reserve < n ? 12 : 0
-    p.joy = Math.max(
-      0,
-      Math.min(
-        100,
-        76 -
-          s.tax +
-          bonus +
-          (districts.get(p.home)?.bonus || 0) +
-          (s.festival > s.time ? rules.festival.joy : 0) +
-          Math.max(0, diet - 1) * 2 -
-          hunger -
-          (wantsTavern ? 10 : 0) -
-          (wantsFaith ? 10 : 0) -
-          (home ? 0 : 24) +
-          // Better housing raises how happy a resident can be (hovel < cottage < manor).
-          (home ? { hovel: 0, cottage: 3, manor: 6 }[home.type] || 0 : 0) -
-          (p.baby || p.job || enlisted(p) ? 0 : 7) -
-          (p.sick ? 16 : 0) -
-          (p.hp < 55 ? 9 : 0),
-      ),
-    )
+    // Each mood modifier is tracked so the Town Council can show what is affecting happiness.
+    const parts = {
+      base: 76,
+      tax: -s.tax,
+      services: bonus,
+      neighborhood: districts.get(p.home)?.bonus || 0,
+      festival: s.festival > s.time ? rules.festival.joy : 0,
+      diet: Math.max(0, diet - 1) * 2,
+      hunger: -hunger,
+      demands: -(wantsTavern ? 10 : 0) - (wantsFaith ? 10 : 0),
+      // Better housing raises how happy a resident can be (hovel < cottage < manor).
+      housing: home ? { hovel: 0, cottage: 3, manor: 6 }[home.type] || 0 : 0,
+      homeless: home ? 0 : -24,
+      jobless: p.baby || p.job || enlisted(p) ? 0 : -7,
+      sick: p.sick ? -16 : 0,
+      health: p.hp < 55 ? -9 : 0,
+    }
+    for (const k in parts) why[k] += parts[k]
+    if (care) careN++
+    if (clean) cleanN++
+    dietSum += diet
+    hpSum += p.hp
+    p.joy = Math.max(0, Math.min(100, Object.values(parts).reduce((a, v) => a + v, 0)))
     total += p.joy
   }
   s.joy = Math.round(total / Math.max(n, 1))
+  const denom = Math.max(n, 1)
+  s.joyWhy = Object.fromEntries(Object.entries(why).map(([k, v]) => [k, Math.round(v / denom)]))
+  s.healthWhy = {
+    avg: Math.round(hpSum / denom),
+    care: careN,
+    clean: cleanN,
+    diet: Math.round((dietSum / denom) * 10) / 10,
+    sick: s.people.filter((p) => p.sick).length,
+    corpses: s.corpses?.length || 0,
+  }
   if (s.time > 0 && s.time % rules.day === 0) {
     const due = Math.floor((n * s.tax) / 25)
     if (due && deposit(s, 'gold', due)) log(s, 'No room for all taxes. Clear the storehouse.')

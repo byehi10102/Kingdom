@@ -2,17 +2,22 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { game } from '../src/game.js'
 import { all, invalid, place } from '../src/town.js'
-import { crewMax, crewTarget, adjustCrew, autofillJobs } from '../src/people.js'
+import { crewMax, crewTarget, adjustCrew, adjustSector, autofillJobs, sectorInfo } from '../src/people.js'
 
-test('crew + / - controls change real staffing and pull workers from lower-priority trades', () => {
+const field = (s, key) => sectorInfo(s).find((r) => r.key === key)
+
+test('field + / − controls set workers per field; workplaces keep their own crew targets', () => {
   const s = game(71, 'Paxlon')
   const quarry = all(s).find((b) => b.type === 'quarry')
   assert.equal(crewMax(quarry), 4)
   assert.equal(crewTarget(quarry), 4)
   assert.equal(quarry.staff, 1)
+  assert.equal(s.people.filter((p) => !p.job && !p.baby).length, 0, 'nobody idle while jobs are open')
+  // + on an understaffed workplace asks its field for another worker.
   assert(adjustCrew(s, quarry, 1))
-  assert.equal(quarry.staff, 4) // + promotes its trade until the workplace is actually staffed
-  assert(s.priorities.indexOf('Industry') < s.priorities.indexOf('Defense'))
+  assert.equal(quarry.staff, 2)
+  assert(adjustCrew(s, quarry, 1))
+  assert.equal(quarry.staff, 3)
   assert(adjustCrew(s, quarry, -1))
   assert.equal(crewTarget(quarry), 3)
   assert.equal(quarry.staff, 3)
@@ -25,6 +30,22 @@ test('crew + / - controls change real staffing and pull workers from lower-prior
   autofillJobs(s)
   assert.equal(quarry.limit, undefined)
   assert.equal(crewTarget(quarry), 4)
+  assert.deepEqual(s.quotas, {})
+  const idle = () => s.people.filter((p) => !p.job && !p.baby).length
+  // Field + / − moves workers between trades (more workers = higher priority) instead of reordering a list.
+  const before = field(s, 'Food').staff
+  assert(adjustSector(s, 'Food', -1))
+  assert.equal(field(s, 'Food').staff, before - 1)
+  assert.equal(idle(), 0, 'the freed worker moves to another open field')
+  assert(adjustSector(s, 'Food', 1))
+  assert.equal(field(s, 'Food').staff, before)
+  // Taking many workers lets one field outrank the rest.
+  const foodCap = field(s, 'Food').cap
+  while (field(s, 'Food').staff < foodCap) assert(adjustSector(s, 'Food', 1))
+  assert.equal(field(s, 'Food').staff, foodCap)
+  assert(!adjustSector(s, 'Food', 1), 'cannot add beyond the field capacity')
+  autofillJobs(s)
+  assert.deepEqual(s.quotas, {})
   const farm = all(s).find((b) => b.type === 'farm')
   assert.equal(crewMax(farm), 1)
   assert(!adjustCrew(s, farm, 1)) // already fully staffed at its maximum, so no phantom extra worker

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { world, cells, index, ground, neighbors, N, X, Z } from '../src/world.js'
 import { game, found } from '../src/game.js'
-import { invalid, revealMap } from '../src/town.js'
+import { invalid, revealMap, place } from '../src/town.js'
 test('seed, coast, occupied and off-map plots', () => {
   const s = world()
   assert.deepEqual(s, world())
@@ -55,7 +55,21 @@ test('after choosing an island, Greyhaven claims another large island and fog hi
     assert(s.rival.sites.length >= 3)
     const vis = revealMap(s)
     assert.equal(vis[s.capital], 1, 'the Keep area is visible')
-    assert.equal(vis[index(5, 5)], 0, 'distant corners are under fog')
+    assert.equal(vis[s.rival.i], 0, 'Greyhaven is hidden until you have sight of its island')
+    // An Exploration Ship charts Greyhaven's buildings from up to 34 tiles away.
+    let water = -1,
+      wd = 1e9
+    for (let i = 0; i < s.tiles.length; i++) {
+      if (s.tiles[i].h || s.tiles[i].b) continue
+      const d = Math.hypot(X(i) - X(s.rival.i), Z(i) - Z(s.rival.i))
+      if (d < wd) {
+        wd = d
+        water = i
+      }
+    }
+    assert(water >= 0 && wd <= 34, 'the nearest coast to Greyhaven is within the Exploration Ship range')
+    place(s, 'explorership', water, 0, true)
+    assert.equal(revealMap(s)[s.rival.i], 1, 'the Exploration Ship reveals the enemy island')
   }
   assert.equal(world().tiles.some((t) => t.kind === 'cliff'), false, 'no unusable cliff stones')
 })

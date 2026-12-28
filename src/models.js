@@ -1,5 +1,5 @@
 import { batch, cube, cone, stone, round, terrain } from './view.js'
-import { X, Z, index, distance } from './world.js'
+import { X, Z, index, distance, neighbors } from './world.js'
 import { all, revealMap } from './town.js'
 import { book } from './catalog.js'
 
@@ -41,7 +41,20 @@ const cream = 0xffe3a6,
   waterB = 0x3da3ea,
   waterL = 0x9adcf6,
   flag = 0xd63628
-function model(add, b, H, foreign = false, stage = 1, tier = 0) {
+// World link bits (E=1, W=2, S=4, N=8) rotated into the model's local axes.
+function localLinks(mask, rot) {
+  if (!mask) return 0
+  const r = ((rot % 4) + 4) % 4
+  const E = mask & 1, W = mask & 2, S = mask & 4, N = mask & 8
+  const pick = [
+    [E, W, S, N],
+    [N, S, E, W],
+    [W, E, N, S],
+    [S, N, W, E],
+  ][r]
+  return (pick[0] ? 1 : 0) | (pick[1] ? 2 : 0) | (pick[2] ? 4 : 0) | (pick[3] ? 8 : 0)
+}
+function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
   const t = b.type,
     def = book[t],
     a = (b.rot * Math.PI) / 2,
@@ -424,6 +437,13 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0) {
           box(0x5d3d28, j * 0.26 - 0.2, 0.11, j * 0.39, 0.06, 0.08, 0.09)
           box(0x5d3d28, j * 0.26 + 0.16, 0.11, j * 0.39, 0.06, 0.08, 0.09)
         }
+        // Auto-connecting track: pale arms run to each linked neighbour so roads join roads, gates and buildings.
+        const L = localLinks(links, b.rot)
+        if (L & 1) box(0xeddca8, 0.27, 0.088, 0, 0.46, 0.026, 0.6)
+        if (L & 2) box(0xeddca8, -0.27, 0.088, 0, 0.46, 0.026, 0.6)
+        if (L & 4) box(0xeddca8, 0, 0.088, 0.27, 0.6, 0.026, 0.46)
+        if (L & 8) box(0xeddca8, 0, 0.088, -0.27, 0.6, 0.026, 0.46)
+        if (L) box(0xf6ecc2, 0, 0.104, 0, 0.42, 0.018, 0.42, 0.35 + b.i * 0.7)
       }
       break
     }
@@ -463,6 +483,12 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0) {
             const off = r % 2 ? 0.035 : -0.035
             box([slabA, slabB, slabC, slabA][r], cx * 0.19 + off, 0.072, -0.375 + r * 0.25, 0.28, 0.062, 0.225)
           }
+        // Auto-connecting paved arms toward linked neighbours.
+        const L = localLinks(links, b.rot)
+        if (L & 1) box(slabA, 0.27, 0.118, 0, 0.44, 0.03, 0.52)
+        if (L & 2) box(slabA, -0.27, 0.118, 0, 0.44, 0.03, 0.52)
+        if (L & 4) box(slabB, 0, 0.118, 0.27, 0.52, 0.03, 0.44)
+        if (L & 8) box(slabB, 0, 0.118, -0.27, 0.52, 0.03, 0.44)
       }
       break
     }
@@ -2341,6 +2367,22 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0) {
       box(gold, 0, 1.7, -0.05, 0.1, 0.1, 0.1)
       box(purple, -0.18, 1.76, -0.05, 0.3, 0.17, 0.035)
       break
+    case 'explorership':
+      // Exploration Ship: sleek pale-hulled scout with blue-and-white sails, bowsprit and a spyglass flag.
+      box(0xf0ead8, 0, 0.15, 0, 0.5, 0.2, 0.95)
+      box(0x3f6dbb, 0, 0.255, 0, 0.56, 0.06, 0.98)
+      part(cone, 0xf0ead8, 0, 0.2, 0.58, 0.44, 0.32, 0.42, 0, 0, Math.PI / 2)
+      part(cone, 0xf0ead8, 0, 0.2, -0.58, 0.44, 0.28, 0.42, 0, 0, -Math.PI / 2)
+      box(0x8a5a30, 0, 0.33, -0.2, 0.4, 0.16, 0.28)
+      pole(timber, 0, 0.98, -0.06, 0.07, 1.42)
+      for (let n = 0; n < 4; n++) box(n % 2 ? 0x3f6dbb : 0xf6f1e2, -0.27 + n * 0.18, 1.14, -0.03, 0.18, 0.64, 0.03)
+      pole(timber, 0, 0.72, 0.36, 0.05, 0.8)
+      for (let n = 0; n < 3; n++) box(n % 2 ? 0x3f6dbb : 0xf6f1e2, -0.15 + n * 0.15, 1.02, 0.37, 0.15, 0.42, 0.03)
+      box(timberD, 0.05, 0.42, 0.62, 0.05, 0.05, 0.34, 0, 0.5)
+      box(gold, 0, 1.76, -0.05, 0.1, 0.1, 0.1)
+      box(0x3f6dbb, -0.2, 1.8, -0.05, 0.32, 0.16, 0.035)
+      box(0xf6f1e2, -0.2, 1.8, -0.03, 0.1, 0.1, 0.04)
+      break
     case 'dragonnest': {
       // Dragon Nest: crenellated pale stone enclosure with an open timber gate, straw nest, dark rock and a resting red dragon.
       box(rock, 0, 0.08, 0, 4.94, 0.16, 4.94)
@@ -2841,25 +2883,12 @@ export function scenery(v) {
       visMap = null
       fogDirty = true
     }
-    // Fog of war: reveal around the settlement; the picker (fogOff) shows the whole map.
-    if (s.fogOff) {
-      if (visMap !== null) {
-        visMap = null
-        fogDirty = true
-      }
-    } else if (rev !== s.revision || visMap === null) {
-      const next = revealMap(s)
-      let changed = visMap === null
-      if (!changed) for (let k = 0; k < next.length; k++) if (next[k] !== visMap[k]) { changed = true; break }
-      if (changed) {
-        visMap = next
-        fogDirty = true
-      }
-    }
-    if (prior !== s || geo !== s.land || fogDirty) {
-      land = v.replace(land, terrain(s, visMap))
+    // Islands and resources are always visible; only enemy (Greyhaven) buildings need sight of your settlement.
+    if (s.fogOff) visMap = null
+    else if (rev !== s.revision || visMap === null) visMap = revealMap(s)
+    if (prior !== s || geo !== s.land) {
+      land = v.replace(land, terrain(s))
       geo = s.land
-      fogDirty = false
     }
     if (prior !== s || rev !== s.revision || stage !== progress) {
       const { add, finish } = batch()
@@ -2871,10 +2900,23 @@ export function scenery(v) {
       })
       mills = []
       const keepTier = Math.min(3, list.filter((x) => ['throne', 'bigtreasure', 'chamber', 'greathall'].includes(x.type) && !x.work).length)
+      // Which sides of each finished road connect to a neighbour (roads, gates, piers or any nearby land building).
+      const roadLinks = new Map(),
+        linkable = (o) => !!o && !['wall', 'woodwall', 'stairs', 'moat', 'seagate'].includes(o.type)
+      for (const b of list) {
+        if (!['road', 'stoneroad', 'bridge', 'stonebridge'].includes(b.type) || b.work) continue
+        const [e, w, so, n] = neighbors(b.i)
+        let mask = 0
+        if (e >= 0 && linkable(s.buildings[s.tiles[e].b])) mask |= 1
+        if (w >= 0 && linkable(s.buildings[s.tiles[w].b])) mask |= 2
+        if (so >= 0 && linkable(s.buildings[s.tiles[so].b])) mask |= 4
+        if (n >= 0 && linkable(s.buildings[s.tiles[n].b])) mask |= 8
+        if (mask) roadLinks.set(b.id, mask)
+      }
       for (const b of list) {
         const h = s.tiles[b.i].h
         const fraction = b.work ? Math.max(0, 1 - b.work / Math.max(0.25, book[b.type].work)) : 1
-        model(add, b, h, false, fraction, keepTier)
+        model(add, b, h, false, fraction, keepTier, roadLinks.get(b.id) || 0)
         if (b.type === 'mill' && !b.work) {
           const obj = rotor.clone(),
             a = (b.rot * Math.PI) / 2
@@ -2932,6 +2974,16 @@ export function scenery(v) {
         add(stone, 0x9d2716, x, 2.75, z, 0.66, 0.66, 1.6)
         for (const u of [-1, 1])
           add(cube, red, x + u * 0.58, 2.88, z, 1.28, 0.08, 0.8, 0, u * Math.sin(time * 7) * 0.59)
+      } else if (k === 'wolf') {
+        // Grey wolf: low body, raised head with ears, bushy tail and four short legs; faces its travel direction.
+        const a = i !== j ? Math.atan2(X(j) - X(i), Z(j) - Z(i)) : 0
+        add(cube, 0x70767d, x, y + 0.17, z, 0.16, 0.15, 0.34, a)
+        add(cube, 0x8a9199, x + Math.sin(a) * 0.2, y + 0.24, z + Math.cos(a) * 0.2, 0.13, 0.13, 0.16, a)
+        add(cube, 0x5b6067, x - Math.sin(a) * 0.24, y + 0.2, z - Math.cos(a) * 0.24, 0.07, 0.07, 0.2, a, 0.45)
+        for (const side of [-1, 1]) {
+          add(cube, 0x4f545a, x + Math.cos(a) * side * 0.07 + Math.sin(a) * 0.11, y + 0.095, z - Math.sin(a) * side * 0.07 + Math.cos(a) * 0.11, 0.05, 0.05, 0.05, a)
+          add(cube, 0x5f656c, x + Math.sin(a) * 0.24 + Math.cos(a) * side * 0.045, y + 0.32, z + Math.cos(a) * 0.24 - Math.sin(a) * side * 0.045, 0.04, 0.07, 0.04)
+        }
       } else {
         const working = ['Building', 'Felling tree', 'Clearing rock', 'Working', 'Firing', 'In combat'].includes(p.status)
         const carrying = ['Hauling', 'Delivering'].includes(p.status)
@@ -3062,7 +3114,7 @@ export function scenery(v) {
     // Little fish darting around the shoals near the camera.
     for (const i of s.shoals || []) {
       const t = s.tiles[i]
-      if (!t || t.left <= 0 || (visMap && !visMap[i])) continue
+      if (!t || t.left <= 0) continue
       const cx = X(i),
         cz = Z(i)
       if (Math.abs(cx - v.focus.x) > 24 || Math.abs(cz - v.focus.z) > 24) continue

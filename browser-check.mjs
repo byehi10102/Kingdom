@@ -267,7 +267,7 @@ try {
   assert.equal(await page.locator('#goods .kc-total b').textContent(), '5')
   const secondKeep = await page.evaluate(() => { const k = Object.values(window.__tidehold.state.buildings).find((b) => b.type === 'keep'); return { x: k.i % 192, z: Math.floor(k.i / 192) } })
   assert(secondKeep.x >= 104 && secondKeep.x <= 178 && secondKeep.z >= 108 && secondKeep.z <= 186, 'second Keep should sit on the south-eastern island')
-  await page.keyboard.press('j'); await click('priority:Food'); await click('close')
+  await page.keyboard.press('j'); await expectText('#side', 'Total people'); await click('sector:-:Construction'); await click('sector:+:Construction'); await click('close')
   await page.keyboard.press('x'); await expectText('#hint', 'Fell tree'); await page.keyboard.press('Escape')
   await click('menu'); await click('load'); await click('restore')
   await expectText('#clock', 'Paxlon')

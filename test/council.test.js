@@ -32,6 +32,18 @@ test('service radius, taxation, treatment and daily accounting', () => {
   discard(s, 'gold')
   assert.equal(stock(s).gold, 22)
 })
+test('council records the breakdown of happiness and health modifiers', () => {
+  const s = start()
+  for (const p of s.people) p.meal = 999
+  council(s)
+  assert(s.joyWhy && typeof s.joyWhy.base === 'number')
+  assert(s.healthWhy && typeof s.healthWhy.clean === 'number')
+  place(s, 'throne', index(35, 35), 0, true)
+  s.tax = 20
+  council(s)
+  assert.equal(s.joyWhy.tax, -20, 'taxes are listed as a happiness modifier')
+  assert(s.healthWhy.clean > 0, 'residents covered by the village well are counted as having clean water')
+})
 test('first harvest uses granary while shared storage remains available', () => {
   const s = start()
   for (let i = 1; i < 120; i++) {
