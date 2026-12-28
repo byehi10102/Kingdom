@@ -487,7 +487,7 @@ function click(e) {
       return
     }
   }
-  if (tile.left || tile.kind === 'grass') show('tile', i)
+  if (tile.left || tile.kind === 'grass' || tile.kind === 'shoal') show('tile', i)
   else if (tile.kind === 'rival') show('diplomacy')
   else close()
 }

@@ -148,29 +148,46 @@ export function labor(s, p, b, dt) {
   let goals = entrances(s, b),
     key = `site${b.id}`
   if (d.source) {
-    const valid = (t) => t?.kind === d.source && t.left && !t.b
-    if (b.sourceRev !== s.revision || !valid(s.tiles[b.source])) {
-      b.source = nearby(s, b.i, d.radius, valid).find((i) =>
-        route(
-          s,
-          p.i,
-          neighbors(i).filter((j) => passable(s, j)),
-        ),
-      )
+    if (d.source === 'shoal') {
+      // The hut's fishing boat goes out to the nearest shoal; the worker stays at the hut.
+      const valid = (t) => t?.kind === 'shoal' && t.left > 0
+      if (b.sourceRev !== s.revision || !valid(s.tiles[b.source]))
+        b.source = nearby(s, b.i, d.radius, valid)[0] ?? null
       b.sourceRev = s.revision
+      if (b.source == null) {
+        p.status = 'No fish shoal nearby'
+        return
+      }
+    } else {
+      const valid = (t) => t?.kind === d.source && t.left && !t.b
+      if (b.sourceRev !== s.revision || !valid(s.tiles[b.source])) {
+        b.source = nearby(s, b.i, d.radius, valid).find((i) =>
+          route(
+            s,
+            p.i,
+            neighbors(i).filter((j) => passable(s, j)),
+          ),
+        )
+        b.sourceRev = s.revision
+      }
+      if (b.source == null) {
+        p.status = `No reachable ${d.source}`
+        return
+      }
+      goals = neighbors(b.source).filter((j) => passable(s, j))
+      key = `dig${b.source}`
     }
-    if (b.source == null) {
-      p.status = `No reachable ${d.source}`
-      return
-    }
-    goals = neighbors(b.source).filter((j) => passable(s, j))
-    key = `dig${b.source}`
   }
   p.status = 'To work'
   if (!walk(s, p, goals, key, dt)) return
   p.status = 'Working'
   b.active = true
   if (!d.cycle) return
+  // Fishing boats shelter from storms, as in the original game.
+  if (b.type === 'fishery' && s.weather === 'Storm') {
+    p.status = 'Sheltering from the storm'
+    return
+  }
   if (d.grass && s.season % 4 === 3) {
     p.status = 'Winter fallow'
     return
@@ -185,6 +202,7 @@ export function labor(s, p, b, dt) {
   }
   if (
     d.source &&
+    d.source !== 'shoal' &&
     !(b.boost > 0) &&
     stores(s).reduce((n, b) => n + (b.stock.tools || 0), 0) > 2 &&
     spend(s, { tools: 1 }, b.i)
@@ -223,12 +241,17 @@ export function labor(s, p, b, dt) {
     let n = d.grass ? harvest(s, b) : value * b.level
     if (d.source) {
       const t = s.tiles[b.source]
-      n = Math.min(n, t.left)
+      n = Math.min(n, Math.floor(t.left))
+      if (n <= 0) continue
       t.left -= n
       if (b.boost) b.boost--
-      if (!t.left) {
-        t.stump = t.kind === 'tree'
-        t.kind = 'grass'
+      if (t.left <= 0) {
+        if (t.kind === 'shoal') {
+          t.left = 0
+        } else {
+          t.stump = t.kind === 'tree'
+          t.kind = 'grass'
+        }
         s.revision++
         s.land++
       }

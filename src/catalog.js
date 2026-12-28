@@ -23,7 +23,8 @@ export const rules = {
   load: 8,
   festival: { gold: 50, joy: 15, arrivals: 10 },
   winterLoss: 0.22,
-  taxMax: 30,
+  taxMax: 40,
+  shoalRegen: 0.6,
   threatAt: 100,
   raidGrace: 120,
   raidNotice: 45,
@@ -99,7 +100,7 @@ more('diplomacy', 'Hall of Diplomacy', 'Castle', 23, { wood: 40, stone: 65, gold
 /* ── Food and farming ───────────────────────────────────────────── */
 add('farm', 'Farm', 1, 11, 3, 0, 6, { jobs: 1, out: { grain: 4 }, cycle: 10, grass: true, info: 'Grows wheat. Fertile soil adds yield; a staffed Windmill adds +3.' })
 add('orchard', 'Orchard', 1, 22, 15, 0, 8, { jobs: 1, out: { fruit: 18 }, cycle: 20, grass: true, info: 'Apple orchard. Never floods. Richer soil increases yields.' })
-add('fishery', 'Fishing Hut', 1, 11, 40, 20, 9, { jobs: 1, gold: 5, out: { fish: 5 }, cycle: 12, shore: true, store: 20, accepts: ['fish'], info: 'Sends a fishing boat out from the shore. Stores 20 fish.' })
+add('fishery', 'Fishing Hut', 1, 11, 40, 20, 9, { jobs: 1, gold: 5, out: { fish: 5 }, cycle: 12, shore: true, source: 'shoal', radius: 10, store: 20, accepts: ['fish'], info: 'Houses a fishing boat that sails to a fish shoal within 10 tiles, circles it and returns with 5 fish per trip. Stores 20 fish. Shelters in storms; overfishing a shoal depletes it until it recovers.' })
 add('granary', 'Small Granary', 1, 12, 14, 4, 6, { jobs: 1, store: 200, accepts: ['grain'], info: 'Stores 200 wheat and protects it from winter spoilage.' })
 more('biggranary', 'Granary', 'Food', 22, { wood: 50, stone: 30 }, 12, { jobs: 2, store: 450, accepts: ['grain'], hp: 210, info: 'Large wheat store: 450 grain protected through winter.' })
 add('mill', 'Windmill', 1, 11, 25, 35, 10, { jobs: 1, gold: 15, radius: 1, bonus: 3, cycle: 1, hp: 190, info: 'Staffed mill adds +3 grain to each adjacent farm. Does not affect orchards.' })

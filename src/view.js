@@ -51,6 +51,20 @@ export function terrain(s) {
         (X(i) < N - 1 && s.tiles[i + 1]?.h)
       if (near) add(cube, 0x6cd9ce, x, -0.004, z, 1.005, 0.013, 1.005)
       if (v < 0.23 || near) add(cube, 0xb3eee0, x, 0.012, z, 0.14 + u * 0.58, 0.012, 0.03)
+      if (kind === 'shoal' && left > 0) {
+        // Fishing shoal: a little school of fish circling at the surface.
+        for (let k = 0; k < 5; k++) {
+          const a = (k / 5) * Math.PI * 2 + q * 5,
+            fx = x + Math.cos(a) * (0.14 + u * 0.32),
+            fz = z + Math.sin(a) * (0.14 + v * 0.32),
+            col = [0x2f7f93, 0xe9a23c, 0xbfe8f2, 0x2d6b86][k % 4]
+          add(stone, col, fx, 0.03, fz, 0.2, 0.06, 0.09, -a)
+          add(cone, col, fx - Math.cos(a) * 0.11, 0.03, fz - Math.sin(a) * 0.11, 0.06, 0.1, 0.05, -a, 1.35)
+        }
+      } else if (near && q < 0.14) {
+        // A few fish in every shallow coastal stretch.
+        add(stone, q < 0.05 ? 0xe9a23c : 0x2f7f93, x + (v - 0.5) * 0.7, 0.03, z + (u - 0.5) * 0.7, 0.17, 0.055, 0.08, u * 6)
+      }
       return
     }
     const grass = [0x8ab552, 0x98c25a, 0x8eb955, 0x9ac35e, 0x84b050]

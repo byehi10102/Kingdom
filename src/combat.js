@@ -1,6 +1,6 @@
 import { book, rules, foes, fleetPeriod } from './catalog.js'
 import { neighbors, distance, random } from './world.js'
-import { all, remove, passable, log, reach, hasBuilding, spend, ready } from './town.js'
+import { all, remove, passable, log, reach, hasBuilding, spend, ready, stock } from './town.js'
 import { nearest, route, walk, entrances } from './routes.js'
 import { ration } from './people.js'
 // The settlement can defend itself once a tower, barracks or archery school stands finished.
@@ -12,13 +12,17 @@ export function raid(s, wave = 1, war = false) {
     if (passable(s, i, true) && neighbors(i).some((j) => !s.tiles[j].h) && distance(i, s.capital) > 7)
       coast.push(i)
   const start = Math.floor(random(s) * coast.length)
+  // Vikings keep returning to the same landing beach unless it has been blocked off.
   const shore =
+    (s.raidSpot != null && coast.includes(s.raidSpot) && route(s, s.raidSpot, [s.capital], true) ? s.raidSpot : null) ??
     coast
       .slice(start)
       .concat(coast.slice(0, start))
-      .find((i) => route(s, i, [s.capital], true)) ?? null
+      .find((i) => route(s, i, [s.capital], true)) ??
+    null
   const land = war && s.rival.port != null ? s.rival.port : shore
   if (land == null) return
+  if (!war && shore != null) s.raidSpot = shore
   const n = war ? 3 : Math.min(24, Math.ceil((1 + wave + s.peak / 30) * rules.danger[s.mode]))
   for (let a = 0; a < n; a++) {
     const kind = war
@@ -37,6 +41,17 @@ function strike(s, e, b) {
   const d = foes[e.kind]
   e.cool = d.period
   b.hp -= d.hit
+  // Raiders grab gold from the Keep or treasury and flee once they have a haul.
+  if (!e.war && e.kind === 'raider' && ['keep', 'throne', 'bigtreasure'].includes(b.type)) {
+    const loot = Math.min(10, stock(s).gold || 0)
+    if (loot > 0 && spend(s, { gold: loot }, b.i)) {
+      e.stolen = (e.stolen || 0) + loot
+      if (e.stolen >= 20) {
+        e.hp = 0
+        log(s, `A raider fled with ${e.stolen} gold!`)
+      } else log(s, `A raider stole ${loot} gold!`)
+    }
+  }
   if (e.kind === 'drake' || (e.kind === 'raider' && random(s) < 0.08)) b.fire = 1
   if (b.hp <= 0) remove(s, b, true)
 }

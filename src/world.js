@@ -1,5 +1,6 @@
 export const N = 128,
-  mid = (N - 1) / 2
+  mid = (N - 1) / 2,
+  SHOAL_MAX = 90
 export const index = (x, z) => (x < 0 || z < 0 || x >= N || z >= N ? -1 : x + N * z)
 export const X = (i) => i % N,
   Z = (i) => Math.floor(i / N)
@@ -152,6 +153,17 @@ export function world(seed = 71, woods = 1) {
     })
   }
   for (const c of isles) if (!c.home) seedIsland(s, c)
+  // Coastal fishing shoals: little schools of fish in the shallows around every island.
+  for (let i = 0; i < N * N; i++) {
+    const t = s.tiles[i]
+    if (t.h || t.kind !== 'water') continue
+    if (!neighbors(i).some((j) => s.tiles[j].h)) continue
+    if (roll() < 0.26) {
+      t.kind = 'shoal'
+      t.left = SHOAL_MAX - Math.floor(roll() * 25)
+    }
+  }
+  s.shoals = s.tiles.map((t, i) => (t.kind === 'shoal' ? i : -1)).filter((i) => i >= 0)
   return s
 }
 export function cells(i, w = 1, d = 1) {
@@ -162,7 +174,7 @@ export function ground(s, area, water = false) {
     (i) =>
       i >= 0 &&
       !s.tiles[i].b &&
-      (water ? s.tiles[i].kind === 'water' : ['grass', 'sand'].includes(s.tiles[i].kind)) &&
+      (water ? s.tiles[i].kind === 'water' || s.tiles[i].kind === 'shoal' : ['grass', 'sand'].includes(s.tiles[i].kind)) &&
       s.tiles[i].h === s.tiles[area[0]].h,
   )
 }

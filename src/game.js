@@ -16,7 +16,7 @@ import {
   accepts,
   hasTreasury,
 } from './town.js'
-import { index, random, distance, cells, neighbors, N } from './world.js'
+import { index, random, distance, cells, neighbors, N, SHOAL_MAX } from './world.js'
 import { rules, book, modeName } from './catalog.js'
 import { combat, raid } from './combat.js'
 import { council } from './council.js'
@@ -230,6 +230,14 @@ export function tick(s) {
   if (s.time % 1 === 0) {
     council(s)
     weather(s)
+    // Fishing shoals slowly recover; overfished shoals come back once fishing stops.
+    for (const i of s.shoals || []) {
+      const t = s.tiles[i]
+      if (!t || t.kind !== 'shoal' || t.left >= SHOAL_MAX) continue
+      const was = t.left
+      t.left = Math.min(SHOAL_MAX, t.left + rules.shoalRegen)
+      if (!was && t.left) s.land++
+    }
     if (s.time % 120 === 0 && all(s).some((b) => b.type === 'dock' && b.active && !b.paused)) {
       s.ship = { until: s.time + 55, orders: 6 }
       log(s, 'A merchant has docked for 55 seconds.')
@@ -252,6 +260,7 @@ export function restore(text) {
       }
     s.corpses ??= []
     s.guests ??= []
+    if (!Array.isArray(s.shoals)) s.shoals = s.tiles.map((t, i) => (t.kind === 'shoal' ? i : -1)).filter((i) => i >= 0)
     s.festival ??= 0
     s.season ??= Math.floor(s.time / rules.season)
     if (!hasTreasury(s)) s.tax = 0

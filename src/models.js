@@ -1,5 +1,5 @@
 import { batch, cube, cone, stone, round, terrain } from './view.js'
-import { X, Z } from './world.js'
+import { X, Z, index, distance } from './world.js'
 import { all } from './town.js'
 import { book } from './catalog.js'
 
@@ -2818,7 +2818,8 @@ export function scenery(v) {
     rev = -1,
     geo = -1,
     progress = '',
-    mills = []
+    mills = [],
+    boatDocks = new Map()
   const sails = batch()
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2
@@ -2866,6 +2867,24 @@ export function scenery(v) {
         model(add, { ...site, w: d.w, h: d.d, rot: 0 }, s.tiles[site.i].h, true, 1)
       }
       town = v.replace(town, finish())
+      // Water tile beside each finished Fishing Hut where its boat is moored.
+      boatDocks = new Map()
+      for (const b of list) {
+        if (b.type !== 'fishery' || b.work) continue
+        let dock = -1,
+          bd = 1e9
+        for (let dz = -4; dz <= 4; dz++)
+          for (let dx = -4; dx <= 4; dx++) {
+            const j = index(X(b.i) + dx, Z(b.i) + dz)
+            if (j < 0 || s.tiles[j].h) continue
+            const d = Math.hypot(dx, dz)
+            if (d < bd) {
+              bd = d
+              dock = j
+            }
+          }
+        if (dock >= 0) boatDocks.set(b.id, dock)
+      }
       rev = s.revision
       prior = s
       progress = stage
@@ -3016,6 +3035,86 @@ export function scenery(v) {
           0,
           -0.23,
         )
+    // Little fish darting around the shoals near the camera.
+    for (const i of s.shoals || []) {
+      const t = s.tiles[i]
+      if (!t || t.left <= 0) continue
+      const cx = X(i),
+        cz = Z(i)
+      if (Math.abs(cx - v.focus.x) > 24 || Math.abs(cz - v.focus.z) > 24) continue
+      for (let n = 0; n < 4; n++) {
+        const a = now * (0.55 + n * 0.1) + n * 1.7 + i * 0.37,
+          r = 0.2 + (n % 2) * 0.18
+        add(
+          stone,
+          [0x2f7f93, 0xe9a23c, 0xbfe8f2][n % 3],
+          cx + Math.cos(a) * r,
+          0.05 + Math.sin(a * 2) * 0.012,
+          cz + Math.sin(a) * r * 0.8,
+          0.18,
+          0.055,
+          0.08,
+          -a * 0.6,
+        )
+      }
+    }
+    // Fishing boats: each staffed Fishing Hut sails out to its shoal, circles it and returns.
+    for (const b of list) {
+      if (b.type !== 'fishery' || b.work) continue
+      const dock = boatDocks.get(b.id)
+      if (dock == null) continue
+      let shoal = -1,
+        bd = 1e9
+      for (const i of s.shoals || []) {
+        const t = s.tiles[i]
+        if (!t || t.left <= 0) continue
+        const d = distance(b.i, i)
+        if (d <= (book.fishery.radius || 10) && d < bd) {
+          bd = d
+          shoal = i
+        }
+      }
+      const dx = X(dock),
+        dz = Z(dock)
+      let bx = dx,
+        bz = dz,
+        ang = 0,
+        sailing = false
+      if (shoal >= 0 && b.staff > 0 && !b.paused && s.weather !== 'Storm') {
+        const cx = X(shoal),
+          cz = Z(shoal),
+          cyc = book.fishery.cycle || 12,
+          ph = Math.min(0.999, Math.max(0, (b.progress || 0) / cyc))
+        if (ph < 0.22) {
+          const f = ph / 0.22
+          bx = dx + (cx - dx) * f
+          bz = dz + (cz - dz) * f
+          ang = Math.atan2(cx - dx, cz - dz)
+          sailing = f > 0.05
+        } else if (ph < 0.88) {
+          const a = (ph - 0.22) * 9 + b.id
+          bx = cx + Math.cos(a) * 0.55
+          bz = cz + Math.sin(a) * 0.55
+          ang = Math.atan2(-Math.sin(a), Math.cos(a))
+          sailing = true
+        } else {
+          const f = (ph - 0.88) / 0.12
+          bx = cx + (dx - cx) * f
+          bz = cz + (dz - cz) * f
+          ang = Math.atan2(dx - cx, dz - cz)
+          sailing = true
+        }
+      }
+      add(cube, 0x5e3d24, bx, 0.05, bz, 0.34, 0.14, 0.72, ang)
+      add(cube, 0x9a6a3c, bx, 0.11, bz, 0.24, 0.08, 0.52, ang)
+      add(cube, 0x4d3524, bx, 0.33, bz, 0.05, 0.48, 0.05, ang)
+      add(cube, sailing ? 0xf7f1df : 0xcfc7b3, bx, 0.38, bz, 0.4, 0.3, 0.035, ang)
+      if (sailing) {
+        const dirx = Math.sin(ang),
+          dirz = Math.cos(ang)
+        add(cube, 0xcdeef0, bx - dirx * 0.46, 0.03, bz - dirz * 0.46, 0.16, 0.018, 0.42, ang)
+      }
+    }
     actors = v.replace(actors, finish())
     const sun = dayCycle
       ? Math.min(1, Math.max(0, 1.62 + Math.cos((time / 60 - 0.35) * Math.PI * 2) * 1.65))

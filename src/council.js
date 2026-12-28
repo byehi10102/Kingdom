@@ -180,7 +180,9 @@ export function council(s) {
           hunger -
           (wantsTavern ? 10 : 0) -
           (wantsFaith ? 10 : 0) -
-          (home ? 0 : 24) -
+          (home ? 0 : 24) +
+          // Better housing raises how happy a resident can be (hovel < cottage < manor).
+          (home ? { hovel: 0, cottage: 3, manor: 6 }[home.type] || 0 : 0) -
           (p.baby || p.job || enlisted(p) ? 0 : 7) -
           (p.sick ? 16 : 0) -
           (p.hp < 55 ? 9 : 0),

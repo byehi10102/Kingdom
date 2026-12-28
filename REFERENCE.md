@@ -51,7 +51,7 @@ Placement reserves materials; a crew of one to three builders hauls wood, stone 
 | Hall of Diplomacy | Castle | 2×3 | 40 wood · 65 stone · 50 gold | 16 | 1 | – | 310 | Trains envoys. Improves relations with Greyhaven while staffed.  +2 morale within 8 tiles  Some values are documented Tidehold approximations. Source note: Exact cost and footprint unpublished; based on a Great Hall plot. |
 | Farm | Food | 1×1 | 3 wood | 6 | 1 | – | 60 | Grows wheat. Fertile soil adds yield; a staffed Windmill adds +3.  4 grain / 10s  Fertile grass only. Richer soil increases yields. Fallow in winter. |
 | Orchard | Food | 2×2 | 15 wood | 8 | 2 | – | 60 | Apple orchard. Never floods. Richer soil increases yields.  18 fruit / 20s  Fertile grass only. Richer soil increases yields. Fallow in winter. |
-| Fishing Hut | Food | 1×1 | 40 wood · 20 stone · 5 gold | 9 | 2 | – | 140 | Sends a fishing boat out from the shore. Stores 20 fish.  20 storage  5 fish / 12s  Build beside water. |
+| Fishing Hut | Food | 1×1 | 40 wood · 20 stone · 5 gold | 9 | 2 | – | 140 | Houses a fishing boat that sails to a fish shoal within 10 tiles, circles it and returns with 5 fish per trip. Stores 20 fish. Shelters in storms; overfishing a shoal depletes it until it recovers.  20 storage  Needs shoal within 10 tiles.  5 fish / 12s  Build beside water. |
 | Small Granary | Food | 1×2 | 14 wood · 4 stone | 6 | 1 | – | 76 | Stores 200 wheat and protects it from winter spoilage.  200 storage |
 | Granary | Food | 2×2 | 50 wood · 30 stone | 12 | 2 | – | 210 | Large wheat store: 450 grain protected through winter.  450 storage |
 | Windmill | Food | 1×1 | 25 wood · 35 stone · 15 gold | 10 | 1 | – | 190 | Staffed mill adds +3 grain to each adjacent farm. Does not affect orchards. |
@@ -86,7 +86,7 @@ Placement reserves materials; a crew of one to three builders hauls wood, stone 
 | Tavern | Town | 1×2 | 25 wood · 15 stone | 9 | 2 | – | 120 | Drinks and company: +10 morale within nine tiles while supplied.  20 storage  1 grain → work / 24s  +10 morale within 9 tiles |
 | Large Tavern | Town | 2×2 | 70 wood · 40 stone | 13 | 3 | – | 190 | Large inn serving a broad neighborhood. +12 morale within 11 tiles.  40 storage  2 grain → work / 24s  +12 morale within 11 tiles |
 | Fire Brigade | Town | 1×1 | 25 wood · 45 stone · 35 gold | 10 | 2 | – | 120 | Professional firefighters extinguish fires in a 12-tile radius. |
-| Well | Town | 1×1 | 5 wood · 5 stone | 5 | 0 | – | 80 | +5 morale in a five-tile radius, reduces fire risk and supplies firefighters.  +5 morale within 5 tiles |
+| Well | Town | 1×1 | 5 wood · 5 stone | 5 | 0 | – | 80 | Limited range (5 tiles): clean water for homes (+5 morale, better health), lets farms grow on barren soil and resist drought, and villagers draw bucket water from it to put out fires.  +5 morale within 5 tiles |
 | Garden | Advanced | 1×1 | 5 wood · 5 stone · 25 gold | 4 | 0 | – | 80 | Garden: +3 morale within four tiles, more beside other gardens and when irrigated.  +3 morale within 4 tiles |
 | Cemetery Caretaker | Advanced | 1×1 | 20 wood · 20 stone · 5 gold | 6 | 2 | – | 140 | Collects the dead and buries them in cemetery plots within 12 tiles. |
 | Cemetery | Advanced | 1×1 | 20 stone · 7 gold | 5 | 0 | – | 90 | Grave plot holding nine burials. Needs a staffed Cemetery Caretaker. |
@@ -194,9 +194,9 @@ These entries contain at least one unpublished or conflicting figure. The catalo
 
 ## People and economy
 
-Founding starts with five settlers, no beds and 15 wood · 35 bread. The established hamlet starts with ten people, 15 beds, 53 wood, 27 stone, 32 grain, 30 bread, 18 gold and 4 tools. A day lasts 60s and a season 180s. Every 24s one to three visitors can settle when happiness is at least 52%, beds are vacant, the Keep is accessible and a stored meal exists for each resident after arrival. Meals are due every 45s; residents prefer a mix of staples, fruit and protein. Recent diet variety gives small morale and illness-resistance bonuses. Tools above a reserve of two boost six gathering cycles by 1.5×. Workers are allocated in this order: first by trade priority (Construction → Timber → Food → Defense → Industry → Civic by default), then by a workplace's boost from + and − controls, then by building id. Workplaces keep their incumbent workers when their trade and target still allow them, and automatically release workers when a target is lowered or a trade is demoted.
+Founding starts with five settlers, no beds and 15 wood · 35 bread. The established hamlet starts with ten people, 15 beds, 53 wood, 27 stone, 32 grain, 30 bread, 18 gold and 4 tools. A day lasts 60s and a season 180s. Every 18s one to three visitors can settle when happiness is at least 52%, beds are vacant, the Keep is accessible and a stored meal exists for each resident after arrival. Meals are due every 45s; residents prefer a mix of staples, fruit and protein. Recent diet variety gives small morale and illness-resistance bonuses. Tools above a reserve of two boost six gathering cycles by 1.5×. Workers are allocated in this order: first by trade priority (Construction → Timber → Food → Defense → Industry → Civic by default), then by a workplace's boost from + and − controls, then by building id. Workplaces keep their incumbent workers when their trade and target still allow them, and automatically release workers when a target is lowered or a trade is demoted.
 
-Daily taxes are floor(population × tax rate / 25) and require a finished Treasure Room or Large Treasure Room. Rates run from 0 to 30% in five-point steps. Baseline happiness is 76 minus tax. Services use local radii. Road access and a neighboring house add four each, heating adds five and kiln smoke costs six. Hovels, Cottages and Manors burn 1, 2 and 4 charcoal per day when available. Penalties: homelessness 24, unemployment 7, sickness 16, low health 9, food shortage 12, prolonged hunger 36. Below 35 happiness an idle resident may leave daily. A Town Square festival costs 50 gold, adds 15 morale for two days and draws 10 visitors when beds, meals and access permit.
+Daily taxes are floor(population × tax rate / 25) and require a finished Treasure Room or Large Treasure Room. Rates run from 0 to 40% in five-point steps. Baseline happiness is 76 minus tax. Services use local radii. Road access and a neighboring house add four each, heating adds five and kiln smoke costs six. Hovels, Cottages and Manors burn 1, 2 and 4 charcoal per day when available. Penalties: homelessness 24, unemployment 7, sickness 16, low health 9, food shortage 12, prolonged hunger 36. Below 35 happiness an idle resident may leave daily. A Town Square festival costs 50 gold, adds 15 morale for two days and draws 10 visitors when beds, meals and access permit.
 
 Windmills do not mill flour in Tidehold. A staffed Windmill adds +3 to each adjacent wheat harvest; a second Windmill does not stack, and Orchards are unaffected. Soil quality multiplies crop yields from 1× to 2×. Barren tiles produce nothing until irrigated by a Reservoir, Large Reservoir or Noria within its radius. Fields and Orchards rest in winter. At winter onset 22% of grain and fruit in general stores (Keep, Storehouse, Dock, etc.) spoils, rounded down per resource per store. Granaries protect grain, Produce Storage protects fruit. Fountains and Bath Houses need an irrigation source in range. Libraries grow from +1 to +12 morale as knowledge accumulates. A Mason slowly repairs damaged buildings within 10 tiles. A staffed Dock welcomes merchants every two in-game days for 55 seconds with six orders: sell six charcoal for four gold, or spend five gold for eight stone.
 
@@ -210,9 +210,9 @@ A landing occurs every 360s on Summon and every 211s on Vintar. Paxlon disables 
 
 | Enemy | HP | Tiles/s | Damage | Interval (s) |
 |---|---:|---:|---:|---:|
-| raider | 34 | 1.05 | 8 | 1.6 |
-| ogre | 145 | 0.63 | 28 | 2.5 |
-| drake | 104 | 1.4 | 12 | 2.8 |
+| raider | 34 | 1.05 | 6 | 1.6 |
+| ogre | 145 | 0.63 | 24 | 2.5 |
+| drake | 104 | 1.4 | 10 | 2.8 |
 
 Greyhaven trades 6 timber for 5 gold through Diplomacy, and gifts of 10 gold raise trust. At 70 trust allies share spare grain daily. Declaring war triggers a war party and may bring more every 120 seconds; peace costs 15 gold. A staffed Hall of Diplomacy slowly improves trust.
 

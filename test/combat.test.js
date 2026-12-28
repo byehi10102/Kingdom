@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { start, recruit, resident, assign } from '../src/people.js'
-import { all, place, passable, remove } from '../src/town.js'
-import { index } from '../src/world.js'
+import { all, place, passable, remove, stock } from '../src/town.js'
+import { index, neighbors } from '../src/world.js'
 import { combat, raid } from '../src/combat.js'
 import { council } from '../src/council.js'
 import { weather } from '../src/game.js'
@@ -94,4 +94,35 @@ test('raids, storm fires and illness wait until the settlement has grown', () =>
     weather(s)
   }
   assert(all(s).some((b) => b.fire), 'storms can spark fires after the threshold')
+})
+
+test('vikings reuse their landing beach and raiders steal gold and flee', () => {
+  const s = start()
+  const keep = all(s).find((b) => b.type === 'keep')
+  Object.assign(keep.stock, { gold: 50 })
+  raid(s, 1)
+  const beach = s.raidSpot
+  assert(beach != null, 'first raid remembers its beach')
+  s.enemies = []
+  raid(s, 1)
+  assert.equal(s.raidSpot, beach, 'later raids land on the same beach')
+  assert(s.enemies.every((e) => e.i === beach))
+  // Move the raiders beside the Keep: they steal gold from the Keep and flee with the haul.
+  const door = keep.area.flatMap(neighbors).find((j) => j >= 0 && passable(s, j))
+  assert(door != null)
+  s.people = []
+  for (const e of s.enemies) {
+    e.i = door
+    e.delay = 0
+    e.cool = 0
+    e.rev = -1
+    e.path = null
+  }
+  for (let i = 0; i < 80 && s.enemies.length; i++) {
+    s.time += 0.25
+    combat(s, 0.25)
+  }
+  assert(stock(s).gold < 50, 'raiders steal gold')
+  assert.equal(s.enemies.length, 0, 'raiders flee once they have a haul')
+  assert(s.log.some((l) => /fled with \d+ gold/.test(l.text)))
 })
