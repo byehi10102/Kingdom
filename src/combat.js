@@ -9,12 +9,12 @@ export function raid(s, wave = 1, war = false) {
     if (passable(s, i, true) && neighbors(i).some((j) => !s.tiles[j].h) && distance(i, s.capital) > 7)
       coast.push(i)
   const start = Math.floor(random(s) * coast.length)
-  const land = war
-    ? s.rival.port
-    : coast
-        .slice(start)
-        .concat(coast.slice(0, start))
-        .find((i) => route(s, i, [s.capital], true))
+  const shore =
+    coast
+      .slice(start)
+      .concat(coast.slice(0, start))
+      .find((i) => route(s, i, [s.capital], true)) ?? null
+  const land = war && s.rival.port != null ? s.rival.port : shore
   if (land == null) return
   const n = war ? 3 : Math.min(24, Math.ceil((1 + wave + s.peak / 18) * rules.danger[s.mode]))
   for (let a = 0; a < n; a++) {
@@ -90,10 +90,12 @@ function invade(s, e, dt) {
 }
 export function combat(s, dt) {
   const danger = rules.danger[s.mode],
-    period = fleetPeriod(s.mode)
-  if (danger && s.time > 0 && s.time % period === period - 45)
+    period = fleetPeriod(s.mode),
+    // Fleets only start once the settlement has grown past the peaceful opening.
+    active = danger && (s.peak || 0) >= rules.threatAt
+  if (active && s.time > 0 && s.time % period === period - 45)
     log(s, 'Scouts report a fleet. Landing in 45 seconds.')
-  if (danger && s.time > 0 && s.time % period === 0) raid(s, s.time / period)
+  if (active && s.time > 0 && s.time % period === 0) raid(s, s.time / period)
   s.shots = s.shots.filter((a) => s.time - a.time < 0.5)
   const live = (i) =>
     nearest(

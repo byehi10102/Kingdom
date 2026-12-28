@@ -16,7 +16,7 @@ import {
   accepts,
   hasTreasury,
 } from './town.js'
-import { index, random, distance, cells } from './world.js'
+import { index, random, distance, cells, neighbors, N } from './world.js'
 import { rules, book, modeName } from './catalog.js'
 import { combat, raid } from './combat.js'
 import { council } from './council.js'
@@ -25,23 +25,28 @@ import { route } from './routes.js'
 export function game(seed, mode = 'Summon', woods, pioneer = false) {
   const s = start(seed, mode, woods, pioneer)
   s.weather = 'Clear'
-  s.rival = { i: index(46, 20), pop: 5, wood: 8, grain: 15, trust: 25, war: false, sites: [] }
+  // Greyhaven sits on the large island east of the home island.
+  s.rival = { i: index(100, 34), pop: 5, wood: 8, grain: 15, trust: 25, war: false, sites: [] }
   for (const [x, z, type] of [
-    [46, 19, 'cottage'],
-    [45, 20, 'hovel'],
-    [47, 21, 'farm'],
-    [44, 21, 'logger'],
+    [100, 33, 'cottage'],
+    [99, 34, 'hovel'],
+    [101, 35, 'farm'],
+    [98, 35, 'logger'],
   ])
     outpost(s, index(x, z), type)
   if (!pioneer) choosePort(s)
   return s
 }
+// Any war fleet lands on a coast tile of the player's island that can reach the capital on foot.
 function choosePort(s) {
   const r = s.rival
-  const inland = nearby(s, r.i, 64, (_, i) => passable(s, i) && distance(s.capital, i) > 8)
-  const near = inland[0]
-  r.port =
-    near != null && route(s, near, [s.capital], true) ? near : route(s, s.capital, inland, true)?.at(-1)
+  const coast = nearby(
+    s,
+    s.capital,
+    28,
+    (_, i) => passable(s, i) && distance(s.capital, i) > 7 && neighbors(i).some((j) => !s.tiles[j].h),
+  )
+  r.port = coast.find((i) => route(s, i, [s.capital], true)) ?? null
 }
 export function found(s, i, rot = 0) {
   if (!s.founding) return false
@@ -84,7 +89,7 @@ export function diplomacy(s, act) {
     deposit(s, 'wood', rules.trade.wood)
     r.wood -= rules.trade.wood
     r.trust = Math.min(100, r.trust + 3)
-  } else if (act === 'war' && !r.war && r.port != null) {
+  } else if (act === 'war' && !r.war) {
     r.trust = 0
     r.war = true
     raid(s, 1, true)
@@ -151,7 +156,8 @@ export function weather(s) {
   if (s.time % 90 === 0) {
     s.weather = pick(['Clear', 'Clear', 'Drought', 'Rain', 'Storm'])
     log(s, `${s.weather} over the bay.`)
-    if (s.weather === 'Storm' && rules.danger[s.mode]) {
+    // Lightning fires only start once the settlement is big enough for disasters to be in play.
+    if (s.weather === 'Storm' && rules.danger[s.mode] && (s.peak || 0) >= rules.threatAt) {
       const b = pick(list.filter((b) => ready(b) && !book[b.type].pass))
       if (b) {
         b.fire = 1
@@ -246,7 +252,7 @@ export function restore(text) {
   }
   if (
     s?.version !== 1 ||
-    s.tiles?.length !== 4096 ||
+    s.tiles?.length !== N * N ||
     !Array.isArray(s.rival?.sites) ||
     !Object.hasOwn(rules.danger, s.mode) ||
     s.rival.sites.some((b) => !Object.hasOwn(book, b.type)) ||

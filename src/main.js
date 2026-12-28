@@ -8,7 +8,7 @@ import { book, rules } from './catalog.js'
 import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach } from './town.js'
 import { assign, recruit, priorities, adjustCrew, autofillJobs } from './people.js'
 import { celebrate } from './council.js'
-import { index, X, Z } from './world.js'
+import { index, X, Z, N, mid } from './world.js'
 import { setup, renderUI, slot, renderMarkers } from './ui.js'
 const $ = (id) => document.getElementById(id),
   canvas = $('world'),
@@ -103,7 +103,7 @@ function swap(state) {
   accum = 0
   center()
 }
-const CHOOSE_POSE = { zoom: 46, tilt: 0.82, angle: 0.56 }
+const CHOOSE_POSE = { zoom: 98, tilt: 0.82, angle: 0.56 }
 function startChoosing() {
   u.choosing = true
   u.modal = ''
@@ -112,7 +112,7 @@ function startChoosing() {
   u.rot = 0
   u.reason = ''
   u.detail = ''
-  v.setPose({ x: 31.5, z: 31.5, ...CHOOSE_POSE })
+  v.setPose({ x: mid, z: mid, ...CHOOSE_POSE })
   $('ui').classList.add('choosing')
   dirty = true
 }
@@ -375,8 +375,8 @@ $('ui').onclick = (e) => {
 $('mapbtn').onclick = (e) => {
   const r = $('mini').getBoundingClientRect(),
     i = index(
-      Math.floor(((e.clientX - r.left) * 64) / r.width),
-      Math.floor(((e.clientY - r.top) * 64) / r.height),
+      Math.floor(((e.clientX - r.left) * N) / r.width),
+      Math.floor(((e.clientY - r.top) * N) / r.height),
     )
   if (i >= 0) center(i)
 }
@@ -513,7 +513,7 @@ window.onblur = () => {
 document.addEventListener('visibilitychange', () => {
   last = performance.now()
 })
-const LANDING_FROM = { zoom: 76, tilt: 1.39, angle: -0.55 }
+const LANDING_FROM = { zoom: 150, tilt: 1.39, angle: -0.55 }
 const LANDING_TO = { zoom: 13.7, tilt: 0.69, angle: 0.56 }
 function frame(now) {
   const dt = Math.max(0, Math.min(0.5, (now - last) / 1000))

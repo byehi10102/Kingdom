@@ -1,6 +1,6 @@
 import { icon, pic, crest } from './icons.js'
 import { rules, goods, groups, book, amounts, describe, foes, fleetPeriod } from './catalog.js'
-import { X, Z } from './world.js'
+import { X, Z, N } from './world.js'
 import { all, stock, ready, capacity, count, stores, size, hasTreasury, hasBuilding, soilName, reach } from './town.js'
 import { meals, beds, priorities, occupation, enlisted, variety, crewMax, crewTarget } from './people.js'
 import { tier, neighborhood } from './council.js'
@@ -140,7 +140,7 @@ function panel(s, u, t) {
     case 'help':
       return frame(
         'Field guide',
-        `<h3>Settle the bay</h3><p>For a fresh start choose Menu → New kingdom. Place the keep on clear ground near trees, dark green soil and pale stone. Extend a road and build a hovel and field within three tiles. Press X to mark trees, J to prioritize work.</p><p>R rotates, Shift repeats and Esc cancels. Leave room for builders to collect materials and approach the site. Roads double walking speed.</p><h3>Work and priorities · J</h3><p>Trades at the top of the list get workers first. Each workplace has <b>− / +</b> crew controls: set it to 0 to close it without demolishing, raise it to pull workers from lower-ranked trades, and use <b>Auto-fill</b> to reset every workplace to its maximum. Builders are assigned before farms and mines; lower construction priority if fields are starving.</p><p>Quarries and Iron Mines must sit directly beside a deposit. Woodcutters and Foresters need a real grove: three trees within two tiles.</p><h3>Before winter</h3><p>Wheat fields and orchards rest in winter. Protect grain in granaries and fruit in produce stores. Keep homes close to roads and wells, away from kiln smoke. A Treasure Room enables taxes.</p><h3>Controls</h3><p>Drag or WASD to pan · right drag to orbit and tilt · wheel to zoom · Q / E to turn · Home to center · Space to pause · 1 / 2 / 3 for speed. Click the map to travel.</p>${btn('military', 'Preparing for raids')}`,
+        `<h3>Settle an island</h3><p>For a fresh start choose Menu → New kingdom. Explore the archipelago and place your Keep on clear ground near trees, dark green soil and pale stone. Press X to mark trees (an axe appears over each marked tree) and J to prioritize work.</p><p>R rotates, Shift repeats and Esc cancels. Leave room for builders to collect materials and approach the site. <b>Buildings need no road nearby:</b> people can walk anywhere on their island, they simply walk much faster on Roads and Stone Roads — so lay roads for speed, not for permission.</p><h3>Resources</h3><p><b>Wood</b> — cut trees with X (Foresters replant, Woodcutters harvest a grove). Used by almost every building and by charcoal kilns.<br><b>Stone</b> — a Quarry beside pale grey rock. Walls, Keep, churches and industry.<br><b>Iron</b> — an Iron Mine beside rust-brown ore. Forged into tools by a Blacksmith.<br><b>Charcoal</b> — a Charcoal Maker burns wood (1 wood → 2 charcoal); heats homes, feeds Bakers and Blacksmiths.<br><b>Tools</b> — a Blacksmith forges iron + charcoal into tools; they speed up quarries, mines and foresters, equip soldiers and help Butchers and Fishmongers.<br><b>Food</b> — Farms grow wheat (a Baker bakes it into bread), Orchards give fruit, Fishing Huts catch fish (Fishmongers fillet them), Swineherds raise pigs (Butchers cut meat).<br><b>Gold</b> — a Treasure Room collects taxes (0–30%), a staffed Dock trades, and Greyhaven pays for gifts.</p><h3>Work and priorities · J</h3><p>Trades at the top of the list get workers first. Each workplace has <b>− / +</b> crew controls: set it to 0 to close it without demolishing, raise it to pull workers from lower-ranked trades, and use <b>Auto-fill</b> to reset every workplace to its maximum. Builders are assigned before farms and mines; lower construction priority if fields are starving.</p><p>Quarries and Iron Mines must sit directly beside a deposit. Woodcutters and Foresters need a real grove: three trees within two tiles.</p><h3>Before winter</h3><p>Wheat fields and orchards rest in winter. Protect grain in granaries and fruit in produce stores. Keep homes near wells and away from kiln smoke. A Treasure Room enables taxes.</p><h3>Peaceful opening</h3><p>Raids, lightning fires and fevers stay away until your settlement has grown to <b>${rules.threatAt} residents</b>. After that, fleets land on your coast, storms can spark fires and dirty water can make people ill — keep defences, wells and a Fire Brigade ready.</p><h3>Controls</h3><p>Drag or WASD to pan · right drag to orbit and tilt · wheel to zoom · Q / E to turn · Home to center · Space to pause · 1 / 2 / 3 for speed. Click the map to travel.</p>${btn('military', 'Coast guard')}`,
       )
     case 'person': {
       const p = s.people.find((p) => p.id === u.id)
@@ -281,6 +281,8 @@ function modal(s, u) {
   }
 }
 function fleet(s) {
+  // Raids stay away until the settlement has grown past the peaceful opening.
+  if ((s.peak || 0) < rules.threatAt) return `After ${rules.threatAt} residents`
   const p = fleetPeriod(s.mode)
   return !isFinite(p) ? 'None' : Math.ceil(p - (s.time % p)) + 's'
 }
@@ -297,7 +299,7 @@ const replace = (id, html) => {
 }
 export function setup() {
   $('ui').innerHTML =
-    `<div id="title" class="plate"></div><div id="goods" class="plate"></div><div id="nav" class="plate">${ib('help', 'CircleHelp', 'Field guide') + ib('log', 'Bell', 'Chronicle') + ib('menu', 'Menu', 'Game menu')}</div><div id="goal"></div><div id="clock" class="plate"></div><div id="dock" class="plate"></div><section id="side" class="plate"></section><section id="tray" class="plate"></section><aside id="map"><button id="mapbtn" aria-label="Explore map"><canvas width="192" height="192" id="mini"></canvas></button><span id="north">N</span>${ib('home', 'Castle', 'Return to Tidehall', 'home')}</aside><div id="markers"></div><div id="hint"></div><div id="toast" role="status"></div><div id="veil"><section id="modal" role="dialog" class="plate"></section></div><div id="landing" aria-hidden="true"><div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div><div class="cloud c4"></div><div class="landing-copy"><small>LANDFALL</small><b id="landing-name">Tidehold</b><span>Five settlers · one banner · an unfinished Keep</span></div></div><div id="placeui"><div class="place-title plate"><span class="place-crest">${crest}</span><span><strong id="place-name">Tidehold</strong><small>An Unpopulated Land</small></span></div><div class="place-banner">Build your Keep near fertile land, trees, and stone.</div><div class="place-controls">${btn('backsetup', 'Back to setup')}</div><div class="place-foot"><div id="placehint" class="place-hint plate"></div><div class="place-keys"><span><b>LMB</b> Place Keep</span><span><b>R</b> Rotate</span><span><b>Drag / WASD</b> Move</span><span><b>Wheel</b> Zoom</span><span><b>Esc</b> Back</span></div></div></div>`
+    `<div id="status" class="plate"><div id="title"></div><div id="goods"></div></div><div id="nav" class="plate">${ib('help', 'CircleHelp', 'Field guide') + ib('log', 'Bell', 'Chronicle') + ib('menu', 'Menu', 'Game menu')}</div><div id="goal"></div><div id="clock" class="plate"></div><div id="dock" class="plate"></div><section id="side" class="plate"></section><section id="tray" class="plate"></section><aside id="map"><button id="mapbtn" aria-label="Explore map"><canvas width="192" height="192" id="mini"></canvas></button><span id="north">N</span>${ib('home', 'Castle', 'Return to Tidehall', 'home')}</aside><div id="markers"></div><div id="hint"></div><div id="toast" role="status"></div><div id="veil"><section id="modal" role="dialog" class="plate"></section></div><div id="landing" aria-hidden="true"><div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div><div class="cloud c4"></div><div class="landing-copy"><small>LANDFALL</small><b id="landing-name">Tidehold</b><span>Five settlers · one banner · an unfinished Keep</span></div></div><div id="placeui"><div class="place-title plate"><span class="place-crest">${crest}</span><span><strong id="place-name">Tidehold</strong><small>An Unpopulated Land</small></span></div><div class="place-banner">Build your Keep near fertile land, trees, and stone.</div><div class="place-controls">${btn('backsetup', 'Back to setup')}</div><div class="place-foot"><div id="placehint" class="place-hint plate"></div><div class="place-keys"><span><b>LMB</b> Place Keep</span><span><b>R</b> Rotate</span><span><b>Drag / WASD</b> Move</span><span><b>Wheel</b> Zoom</span><span><b>Esc</b> Back</span></div></div></div>`
 }
 export function renderUI(s, u, v) {
   const t = stock(s),
@@ -306,6 +308,32 @@ export function renderUI(s, u, v) {
     year = Math.floor(s.time / (rules.season * 4)) + 1
   const kingdom = (s.kingdom || 'Tidehold').replace(/[<>&]/g, '')
   document.title = `${kingdom} · Tidehold`
+  const bedsN = beds(s),
+    free = s.people.filter((p) => !p.job && !enlisted(p)).length,
+    health = n ? Math.round(s.people.reduce((a, p) => a + p.hp, 0) / n) : 0,
+    built = all(s).filter((b) => !['cut', 'remove'].includes(b.type)),
+    integrity = Math.round(
+      (100 * built.reduce((a, b) => a + Math.min(b.hp, book[b.type].hp * b.level), 0)) /
+        Math.max(1, built.reduce((a, b) => a + book[b.type].hp * b.level, 0)),
+    ),
+    taxes = hasTreasury(s),
+    goal = objective(s),
+    raids = rules.danger[s.mode] && (s.peak || 0) >= rules.threatAt,
+    warn = s.enemies.length || (raids && parseInt(fleet(s)) <= 45),
+    issue =
+      meals(t) < n
+        ? 'Food running low'
+        : s.wants?.tavern
+          ? 'Peasants want a Tavern'
+          : s.wants?.faith
+            ? 'Build a Church or Library'
+            : s.people.some((p) => p.status === 'Storage full or blocked')
+              ? 'Check storage access'
+              : s.people.some((p) => p.status === 'No path')
+                ? 'Blocked path'
+                : s.people.some((p) => p.sick)
+                  ? 'Illness in town'
+                  : ''
   replace(
     'title',
     btn(
@@ -316,29 +344,35 @@ export function renderUI(s, u, v) {
   )
   replace(
     'goods',
-    metric('wood', t.wood, 'Wood') +
-      metric('stone', t.stone, 'Stone') +
-      metric('food', meals(t), 'Meals') +
-      metric('gold', t.gold, 'Gold') +
-      metric('people', `${n}<em>/${beds(s)}</em>`, 'Population', 'council') +
-      metric('joy', s.joy + '%', 'Happiness', 'council'),
+    `<div class="kc-top">
+      <div class="kc-people">
+        <div class="kc-total">${icon('Users')}<b>${n}</b></div>
+        <div class="kc-row"><span>Idle</span><b>${free}</b></div>
+        <div class="kc-row"><span>Beds</span><b>${bedsN}</b></div>
+      </div>
+      <button class="kc-jobs" data-act="jobs" title="Open Job Priority">Job Priority</button>
+      <div class="kc-vitals">
+        ${btn('council', `${icon('Smile')}<b class="${s.joy >= 50 ? 'good' : 'bad'}">${s.joy}</b>`, 'Happiness — click for the town council', 'kc-vital')}
+        ${btn('council', `${icon('Plus')}<b class="${health >= 60 ? 'good' : 'bad'}">${health}</b>`, 'Health — diet, clinics and hospitals', 'kc-vital')}
+        ${btn('council', `${icon('Hammer')}<b class="${integrity >= 80 ? 'good' : 'bad'}">${integrity}</b>`, 'Building integrity — masons repair damage', 'kc-vital')}
+      </div>
+      <div class="kc-tax">
+        <small>Tax Rate</small>
+        <div>${btn('tax:-5', '◀', 'Lower taxes', 'kc-arrow', !taxes || !s.tax)}<b>${s.tax}%</b>${btn('tax:5', '▶', taxes ? 'Raise taxes' : 'Build a Treasure Room first', 'kc-arrow', !taxes || s.tax >= rules.taxMax)}</div>
+      </div>
+    </div>
+    <div class="kc-res">
+      ${metric('wood', t.wood, 'Wood')}
+      ${metric('stone', t.stone, 'Stone')}
+      ${metric('coal', t.coal, 'Charcoal')}
+      ${metric('food', meals(t), 'Food (meals in store)')}
+      ${metric('iron', t.iron, 'Iron')}
+      ${metric('tools', t.tools, 'Tools')}
+      ${metric('pigs', t.pigs, 'Pigs')}
+      ${metric('gold', t.gold, 'Gold')}
+      ${warn || issue ? `<button class="kc-alert" data-act="${s.enemies.length ? 'military' : issue === 'Check storage access' ? 'ledger' : 'council'}" title="${s.enemies.length ? 'Invaders!' : issue}" aria-label="${s.enemies.length ? 'Invaders!' : issue}">!</button>` : ''}
+    </div>`,
   )
-  const goal = objective(s),
-    warn = s.enemies.length || parseInt(fleet(s)) <= 45
-  const issue =
-    meals(t) < n
-      ? 'Food running low'
-      : s.wants?.tavern
-        ? 'Peasants want a Tavern'
-        : s.wants?.faith
-          ? 'Build a Church or Library'
-          : s.people.some((p) => p.status === 'Storage full or blocked')
-            ? 'Check storage access'
-            : s.people.some((p) => p.status === 'No path')
-              ? 'Blocked path'
-              : s.people.some((p) => p.sick)
-                ? 'Illness in town'
-                : ''
   const quest =
     u.hideGoal || u.panel || !goal
       ? ''
@@ -430,7 +464,8 @@ export function renderMarkers(s, v) {
   }
 }
 function drawMap(s, v) {
-  const ctx = $('mini').getContext('2d')
+  const ctx = $('mini').getContext('2d'),
+    k = 192 / N
   ctx.fillStyle = '#318899'
   ctx.fillRect(0, 0, 192, 192)
   s.tiles.forEach((t, i) => {
@@ -439,17 +474,17 @@ function drawMap(s, v) {
       ? '#f4d299'
       : { tree: '#326944', grass: '#84ab59', sand: '#edce8c', cliff: '#938675', rival: '#bc6aad' }[t.kind] ||
         '#d6c4a1'
-    ctx.fillRect(X(i) * 3, Z(i) * 3, 3, 3)
+    ctx.fillRect(X(i) * k, Z(i) * k, Math.ceil(k), Math.ceil(k))
   })
   ctx.fillStyle = '#f03425'
-  for (const e of s.enemies) ctx.fillRect(X(e.i) * 3 - 2, Z(e.i) * 3 - 2, 7, 7)
+  for (const e of s.enemies) ctx.fillRect(X(e.i) * k - 2, Z(e.i) * k - 2, 7, 7)
   ctx.save()
-  ctx.translate(v.focus.x * 3 + 1.5, v.focus.z * 3 + 1.5)
+  ctx.translate(v.focus.x * k + k / 2, v.focus.z * k + k / 2)
   ctx.rotate(-v.angle)
   ctx.strokeStyle = '#fff'
   ctx.lineWidth = 2.5
-  const w = v.cam.right * 3,
-    h = v.cam.top * 4
+  const w = v.cam.right * k,
+    h = v.cam.top * k * 1.33
   ctx.strokeRect(-w, -h, w * 2, h * 2)
   ctx.restore()
 }

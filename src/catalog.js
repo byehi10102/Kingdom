@@ -18,7 +18,8 @@ export const rules = {
   load: 8,
   festival: { gold: 50, joy: 15, arrivals: 10 },
   winterLoss: 0.22,
-  taxMax: 60,
+  taxMax: 30,
+  threatAt: 50,
   builderSlots: 3,
   keepWork: 24,
 }
@@ -58,7 +59,7 @@ add('keep', 'Keep', 0, 33, 0, 0, 0, {
   beds: 0, store: 200, hp: 480,
   info: 'Home and court. Starts with five peasants, 15 wood and 35 food. Gains towers as castle buildings are added.',
 })
-add('road', 'Road', 0, 11, 1, 0, 1, { pass: true, info: 'Peasants move faster. Unlocks building within three tiles.' })
+add('road', 'Road', 0, 11, 1, 0, 1, { pass: true, info: 'Peasants walk much faster on roads. Buildings do not need a road nearby.' })
 more('stoneroad', 'Stone Road', 'Town', 11, { stone: 5, gold: 5 }, 2, { pass: true, fastRoad: true, info: 'Paved road. Peasants travel 50% faster than on a dirt road.' })
 more('bridge', 'Bridge', 'Maritime', 11, { wood: 2 }, 2, { pass: true, info: 'Cross shallows on foot. Joins roads, bridges and piers.' })
 
@@ -93,7 +94,7 @@ add('fishery', 'Fishing Hut', 1, 11, 40, 20, 9, { jobs: 1, gold: 5, out: { fish:
 add('granary', 'Small Granary', 1, 12, 14, 4, 6, { jobs: 1, store: 200, accepts: ['grain'], info: 'Stores 200 wheat and protects it from winter spoilage.' })
 more('biggranary', 'Granary', 'Food', 22, { wood: 50, stone: 30 }, 12, { jobs: 2, store: 450, accepts: ['grain'], hp: 210, info: 'Large wheat store: 450 grain protected through winter.' })
 add('mill', 'Windmill', 1, 11, 25, 35, 10, { jobs: 1, gold: 15, radius: 1, bonus: 3, cycle: 1, hp: 190, info: 'Staffed mill adds +3 grain to each adjacent farm. Does not affect orchards.' })
-add('bakery', 'Baker', 1, 12, 25, 25, 9, { jobs: 1, input: { grain: 2, coal: 1 }, out: { bread: 5 }, cycle: 8, joy: 3, radius: 3, accepts: ['grain', 'coal', 'bread'], info: 'Bakes 2 wheat + 1 charcoal into 5 bread. +3 morale within 3 tiles.' })
+add('bakery', 'Baker', 1, 12, 25, 25, 9, { jobs: 1, input: { grain: 1, coal: 1 }, out: { bread: 5 }, cycle: 8, joy: 3, radius: 3, accepts: ['grain', 'coal', 'bread'], info: 'Bakes 1 wheat + 1 charcoal into 5 bread. +3 morale within 3 tiles.' })
 add('sty', 'Swineherd', 1, 23, 45, 10, 11, { jobs: 1, gold: 10, input: { grain: 2 }, out: { pigs: 4 }, cycle: 11, joy: -5, radius: 2, hp: 140, info: 'Raises pigs on wheat. Smell costs 5 morale to homes within 2 tiles.' })
 add('butcher', 'Butcher', 1, 12, 50, 25, 9, { jobs: 1, gold: 30, input: { pigs: 1, tools: 1 }, out: { meat: 4 }, cycle: 6, store: 100, accepts: ['pigs', 'meat', 'tools'], info: 'Turns 1 pork + 1 tool into 4 meat. Stores 100 meat.' })
 add('fishmonger', 'Fishmonger', 1, 12, 40, 10, 9, { jobs: 1, gold: 15, input: { fish: 1, tools: 1 }, out: { fillets: 4 }, cycle: 8, joy: -5, radius: 2, store: 72, accepts: ['fish', 'fillets', 'tools'], info: 'Turns 1 fish + 1 tool into 4 prepared fish. Smell costs 5 morale within 2 tiles.' })
@@ -242,7 +243,7 @@ Object.assign(book.quarry, { source: 'rock', radius: 1.5, touchSource: true })
 Object.assign(book.mine, { source: 'ore', radius: 1.5, touchSource: true, jobs: 4 })
 Object.assign(book.bigquarry, { source: 'rock', radius: 4, touchSource: true })
 Object.assign(book.bigmine, { source: 'ore', radius: 4, touchSource: true })
-Object.assign(book.logger, { source: 'tree', radius: 4, forest: 3, forestRadius: 2 })
+Object.assign(book.logger, { source: 'tree', radius: 8, forest: 3, forestRadius: 2 })
 Object.assign(book.nursery, { forest: 3, forestRadius: 2 })
 groups.splice(0, groups.length, 'Castle', 'Town', 'Food', 'Industry', 'Advanced', 'Maritime', 'Dragon', 'Parks')
 // Tidehold work orders and legacy extras are not part of the original 115-entry building count.

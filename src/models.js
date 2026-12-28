@@ -389,7 +389,12 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0) {
   switch (t) {
 
     case 'cut':
-      for (const r of [-0.74, 0.74]) box(gold, 0, 1.9, 0, 0.115, 0.8, 0.12, 0, r)
+      // A little felling axe planted above the crown marks the tree as marked for chopping.
+      box(0x8a5a34, 0, 2.12, 0, 0.1, 1.18, 0.1, 0, -0.1)
+      box(0x6b4426, 0.02, 1.72, 0, 0.13, 0.16, 0.13)
+      box(0xb9c2c8, 0.17, 2.58, 0, 0.36, 0.22, 0.12, 0, -0.1)
+      box(0xe9eef1, 0.35, 2.6, 0, 0.13, 0.3, 0.1, 0, -0.1)
+      box(0x4c5258, 0, 2.54, 0, 0.13, 0.17, 0.15, 0, -0.1)
       break
     case 'road': {
       if (stage < 1) {
@@ -2657,7 +2662,7 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0) {
   }
 
   // Roads render their own step-by-step laying animation, so they skip the height clip and scaffold cage.
-  const clip = !foreign && stage < 1 && !['road', 'stoneroad'].includes(t)
+  const clip = !foreign && stage < 1 && !['road', 'stoneroad', 'cut'].includes(t)
   if (!clip) {
     for (const [g, k, u, y, v, w, h, d, r, roll, pitch] of ops)
       add(g, k, x + u * c + v * s, H + y, z + v * c - u * s, w, h, d, r + a, roll, pitch)
@@ -2951,8 +2956,8 @@ export function scenery(v) {
       )
     }
     for (let n = 0; n < 38; n++) {
-      const x = 21 + ((n * 17.53 + now * 0.36) % 19),
-        z = 40 + ((n * 7.46) % 10)
+      const x = 18 + ((n * 17.53 + now * 0.36) % 38),
+        z = 64 + ((n * 7.46) % 12)
       add(cube, 0xb8f3ea, x, 0.043, z, 0.4 + Math.sin(now + n) * 0.34, 0.02, 0.05)
     }
     if (s.weather === 'Rain' || s.weather === 'Storm')

@@ -135,8 +135,10 @@ export function council(s) {
         b.heated = s.time + rules.day
       districts.set(b.id, neighborhood(s, b, list))
     }
+  // Illness and fever only begin once the settlement has grown past the peaceful opening.
+  const plague = (s.peak || 0) >= rules.threatAt
   for (const corpse of s.corpses || []) {
-    if (!corpse.festered && s.time - corpse.time > rules.day * 2 && random(s) < 0.02) {
+    if (plague && !corpse.festered && s.time - corpse.time > rules.day * 2 && random(s) < 0.02) {
       corpse.festered = true
       const exposed = s.people.filter((p) => !p.sick && distance(p.i, corpse.i) < 5)
       if (exposed.length) {
@@ -162,7 +164,7 @@ export function council(s) {
     if (p.sick && random(s) < (care ? 0.27 : 0.005 + 0.002 * diet)) p.sick = false
     if (p.sick) p.hp -= 0.8
     else if (s.time < p.meal) p.hp = Math.min(100, p.hp + (care ? 1.6 : 0.12))
-    if (!p.sick && !care && random(s) < ((clean ? 0.00004 : 0.0003) * (n > 24 ? 2 : 1)) / (diet || 1))
+    if (plague && !p.sick && !care && random(s) < ((clean ? 0.00004 : 0.0003) * (n > 24 ? 2 : 1)) / (diet || 1))
       p.sick = true
     const hunger = s.time > p.meal + 6 ? 36 : reserve < n ? 12 : 0
     p.joy = Math.max(

@@ -24,7 +24,8 @@ test('founding freezes the clock, checks roads and delivers materials before lab
   assert(found(s, index(30, 30)))
   assert.equal(s.people.length, 5)
   assert(!found(s, index(34, 33)))
-  assert.match(invalid(s, 'hovel', index(30, 34)), /road/)
+  // Buildings never need a road nearby; roads only speed up walking.
+  assert.equal(invalid(s, 'hovel', index(30, 34)), '')
   assert(place(s, 'road', index(31, 33)))
   const home = place(s, 'hovel', index(30, 34)),
     tree = place(s, 'cut', index(26, 28))

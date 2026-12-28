@@ -4,6 +4,9 @@ import { start, recruit, resident, assign } from '../src/people.js'
 import { all, place, passable } from '../src/town.js'
 import { index } from '../src/world.js'
 import { combat, raid } from '../src/combat.js'
+import { council } from '../src/council.js'
+import { weather } from '../src/game.js'
+import { rules } from '../src/catalog.js'
 
 function fight(s, n) {
   for (let i = 0; i < n * 4 && !s.lost; i++) {
@@ -51,4 +54,33 @@ test('a drake can fly over terrain and ignite food storage', () => {
   s.enemies = s.enemies.slice(0, 1)
   fight(s, 36)
   assert(!all(s).some((b) => b.type === 'granary' && !b.fire))
+})
+
+test('raids, storm fires and illness wait until the settlement has grown', () => {
+  const s = start()
+  for (const p of s.people) p.meal = 99999
+  for (let i = 0; i < 2600; i++) {
+    s.time += 0.25
+    combat(s, 0.25)
+  }
+  assert.equal(s.enemies.length, 0, 'no fleets while the settlement is small')
+  for (let i = 0; i < 1500; i++) {
+    s.time = i * 90 + 90
+    weather(s)
+  }
+  assert(!all(s).some((b) => b.fire), 'no lightning fires while the settlement is small')
+  for (let i = 0; i < 800; i++) council(s)
+  assert(!s.people.some((p) => p.sick), 'no natural illness while the settlement is small')
+  // Once the settlement reaches the threshold, fleets and storm fires can happen.
+  s.peak = rules.threatAt
+  for (let i = 0; i < 2600 && !s.enemies.length; i++) {
+    s.time += 0.25
+    combat(s, 0.25)
+  }
+  assert(s.enemies.length > 0, 'fleets arrive after the threshold')
+  for (let i = 0; i < 40 && !all(s).some((b) => b.fire); i++) {
+    s.time = 90 * 1000 + i * 90
+    weather(s)
+  }
+  assert(all(s).some((b) => b.fire), 'storms can spark fires after the threshold')
 })

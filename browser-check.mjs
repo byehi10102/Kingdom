@@ -24,19 +24,20 @@ try {
     await page.waitForFunction(() => window.__tidehold.ui.choosing === true, null, { timeout: 10000 })
     const site = await page.evaluate(async ({ tx, tz }) => {
       const { invalid } = await import('/src/town.js')
+      const { X, Z } = await import('/src/world.js')
       const s = window.__tidehold.state
       let best = -1, bd = 1e9
       for (let i = 0; i < s.tiles.length; i++) {
         if (invalid(s, 'keep', i)) continue
-        const d = Math.hypot((i % 64) - tx, Math.floor(i / 64) - tz)
+        const d = Math.hypot(X(i) - tx, Z(i) - tz)
         if (d < bd) { bd = d; best = i }
       }
-      const x = best % 64, z = Math.floor(best / 64)
-      window.__tidehold.view.setPose({ x: x + 1, z: z + 1, zoom: 13, tilt: 0.8, angle: 0.56 })
+      const x = X(best), z = Z(best)
+      window.__tidehold.view.setPose({ x, z, zoom: 13, tilt: 0.8, angle: 0.56 })
       return { i: best, x, z }
     }, { tx, tz })
     await page.waitForTimeout(200)
-    const pos = await page.evaluate((site) => window.__tidehold.view.project(site.x + 1, 0.34, site.z + 1), site)
+    const pos = await page.evaluate((site) => window.__tidehold.view.project(site.x, 0.32, site.z), site)
     await page.mouse.move(pos[0], pos[1])
     await page.waitForTimeout(200)
     assert.equal(await page.evaluate(() => window.__tidehold.ui.reason), '', 'Keep placement preview should be valid here')
@@ -82,15 +83,15 @@ try {
   assert.equal(await page.evaluate(() => window.__tidehold.ui.choosing), false)
   assert.equal(await page.inputValue('#kingdom'), 'Alderwatch')
   await click('startworld')
-  // Settle on the eastern island, not the default home island, to prove every island is playable.
-  await chooseKeep(54, 15)
+  // Settle on the large eastern island, not the default home island, to prove every island is playable.
+  await chooseKeep(100, 34)
   const founded = await page.evaluate(() => {
     const s = window.__tidehold.state, keep = Object.values(s.buildings).find((b) => b.type === 'keep')
-    return { kingdom: s.kingdom, mode: s.mode, keepWork: keep?.work, keep: keep && { x: keep.i % 64, z: Math.floor(keep.i / 64) }, people: s.people.length, housed: s.people.filter((p) => p.home).length, speed: window.__tidehold.ui.speed, buildings: Object.keys(s.buildings).length, reason: window.__tidehold.ui.reason }
+    return { kingdom: s.kingdom, mode: s.mode, keepWork: keep?.work, keep: keep && { x: keep.i % 128, z: Math.floor(keep.i / 128) }, people: s.people.length, housed: s.people.filter((p) => p.home).length, speed: window.__tidehold.ui.speed, buildings: Object.keys(s.buildings).length, reason: window.__tidehold.ui.reason }
   })
   assert.equal(founded.kingdom, 'Alderwatch')
   assert.equal(founded.mode, 'Paxlon')
-  assert(founded.keep.x >= 44 && founded.keep.z <= 26, 'Keep should sit on the eastern island')
+  assert(founded.keep.x >= 80 && founded.keep.x <= 120 && founded.keep.z >= 14 && founded.keep.z <= 54, 'Keep should sit on the eastern island')
   assert(founded.keepWork > 0, 'Keep must still be under construction at landfall')
   assert.equal(founded.people, 5)
   assert.equal(founded.housed, 0, 'settlers arrive without homes')
@@ -114,25 +115,25 @@ try {
   assert((await page.evaluate((id) => window.__tidehold.state.buildings[id].limit ?? null, crewId)) === null)
   await click('close')
 
-  // First road must grow out from the Keep; place it on the stone side so a quarry can sit within 3 tiles.
+  // A road can be placed on any open land next to the Keep; roads only make walking faster.
   await click('group:Town'); await click('build:road')
   const roadTile = await page.evaluate(async () => {
-    const { invalid } = await import('/src/town.js'), { X, Z } = await import('/src/world.js'), s = window.__tidehold.state
-    const cap = s.capital, cx = X(cap), cz = Z(cap)
-    const rocks = s.tiles.map((t, i) => (t.kind === 'rock' ? i : -1)).filter((i) => i >= 0)
-    let best = -1, bd = 1e9
-    for (let dz = -3; dz <= 3; dz++) for (let dx = -3; dx <= 3; dx++) {
-      const i = cx + dx + 64 * (cz + dz)
-      if (i < 0 || i >= 4096 || invalid(s, 'road', i)) continue
-      const d = Math.min(...rocks.map((r) => Math.hypot(X(r) - X(i), Z(r) - Z(i))))
-      if (d < bd) { bd = d; best = i }
+    const { invalid, passable } = await import('/src/town.js'), { entrances, route } = await import('/src/routes.js'), { neighbors } = await import('/src/world.js'), s = window.__tidehold.state
+    const keep = Object.values(s.buildings).find((b) => b.type === 'keep')
+    // A road tile beside the Keep that the builders at the Keep doors can actually walk to.
+    const doors = entrances(s, keep)
+    const spots = [...new Set(doors.flatMap((j) => neighbors(j)))].filter((k) => !keep.area.includes(k) && passable(s, k) && !invalid(s, 'road', k))
+    let best = -1, score = -1
+    for (const k of spots) {
+      const n = doors.filter((j) => route(s, j, [k])).length
+      if (n > score) { score = n; best = k }
     }
     return best
   })
   assert(roadTile >= 0)
   await page.evaluate((i) => window.__tidehold.center(i), roadTile)
   await page.waitForTimeout(120)
-  const roadPos = await page.evaluate((i) => { const v = window.__tidehold.view, q = v.cam.position.clone().set((i % 64) + 0.5, 0.34, Math.floor(i / 64) + 0.5).project(v.cam); return [(q.x + 1) * innerWidth / 2, (1 - q.y) * innerHeight / 2] }, roadTile)
+  const roadPos = await page.evaluate((i) => { const v = window.__tidehold.view, q = v.cam.position.clone().set((i % 128) + 0.5, 0.34, Math.floor(i / 128) + 0.5).project(v.cam); return [(q.x + 1) * innerWidth / 2, (1 - q.y) * innerHeight / 2] }, roadTile)
   await page.mouse.move(roadPos[0], roadPos[1]); await page.waitForTimeout(100)
   await expectText('#hint', 'Click to place')
   await page.mouse.click(roadPos[0], roadPos[1])
@@ -158,7 +159,7 @@ try {
   await click('group:Industry'); await click('build:quarry')
   const hoverTile = async (i) => {
     await page.evaluate((i) => window.__tidehold.center(i), i); await page.waitForTimeout(90)
-    const pos = await page.evaluate((i) => { const v = window.__tidehold.view, p = v.cam.position.clone().set(i % 64 + 0.5, 0.34, Math.floor(i / 64) + 0.5).project(v.cam); return [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2] }, i)
+    const pos = await page.evaluate((i) => { const v = window.__tidehold.view, p = v.cam.position.clone().set(i % 128 + 0.5, 0.34, Math.floor(i / 128) + 0.5).project(v.cam); return [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2] }, i)
     await page.mouse.move(pos[0], pos[1]); await page.waitForTimeout(90)
   }
   await hoverTile(probe.bad); await expectText('#hint', 'adjacent stone')
@@ -170,7 +171,21 @@ try {
   // A finished hovel houses the five settlers and clears their "needs a home" markers.
   await click('group:Town')
   await click('build:hovel')
-  await clickWhen('Click to place')
+  // Pick open ground beside a Keep door that every builder can reach on foot (no road needed).
+  const hovelTile = await page.evaluate(async () => {
+    const { invalid, passable } = await import('/src/town.js'), { entrances, route } = await import('/src/routes.js'), { neighbors } = await import('/src/world.js'), s = window.__tidehold.state
+    const keep = Object.values(s.buildings).find((b) => b.type === 'keep')
+    const doors = entrances(s, keep)
+    const spots = [...new Set(doors.flatMap((j) => neighbors(j)))].filter((k) => !keep.area.includes(k) && passable(s, k) && !invalid(s, 'hovel', k))
+    return spots.find((k) => doors.filter((j) => route(s, j, [k])).length >= 3) ?? spots[0] ?? -1
+  })
+  assert(hovelTile >= 0)
+  await page.evaluate((i) => window.__tidehold.center(i), hovelTile)
+  await page.waitForTimeout(120)
+  const hovelPos = await page.evaluate((i) => { const v = window.__tidehold.view, q = v.cam.position.clone().set((i % 128) + 0.5, 0.34, Math.floor(i / 128) + 0.5).project(v.cam); return [(q.x + 1) * innerWidth / 2, (1 - q.y) * innerHeight / 2] }, hovelTile)
+  await page.mouse.move(hovelPos[0], hovelPos[1]); await page.waitForTimeout(100)
+  await expectText('#hint', 'Click to place')
+  await page.mouse.click(hovelPos[0], hovelPos[1])
   const site = await page.evaluate(() => {
     const s = window.__tidehold.state, b = Object.values(s.buildings).find((v) => v.type === 'hovel')
     return b ? { id: b.id, work: b.work, i: b.i, w: b.w, h: b.h } : null
@@ -183,7 +198,7 @@ try {
   await page.waitForTimeout(150)
   // Click the finished model through the normal world picking path.
   const pos = await page.evaluate(({ i, w, h }) => {
-    const v = window.__tidehold.view, p = v.cam.position.clone().set((i % 64) + (w - 1) / 2 + 0.5, 1.1, Math.floor(i / 64) + (h - 1) / 2 + 0.5).project(v.cam)
+    const v = window.__tidehold.view, p = v.cam.position.clone().set((i % 128) + (w - 1) / 2 + 0.5, 1.1, Math.floor(i / 128) + (h - 1) / 2 + 0.5).project(v.cam)
     return [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2]
   }, site)
   await page.mouse.click(pos[0], pos[1])
@@ -207,11 +222,12 @@ try {
   await page.selectOption('#mode', 'Summon')
   await page.fill('#worldseed', '512')
   await click('startworld')
-  await chooseKeep(54, 51)
-  await expectText('#goods', '5/0')
+  await chooseKeep(92, 98)
+  await expectText('#goods', 'Job Priority')
   await expectText('#title', 'Misthold')
-  const secondKeep = await page.evaluate(() => { const k = Object.values(window.__tidehold.state.buildings).find((b) => b.type === 'keep'); return { x: k.i % 64, z: Math.floor(k.i / 64) } })
-  assert(secondKeep.x >= 44 && secondKeep.z >= 42, 'second Keep should sit on the southern island')
+  assert.equal(await page.locator('#goods .kc-total b').textContent(), '5')
+  const secondKeep = await page.evaluate(() => { const k = Object.values(window.__tidehold.state.buildings).find((b) => b.type === 'keep'); return { x: k.i % 128, z: Math.floor(k.i / 128) } })
+  assert(secondKeep.x >= 70 && secondKeep.x <= 114 && secondKeep.z >= 76 && secondKeep.z <= 120, 'second Keep should sit on the south-eastern island')
   await page.keyboard.press('j'); await click('priority:Food'); await click('close')
   await page.keyboard.press('x'); await expectText('#hint', 'Fell tree'); await page.keyboard.press('Escape')
   await click('menu'); await click('load'); await click('restore')

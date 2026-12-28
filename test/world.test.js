@@ -11,10 +11,11 @@ test('seed, coast, occupied and off-map plots', () => {
   assert(ground(s, plot))
   s.tiles[plot[1]].b = 1
   assert(!ground(s, plot))
-  assert(!ground(s, cells(index(63, 31), 2)))
+  assert(!ground(s, cells(index(N - 1, 31), 2)))
   assert(ground(s, [0], true))
 })
-test('archipelago has five separate settled-sized islands, each with a Keep site and resources', () => {
+test('archipelago is large: several big islands plus a bunch of small ones, each settleable', () => {
+  assert.equal(N, 128)
   for (const seed of [71, 128]) {
     const s = game(seed, 'Paxlon', 1, true),
       seen = new Set(),
@@ -28,7 +29,10 @@ test('archipelago has five separate settled-sized islands, each with a Keep site
           if (!seen.has(j) && s.tiles[j]?.h) seen.add(j), q.push(j)
       islands.push(q)
     }
-    assert(islands.filter((a) => a.length > 30).length >= 5)
+    const big = islands.filter((a) => a.length > 800),
+      small = islands.filter((a) => a.length > 30 && a.length <= 800)
+    assert(big.length >= 3 && big.length <= 5, `expected 3-5 big islands, got ${big.length}`)
+    assert(small.length >= 6, `expected a bunch of small islands, got ${small.length}`)
     for (const a of islands.filter((a) => a.length > 30)) {
       assert(a.some((i) => !invalid(s, 'keep', i)), 'island needs a valid Keep site')
       assert(a.some((i) => s.tiles[i].kind === 'tree'), 'island needs trees')

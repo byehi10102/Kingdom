@@ -93,6 +93,21 @@ export function touchesSource(s, area, source) {
       }
   return false
 }
+// True when the tile shares a landmass with the Keep or an Outpost (settlement rights follow the island).
+export function colony(s, i) {
+  const seen = new Set([i]),
+    q = [i]
+  for (let n = 0; n < q.length; n++) {
+    const b = s.buildings[s.tiles[q[n]].b]
+    if (b && ['keep', 'outpost'].includes(b.type)) return true
+    for (const k of neighbors(q[n])) {
+      if (seen.has(k) || !s.tiles[k].h) continue
+      seen.add(k)
+      q.push(k)
+    }
+  }
+  return false
+}
 export function forestCount(s, area, r) {
   const found = new Set()
   for (const a of area)
@@ -114,9 +129,10 @@ export function invalid(s, type, i, rot = 0) {
   if (s.peak < d.unlock) return `Reach ${d.unlock} residents first`
   if (type === 'cut') {
     if (s.tiles[i]?.kind !== 'tree' || s.tiles[i].b) return 'Choose an unmarked tree'
-    // The tree must be walkable from a road, Keep or Outpost on the same landmass (no marking trees on other islands).
-    const seen = new Set(neighbors(i).filter((j) => passable(s, j))),
-      q = [...seen]
+    if (!neighbors(i).some((j) => passable(s, j))) return 'No open ground beside this tree'
+    // The tree must be on the same landmass as the Keep, an Outpost or a road (no marking trees on other islands).
+    const seen = new Set([i]),
+      q = [i]
     for (let n = 0; n < q.length; n++) {
       const b = s.buildings[s.tiles[q[n]].b]
       if (
@@ -125,12 +141,12 @@ export function invalid(s, type, i, rot = 0) {
       )
         return ''
       for (const k of neighbors(q[n])) {
-        if (seen.has(k) || !passable(s, k)) continue
+        if (seen.has(k) || !s.tiles[k].h) continue
         seen.add(k)
         q.push(k)
       }
     }
-    return 'Reach the tree from a road or the Keep first'
+    return 'Mark trees on the same island as your Keep or an Outpost'
   }
   if (type === 'remove') {
     if (!['rock', 'ore'].includes(s.tiles[i]?.kind) || s.tiles[i].b) return 'Choose a rock or ore deposit'
@@ -171,15 +187,9 @@ export function invalid(s, type, i, rot = 0) {
   if (d.needsDock && !all(s).some((b) => b.type === 'dock' && ready(b) && distance(b.i, i) <= 5))
     return 'Needs a Dock within 5 tiles'
   if (type === 'keep' && !edge.some((j) => passable(s, j))) return 'Leave an open entrance'
-  const noRoad = ['keep', 'outpost', 'wall', 'woodwall', 'stairs', 'bridge', 'pier', 'drawbridge', 'stonebridge', 'seagate', 'moat', 'noria', 'aqueduct', 'cargoship', 'troopship', 'merchantship', 'remove', 'cut']
-  if (!noRoad.includes(type)) {
-    const road = (j) => ['road', 'stoneroad', 'bridge', 'stonebridge', 'drawbridge', 'pier', 'gate', 'woodgate'].includes(edgeType(j))
-    if (type === 'road' || type === 'stoneroad') {
-      if (!edge.some((j) => road(j) || edgeType(j) === 'keep'))
-        return 'Extend the road from the keep or another road'
-    } else if (!area.some((j) => nearby(s, j, 3, (_, k) => road(k)).length))
-      return 'Build a road within 3 tiles'
-  }
+  // Roads only speed up walking; buildings can be placed anywhere on an island holding your Keep or an Outpost.
+  if (!waterBuild && !['keep', 'outpost'].includes(type) && !area.some((j) => colony(s, j)))
+    return 'Build on an island with your Keep or an Outpost'
   if (d.requires) {
     const req = all(s).find((b) => b.type === d.requires)
     if (!req) return `Requires ${book[d.requires].name}`

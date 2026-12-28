@@ -44,7 +44,11 @@ export function terrain(s) {
       u = r(),
       q = r()
     if (!h) {
-      const near = s.tiles[i - 64]?.h || s.tiles[i + 64]?.h || s.tiles[i - 1]?.h || s.tiles[i + 1]?.h
+      const near =
+        (Z(i) > 0 && s.tiles[i - N]?.h) ||
+        (Z(i) < N - 1 && s.tiles[i + N]?.h) ||
+        (X(i) > 0 && s.tiles[i - 1]?.h) ||
+        (X(i) < N - 1 && s.tiles[i + 1]?.h)
       if (near) add(cube, 0x6cd9ce, x, -0.004, z, 1.005, 0.013, 1.005)
       if (v < 0.23 || near) add(cube, 0xb3eee0, x, 0.012, z, 0.14 + u * 0.58, 0.012, 0.03)
       return
@@ -129,14 +133,15 @@ export function view(canvas) {
   Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 100 })
   scene.add(sun, sky, sun.target)
   const sea = new T.Mesh(
-    new T.PlaneGeometry(300, 300),
+    new T.PlaneGeometry(N * 4, N * 4),
     new T.MeshStandardMaterial({ color: 0x3bb5c2, roughness: 0.65 }),
   )
   sea.rotation.x = -Math.PI / 2
+  sea.position.set(mid, 0, mid)
   sea.receiveShadow = true
   scene.add(sea)
   const grid = new T.GridHelper(N, N, 0x434626, 0x384c27)
-  grid.position.set(31.5, 0.335, 31.5)
+  grid.position.set(mid, 0.335, mid)
   grid.material.transparent = true
   grid.material.opacity = 0.34
   scene.add(grid)
@@ -146,7 +151,7 @@ export function view(canvas) {
   )
   const face = new T.Mesh(cube, new T.MeshBasicMaterial({ color: 0xffedb0 }))
   scene.add(mark, face)
-  const focus = new T.Vector3(mid, 0, 32),
+  const focus = new T.Vector3(mid, 0, mid),
     ray = new T.Raycaster(),
     plane = new T.Plane(new T.Vector3(0, 1, 0), -0.32)
   let angle = 0.56,
@@ -173,13 +178,13 @@ export function view(canvas) {
   function move(dx, dz, turn = 0, scale = 1, pitch = 0) {
     angle += turn
     tilt = T.MathUtils.clamp(tilt + pitch, 0.38, 1.24)
-    zoom = T.MathUtils.clamp(zoom * scale, 6, 72)
+    zoom = T.MathUtils.clamp(zoom * scale, 6, 165)
     const k = zoom / innerHeight,
       c = Math.cos(angle),
       b = Math.sin(angle)
     focus.x += k * (dx * c + (dz * b) / Math.sin(tilt))
     focus.z += k * (-dx * b + (dz * c) / Math.sin(tilt))
-    focus.clampScalar(0, 63)
+    focus.clampScalar(0, N - 1)
     update()
   }
   function pick(x, y, height = 0.32) {
@@ -190,7 +195,7 @@ export function view(canvas) {
   }
   function setPose({ x = focus.x, z = focus.z, zoom: zl = zoom, tilt: tt = tilt, angle: an = angle } = {}) {
     focus.set(x, 0, z)
-    zoom = T.MathUtils.clamp(zl, 4, 90)
+    zoom = T.MathUtils.clamp(zl, 4, 190)
     tilt = T.MathUtils.clamp(tt, 0.2, 1.48)
     angle = an
     update()
