@@ -37,7 +37,6 @@ let s = game(),
   accum = 0,
   last = performance.now(),
   hudTime = 0,
-  lastMarkers = 0,
   pointer,
   drag,
   timer,
@@ -587,10 +586,8 @@ function frame(now) {
     hudTime = now
     dirty = false
   }
-  if (now - lastMarkers > 100) {
-    renderMarkers(u.modal || u.landing || u.choosing ? null : s, v)
-    lastMarkers = now
-  }
+  // Markers follow the villagers every frame and stay behind the HUD panels.
+  renderMarkers(u.modal || u.landing || u.choosing ? null : s, v, accum)
   draw(s, accum, now * 0.001, u.cycle)
   v.render()
 }

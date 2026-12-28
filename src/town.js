@@ -19,7 +19,10 @@ export const canIrrigate = (s, i) =>
       distance(b.i, i) <= book[b.type].radius,
   )
 export const irrigation = canIrrigate
-export const soil = (s, i) => (s.tiles[i]?.soil ?? 1) || Number(irrigation(s, i))
+// A staffed Well covers a limited radius around it (water, firefighting and fertile soil).
+export const wellCover = (s, i) =>
+  all(s).some((b) => b.type === 'well' && ready(b) && !b.paused && distance(b.i, i) <= book.well.radius)
+export const soil = (s, i) => (s.tiles[i]?.soil ?? 1) || Number(irrigation(s, i) || wellCover(s, i))
 export const soilName = (s, i) => ['Barren', 'Fertile', 'Very fertile'][soil(s, i)]
 export const reach = (b) => (book[b.type].range ? book[b.type].range + (b.level - 1) * 2 : 0)
 export const roadType = (type) => ['road', 'stoneroad'].includes(type)

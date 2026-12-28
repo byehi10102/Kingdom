@@ -141,7 +141,7 @@ function panel(s, u, t) {
     case 'help':
       return frame(
         'Field guide',
-        `<h3>Settle an island</h3><p>For a fresh start choose Menu → New kingdom. Explore the archipelago and place your Keep on clear ground near trees, dark green soil and pale stone. Press X to mark trees (an axe appears over each marked tree) and J to prioritize work.</p><p>R rotates, Shift repeats and Esc cancels. Leave room for builders to collect materials and approach the site. <b>Buildings need no road nearby:</b> people can walk anywhere on their island, they simply walk much faster on Roads and Stone Roads — so lay roads for speed, not for permission.</p><h3>Resources</h3><p><b>Wood</b> — cut trees with X (Foresters replant, Woodcutters harvest a grove). Used by almost every building and by charcoal kilns.<br><b>Stone</b> — a Quarry beside pale grey rock. Walls, Keep, churches and industry.<br><b>Iron</b> — an Iron Mine beside rust-brown ore. Forged into tools by a Blacksmith.<br><b>Charcoal</b> — a Charcoal Maker burns wood (1 wood → 2 charcoal); heats homes, feeds Bakers and Blacksmiths.<br><b>Tools</b> — a Blacksmith forges iron + charcoal into tools; they speed up quarries, mines and foresters, equip soldiers and help Butchers and Fishmongers.<br><b>Food</b> — Farms grow wheat (a Baker bakes it into bread), Orchards give fruit, Fishing Huts catch fish (Fishmongers fillet them), Swineherds raise pigs (Butchers cut meat).<br><b>Gold</b> — a Treasure Room collects taxes (0–30%), a staffed Dock trades, and Greyhaven pays for gifts.</p><h3>Work and priorities · J</h3><p>Trades at the top of the list get workers first. Each workplace has <b>− / +</b> crew controls: set it to 0 to close it without demolishing, raise it to pull workers from lower-ranked trades, and use <b>Auto-fill</b> to reset every workplace to its maximum. Builders are assigned before farms and mines; lower construction priority if fields are starving.</p><p>Quarries and Iron Mines must sit directly beside a deposit. Woodcutters and Foresters need a real grove: three trees within two tiles.</p><h3>Before winter</h3><p>Wheat fields and orchards rest in winter. Protect grain in granaries and fruit in produce stores. Keep homes near wells and away from kiln smoke. A Treasure Room enables taxes.</p><h3>Growth: beds, visitors and babies</h3><p>A house only adds its beds once it is <b>finished</b> (Hovel 5, Cottage 12, Manor 25; upgrades double them). <b>Visitors</b> arrive in groups of 2–9 (more when happy) and look around for ${rules.visit}s; they stay only if they enjoyed the visit — at least ${rules.visitJoy}% happiness — with a spare bed and stored food. <b>Babies</b> are born in finished houses that have two grown residents, a free bed, ${rules.birthJoy}%+ happiness and food; they stay with family and grow into workers after ${Math.round(rules.growUp / rules.day)} days. Aim for spare beds, food and morale above 55% to grow quickly.</p><h3>Fire and water</h3><p>Fires spread and burn buildings down unless they are put out. Up to ${rules.fireCrew} villagers drop their work and carry buckets: from a <b>Well within ${book.well.radius} tiles</b> of the fire, or — if no well covers it — they run to the nearest shore for sea water and back. Rain and storms drown fires, and a staffed <b>Fire Brigade</b> puts out fires in its radius at once. Each bucket removes ${rules.bucket} fire; watch for the alert beyond the water source.</p><h3>Peaceful opening</h3><p>Raids, lightning fires, marsh fever and natural illness stay away until your settlement has grown to <b>${rules.threatAt} residents</b> (peak). Fleets <b>also wait until you have raised real defences</b> — an Archer Tower, Barracks, Archer School, Ballista or Greek Fire Tower — and you always get a ${rules.raidNotice}-second warning before they land. Build a Well near homes so fires can be put out quickly.</p><h3>Controls</h3><p>Drag or WASD to pan · right drag to orbit and tilt · wheel to zoom · Q / E to turn · Home to center · Space to pause · 1 / 2 / 3 for speed. Click the map to travel.</p>${btn('military', 'Coast guard')}`,
+        `<h3>Settle an island</h3><p>For a fresh start choose Menu → New kingdom. Explore the archipelago and place your Keep on clear ground near trees, dark green soil and pale stone. Press X to mark trees (an axe appears over each marked tree) and J to prioritize work.</p><p>R rotates, Shift repeats and Esc cancels. Leave room for builders to collect materials and approach the site. <b>Buildings need no road nearby:</b> people can walk anywhere on their island, they simply walk much faster on Roads and Stone Roads — so lay roads for speed, not for permission.</p><h3>Resources</h3><p><b>Wood</b> — cut trees with X (Foresters replant, Woodcutters harvest a grove). Used by almost every building and by charcoal kilns.<br><b>Stone</b> — a Quarry beside pale grey rock. Walls, Keep, churches and industry.<br><b>Iron</b> — an Iron Mine beside rust-brown ore. Forged into tools by a Blacksmith.<br><b>Charcoal</b> — a Charcoal Maker burns wood (1 wood → 2 charcoal); heats homes, feeds Bakers and Blacksmiths.<br><b>Tools</b> — a Blacksmith forges iron + charcoal into tools; they speed up quarries, mines and foresters, equip soldiers and help Butchers and Fishmongers.<br><b>Food</b> — Farms grow wheat (a Baker bakes it into bread), Orchards give fruit, Fishing Huts catch fish (Fishmongers fillet them), Swineherds raise pigs (Butchers cut meat).<br><b>Gold</b> — a Treasure Room collects taxes (0–30%), a staffed Dock trades, and Greyhaven pays for gifts.</p><h3>Work and priorities · J</h3><p>Trades at the top of the list get workers first. Each workplace has <b>− / +</b> crew controls: set it to 0 to close it without demolishing, raise it to pull workers from lower-ranked trades, and use <b>Auto-fill</b> to reset every workplace to its maximum. Builders are assigned before farms and mines; lower construction priority if fields are starving.</p><p>Quarries and Iron Mines must sit directly beside a deposit. Woodcutters and Foresters need a real grove: three trees within two tiles.</p><h3>Before winter</h3><p>Wheat fields and orchards rest in winter. Protect grain in granaries and fruit in produce stores. Keep homes near wells and away from kiln smoke. A Treasure Room enables taxes.</p><h3>Growth: beds, visitors and babies</h3><p>A house only adds its beds once it is <b>finished</b> (Hovel 5, Cottage 12, Manor 25; upgrades double them). <b>Visitors</b> arrive in groups of 2–9 (more when happy) and look around for ${rules.visit}s; they stay only if they enjoyed the visit — at least ${rules.visitJoy}% happiness — with a spare bed and stored food. <b>Babies</b> are born in finished houses that have two grown residents, a free bed, ${rules.birthJoy}%+ happiness and food; they stay with family and grow into workers after ${Math.round(rules.growUp / rules.day)} days. Aim for spare beds, food and morale above 55% to grow quickly.</p><h3>Wells, fire and water</h3><p>A <b>Well</b> (5 wood, 5 stone) has a <b>limited range of ${book.well.radius} tiles</b>: inside it, homes get clean water (+5 morale and better health), farms survive drought and barren soil counts as fertile, and it is the first water source for fires. Fires spread and burn buildings down unless they are put out. Up to ${rules.fireCrew} villagers drop their work and carry buckets: from a Well covering the fire, or — if no well covers it — they run to the nearest shore for sea water and back. Rain slowly drowns fires (storms do not), and a staffed <b>Fire Brigade</b> puts out fires in its radius at once. Each bucket removes ${rules.bucket} fire.</p><h3>Peaceful opening</h3><p>Raids, lightning fires, marsh fever and natural illness stay away until your settlement has grown to <b>${rules.threatAt} residents</b> (peak). Fleets <b>also wait until you have raised real defences</b> — an Archer Tower, Barracks, Archer School, Ballista or Greek Fire Tower — and you always get a ${rules.raidNotice}-second warning before they land. Build a Well near homes so fires can be put out quickly.</p><h3>Controls</h3><p>Drag or WASD to pan · right drag to orbit and tilt · wheel to zoom · Q / E to turn · Home to center · Space to pause · 1 / 2 / 3 for speed. Click the map to travel.</p>${btn('military', 'Coast guard')}`,
       )
     case 'person': {
       const p = s.people.find((p) => p.id === u.id)
@@ -199,6 +199,7 @@ function panel(s, u, t) {
         }
         if (d.range) text += row('Current range', reach(b) + ' tiles')
         if (d.grass) text += row('Crop per batch', harvest(s, b))
+        if (b.type === 'well') text += row('Water range', `${book.well.radius} tiles · homes, farms & firefighting`)
         if (b.type === 'keep') text += btn('jobs', 'Job priority') + btn('council', 'Town council')
         if (b.type === 'cemetery') text += row('Burials', `${b.burials || 0} / ${book.cemetery.burialCap || 9}`)
         if (b.type === 'dock')
@@ -444,27 +445,41 @@ export function renderUI(s, u, v) {
   if (!keepModal) replace('modal', modal(s, u))
   drawMap(s, v)
 }
-export function renderMarkers(s, v) {
+export function renderMarkers(s, v, alpha = 0) {
   const el = $('markers')
   if (!el) return
-  let html = ''
   if (!s || s.founding) {
-    if (el._html !== '') { el._html = ''; el.innerHTML = '' }
+    if (el._keys !== '') { el._keys = ''; el.innerHTML = ''; el._nodes = [] }
     return
   }
+  const alerts = []
   for (const p of s.people) {
     const needsHome = !p.home
     const hungry = !needsHome && (p.status === 'Hungry' || s.time >= p.meal)
     if (!needsHome && !hungry) continue
-    const [x, y] = v.project(X(p.i) + 0.5, (s.tiles[p.i]?.h || 0.32) + 1.02, Z(p.i) + 0.5)
+    // Follow the same interpolated position the villager model is drawn at, so the marker tracks them between tiles.
+    const i = p.i, j = p.path?.[0] ?? i, f = Math.min(1, (p.step || 0) + (i !== j ? alpha * 1.8 : 0))
+    const wx = X(i) * (1 - f) + X(j) * f, wz = Z(i) * (1 - f) + Z(j) * f
+    const [x, y] = v.project(wx, (s.tiles[i]?.h || 0.32) + 1.06, wz)
     if (x < -30 || y < -30 || x > innerWidth + 30 || y > innerHeight + 30) continue
-    const label = needsHome ? 'Needs a home' : 'Hungry'
-    html += `<div class="person-alert ${needsHome ? 'home' : 'food'}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px" title="${label}" aria-label="${label}">${icon(needsHome ? 'House' : 'Utensils')}</div>`
+    alerts.push({ id: p.id, kind: needsHome ? 'home' : 'food', x, y, label: needsHome ? 'Needs a home' : 'Hungry' })
   }
-  if (el._html !== html) {
-    el._html = html
-    el.innerHTML = html
+  // Rebuild the icon nodes only when the set of alerts changes; every frame just moves them.
+  const keys = alerts.map((a) => a.id + a.kind).join(',')
+  if (el._keys !== keys) {
+    el._keys = keys
+    el.innerHTML = alerts
+      .map((a) => `<div class="person-alert ${a.kind}" title="${a.label}" aria-label="${a.label}">${icon(a.kind === 'home' ? 'House' : 'Utensils')}</div>`)
+      .join('')
+    el._nodes = [...el.children]
   }
+  const nodes = el._nodes || []
+  alerts.forEach((a, n) => {
+    const d = nodes[n]
+    if (!d) return
+    d.style.left = `${a.x.toFixed(1)}px`
+    d.style.top = `${a.y.toFixed(1)}px`
+  })
 }
 function drawMap(s, v) {
   const ctx = $('mini').getContext('2d'),

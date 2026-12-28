@@ -89,6 +89,7 @@ em {
 #goal > * {
   position: absolute;
   pointer-events: auto;
+  z-index: 2;
 }
 #ui > div:empty,
 #ui > section:empty,
@@ -1430,7 +1431,7 @@ select {
   inset: 0;
   pointer-events: none;
   overflow: hidden;
-  z-index: 6;
+  z-index: 1;
 }
 .person-alert {
   position: absolute;

@@ -102,6 +102,26 @@ try {
   await expectText('.quest', 'Finish your Keep')
   await page.waitForFunction(() => document.querySelectorAll('.person-alert.home').length === 5, null, { timeout: 5000 })
   await click('speed:0')
+  // All five settlers start homeless; their markers track them between tiles and stay beneath the HUD panels.
+  const markerLayers = await page.evaluate(() => {
+    const s = window.__tidehold.state
+    const p = s.people.find((v) => !v.home)
+    p.path = [p.i + 1]
+    p.step = 0.1
+    const z = (id) => +getComputedStyle(document.getElementById(id)).zIndex
+    return { marker: z('markers'), status: z('status'), dock: z('dock'), map: z('map'), clock: z('clock') }
+  })
+  assert(
+    markerLayers.marker < markerLayers.status && markerLayers.marker < markerLayers.dock && markerLayers.marker < markerLayers.map && markerLayers.marker < markerLayers.clock,
+    'need markers must sit under the HUD panels',
+  )
+  await page.waitForTimeout(80)
+  const markerA = await page.locator('.person-alert.home').first().boundingBox()
+  await page.evaluate(() => { window.__tidehold.state.people.find((v) => !v.home).step = 0.9 })
+  await page.waitForTimeout(80)
+  const markerB = await page.locator('.person-alert.home').first().boundingBox()
+  assert(Math.hypot(markerB.x - markerA.x, markerB.y - markerA.y) > 2, 'homeless marker should follow the villager between tiles')
+  await page.evaluate(() => { const p = window.__tidehold.state.people.find((v) => !v.home); p.path = []; p.step = 0 })
 
   // Job priority and workplace crew controls (Keep is a construction workplace).
   await page.keyboard.press('j'); await expectText('#side', 'Workplaces')

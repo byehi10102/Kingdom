@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { game, tick } from '../src/game.js'
-import { place, all, remove, build, invalid } from '../src/town.js'
+import { place, all, remove, build, invalid, soil } from '../src/town.js'
 import { beds, population, assign, resident } from '../src/people.js'
+import { council } from '../src/council.js'
 import { rules } from '../src/catalog.js'
 import { index, neighbors } from '../src/world.js'
 
@@ -85,4 +86,23 @@ test('without a well nearby villagers run to the sea and put a fire out', () => 
   assert.equal(h.fire, 0, 'sea water puts the fire out')
   assert(sea, 'villagers run to the sea when no well covers the fire')
   assert(h.hp > 20, 'the hovel is saved')
+})
+
+test('a well waters homes, farms and fires only within its limited range', () => {
+  const s = game(71, 'Paxlon')
+  const well = all(s).find((b) => b.type === 'well')
+  const wx = well.i % 128,
+    wz = Math.floor(well.i / 128)
+  const dist = (i) => Math.hypot((i % 128) - wx, Math.floor(i / 128) - wz)
+  const near = s.tiles.findIndex((t, i) => i !== well.i && t.kind === 'grass' && t.h === 0.32 && !t.b && dist(i) <= 4)
+  const far = s.tiles.findIndex((t, i) => t.kind === 'grass' && t.h === 0.32 && !t.b && dist(i) > 7 && dist(i) < 12)
+  assert(near >= 0 && far >= 0)
+  s.tiles[near].soil = 0
+  s.tiles[far].soil = 0
+  assert.equal(soil(s, near), 1, 'barren soil inside the well radius counts as fertile')
+  assert.equal(soil(s, far), 0, 'barren soil outside the well radius stays barren')
+  council(s)
+  const farms = all(s).filter((b) => b.type === 'farm')
+  assert(farms.some((b) => dist(b.i) <= 5 && b.watered), 'near farm is watered by the well')
+  assert(farms.some((b) => dist(b.i) > 5 && !b.watered), 'far farm is not watered by the well')
 })

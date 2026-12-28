@@ -138,7 +138,7 @@ add('market', 'Market', 3, 22, 25, 25, 10, { jobs: 2, gold: 10, joy: 4, radius: 
 add('tavern', 'Tavern', 3, 12, 25, 15, 9, { jobs: 1, joy: 10, radius: 9, input: { grain: 1 }, cycle: 24, store: 20, accepts: ['grain', 'fruit'], info: 'Drinks and company: +10 morale within nine tiles while supplied.' })
 more('largetavern', 'Large Tavern', 'Town', 22, { wood: 70, stone: 40 }, 13, { jobs: 2, joy: 12, radius: 11, input: { grain: 2 }, cycle: 24, store: 40, accepts: ['grain', 'fruit'], hp: 190, info: 'Large inn serving a broad neighborhood. +12 morale within 11 tiles.' })
 more('firebrigade', 'Fire Brigade', 'Town', 11, { wood: 25, stone: 45, gold: 35 }, 10, { jobs: 2, radius: 12, hp: 120, info: 'Professional firefighters extinguish fires in a 12-tile radius.' })
-add('well', 'Well', 0, 11, 5, 5, 5, { radius: 5, joy: 5, info: '+5 morale in a five-tile radius, reduces fire risk and supplies firefighters.' })
+add('well', 'Well', 0, 11, 5, 5, 5, { radius: 5, joy: 5, info: 'Limited range (5 tiles): clean water for homes (+5 morale, better health), lets farms grow on barren soil and resist drought, and villagers draw bucket water from it to put out fires.' })
 more('garden', 'Garden', 'Advanced', 11, { wood: 5, stone: 5, gold: 25 }, 4, { joy: 3, radius: 4, pass: true, info: 'Garden: +3 morale within four tiles, more beside other gardens and when irrigated.' })
 more('caretaker', 'Cemetery Caretaker', 'Advanced', 11, { wood: 20, stone: 20, gold: 5 }, 6, { jobs: 1, radius: 12, service: true, info: 'Collects the dead and buries them in cemetery plots within 12 tiles.' })
 more('cemetery', 'Cemetery', 'Advanced', 11, { stone: 20, gold: 7 }, 5, { burialCap: 9, hp: 90, info: 'Grave plot holding nine burials. Needs a staffed Cemetery Caretaker.' })
