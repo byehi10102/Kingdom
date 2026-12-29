@@ -22,11 +22,11 @@ test('logger walks, extracts finite timber, holds cargo when full and delivers',
     warehouse = stores(s).find((b) => b.type === 'warehouse')
   for (const b of [keep, warehouse]) b.stock.wood = (b.stock.wood || 0) + capacity(b) - count(b.stock)
   labor(s, p, b, 0.25)
-  assert.match(p.status, /full/)
-  assert.equal(p.cargo.wood, 4)
+  assert.notEqual(p.status, 'Storage full or blocked', 'a full store never freezes the worker')
+  assert.equal(p.cargo.wood, 4, 'the worker keeps the undelivered cargo')
   keep.stock.wood = before
   warehouse.stock.wood = 0
-  for (let i = 0; i < 50 && p.cargo.wood; i++) labor(s, p, b, 0.25)
+  for (let i = 0; i < 60 && p.cargo.wood; i++) labor(s, p, b, 0.25)
   assert.equal(stock(s).wood, before + 4)
 })
 test('windmill boosts adjacent wheat harvests instead of milling flour', () => {

@@ -2,7 +2,7 @@ import '@fontsource/cinzel/latin-700.css'
 import '@fontsource-variable/nunito-sans/wght.css'
 import './style.css'
 import * as T from 'three'
-import { view } from './view.js'
+import { view, tileY } from './view.js'
 import { scenery, preview } from './models.js'
 import { game, tick, restore, diplomacy, found, merchant } from './game.js'
 import { book, rules, amounts } from './catalog.js'
@@ -25,13 +25,16 @@ function makeThumbnails() {
     renderer.setPixelRatio(1)
     renderer.setSize(132, 132, false)
     renderer.setClearColor(0x000000, 0)
+    renderer.toneMapping = T.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 1.05
+    renderer.outputColorSpace = T.SRGBColorSpace
   } catch {
     return () => ''
   }
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 200),
-    sun = new T.DirectionalLight(0xfff2d3, 2.3),
-    sky = new T.HemisphereLight(0xfff9ee, 0x8f8172, 1.9),
+    sun = new T.DirectionalLight(0xffe3b3, 2.6),
+    sky = new T.HemisphereLight(0xbdd3e6, 0x8a7a5c, 0.7),
     box = new T.Box3(),
     mid = new T.Vector3(),
     span = new T.Vector3()
@@ -58,7 +61,10 @@ function makeThumbnails() {
       url = renderer.domElement.toDataURL('image/png')
       scene.remove(group)
       group.traverse((m) => {
-        if (m.isInstancedMesh) m.dispose()
+        if (m.isInstancedMesh) {
+          m.dispose()
+          if (m.userData.own) m.geometry.dispose()
+        }
       })
     } catch (e) {
       console.warn('thumbnail failed', type, e)
@@ -780,7 +786,7 @@ function frame(now) {
       err = pointer ? invalid(s, u.type, i, u.rot) : ''
     const d = book[u.type],
       detail = i >= 0 && d.grass ? soilName(s, i) : ''
-    v.preview(i, w, h, !err, s.tiles[i]?.h, u.rot, false, d.range || d.radius)
+    v.preview(i, w, h, !err, i >= 0 && s.tiles[i]?.h ? tileY(s, i) : s.tiles[i]?.h, u.rot, false, d.range || d.radius)
     if (err !== u.reason || detail !== u.detail) {
       u.detail = detail
       u.reason = err
@@ -793,7 +799,7 @@ function frame(now) {
       b?.w || 0,
       b?.h || 0,
       true,
-      s.tiles[b?.i]?.h,
+      b && s.tiles[b.i]?.h ? tileY(s, b.i) : s.tiles[b?.i]?.h,
       b?.rot,
       true,
       b && (reach(b) || book[b.type].radius),

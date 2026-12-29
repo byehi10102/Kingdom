@@ -1,46 +1,45 @@
-import { batch, cube, cone, stone, round, terrain } from './view.js'
+import { batch, cube, cone, stone, round, terrain, tileY } from './view.js'
 import { X, Z, index, distance, neighbors } from './world.js'
 import { all, revealMap } from './town.js'
 import { book } from './catalog.js'
 
-// Palette and shapes follow the Kingdoms and Castles Buildings Visual Guide: pale grey blocky castle stone
-// with violet roofs and blue shields; warm timber/plaster town houses with terracotta or golden-thatch roofs;
-// dark-green hedged lawns with pale stone statues for the Parks & Statues DLC.
-const cream = 0xffe3a6,
-  plaster = 0xf3e3b5,
-  wall = 0xdde2e4,
-  stoneL = 0xedf0f0,
-  stoneM = 0xbcc5ca,
-  stoneD = 0x8c969d,
-  rock = 0x9b9989,
-  wood = 0x77432b,
-  timber = 0x7c4a2b,
-  timberD = 0x58351f,
-  oak = 0xb87739,
-  plank = 0xc08a4a,
-  dark = 0x382c2b,
-  red = 0xc64d28,
-  purple = 0x5a37bd,
-  purpleD = 0x3f248f,
-  purpleL = 0x7a56d8,
-  roofO = 0xc5632a,
-  roofOD = 0xa04c1f,
-  roofY = 0xe8bb3c,
-  roofYD = 0xc5972b,
-  blueRoof = 0x3f6dbb,
-  blue = 0x2f6fbd,
-  teal = 0x15746e,
-  gold = 0xffb32c,
-  white = 0xf6efdc,
-  leaf = 0x77a32d,
-  leafD = 0x235c33,
-  leafM = 0x3d7a3d,
-  hedge = 0x1f5c30,
-  crop = 0xcbd94a,
-  apple = 0xd83b2c,
-  waterB = 0x3da3ea,
-  waterL = 0x9adcf6,
-  flag = 0xd63628
+// Muted late-medieval palette from the Buildings Visual Guide: warm grey castle stone with slate-blue roofs,
+// half-timbered town houses with terracotta and thatch roofs, dark timber, olive leaf greens.
+const cream = 0xeed9ac,
+  plaster = 0xe6d7b8,
+  wall = 0xcfccc2,
+  stoneL = 0xdcd9d0,
+  stoneM = 0xa9a79c,
+  stoneD = 0x7d7f78,
+  rock = 0x9a968a,
+  wood = 0x6b4a30,
+  timber = 0x5f3d26,
+  timberD = 0x42301f,
+  oak = 0xa87c4e,
+  plank = 0x9a7346,
+  dark = 0x3d332e,
+  red = 0xb03a2e,
+  purple = 0x3e5a86,
+  purpleD = 0x32496e,
+  purpleL = 0x4d6b94,
+  roofO = 0xa85a34,
+  roofOD = 0x8a4826,
+  roofY = 0xc9a24d,
+  roofYD = 0xa9873c,
+  blueRoof = 0x3e5a86,
+  blue = 0x3a5f8c,
+  teal = 0x2e6a66,
+  gold = 0xd9a441,
+  white = 0xe8e0cc,
+  leaf = 0x5d8438,
+  leafD = 0x27492e,
+  leafM = 0x3a6338,
+  hedge = 0x2c4f33,
+  crop = 0xaeb84e,
+  apple = 0xb5472e,
+  waterB = 0x3d7d8c,
+  waterL = 0x7fa9b0,
+  flag = 0xb03a2e
 // World link bits (E=1, W=2, S=4, N=8) rotated into the model's local axes.
 function localLinks(mask, rot) {
   if (!mask) return 0
@@ -95,8 +94,19 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
       }
     }
   }
+  // Mixed roof tones across town: each building picks one of a few close variants of its roof colour.
+  const toneSeed = ((b.i * 2654435761) ^ (b.id * 40503) ^ (b.rot * 97)) >>> 0,
+    tonePick = (list) => list[toneSeed % list.length]
+  function roofTone(k) {
+    if (k === roofO || k === roofOD) return tonePick([0xa85a34, 0x9d5230, 0xb2653b, 0x8f4a2a])
+    if (k === roofY || k === roofYD) return tonePick([0xc9a24d, 0xbd9643, 0xd2ac57, 0xb08c40])
+    if (k === purple || k === purpleD || k === purpleL || k === blueRoof)
+      return tonePick([0x3e5a86, 0x36507a, 0x44628f, 0x32496e, 0x3a5680])
+    return k
+  }
   // Gable roof with ridge along x (slopes toward +-z). `gable` is the stepped infill colour at both ends.
   function roof(u, y, v, w, d, h, k, gable = cream) {
+    k = roofTone(k)
     const angle = Math.atan2(h, d / 2),
       l = Math.hypot(d / 2, h)
     for (const j of [-1, 1]) {
@@ -121,6 +131,7 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
   }
   // Gable roof with ridge along z (slopes toward +-x), used for grand halls, cathedral naves and cross gables.
   function roofZ(u, y, v, w, d, h, k, gable = cream) {
+    k = roofTone(k)
     const angle = Math.atan2(h, w / 2),
       l = Math.hypot(w / 2, h)
     for (const j of [-1, 1]) {
@@ -144,6 +155,7 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
   }
   // Hipped / pyramidal roof made from four sloped slabs.
   function hipRoof(u, y, v, w, d, h, k) {
+    k = roofTone(k)
     const angZ = Math.atan2(h, d / 2),
       lenZ = Math.hypot(d / 2, h)
     const angX = Math.atan2(h, w / 2),
@@ -202,7 +214,12 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
     box(timberD, u, 0.19, v + d * 0.52, 0.26, 0.36, 0.045)
     box(oak, u, 0.18, v + d * 0.55, 0.17, 0.31, 0.03)
     box(rock, u, 0.055, v + d * 0.59, 0.32, 0.11, 0.15)
-    roof(u, h, v, w + 0.16, d + 0.17, Math.min(0.55, d * 0.54), foreign ? 0x7c456d : k, body)
+    // Steeper roof for a taller medieval silhouette, with a stone chimney on the ridge.
+    const roofH = Math.min(0.7, d * 0.66),
+      chH = roofH * 0.9 + 0.3
+    box(rock, u + w * 0.19, h + roofH * 0.68, v, 0.13, chH, 0.13)
+    box(stoneD, u + w * 0.19, h + roofH * 0.68 + chH / 2 + 0.02, v, 0.17, 0.055, 0.17)
+    roof(u, h, v, w + 0.16, d + 0.17, roofH, foreign ? 0x7c456d : k, body)
   }
   // Blocky pale-stone tower with corner quoins, slit windows and a crenellated parapet; optional violet cone cap.
   function tower(u, v, w, h, cap = false, capK = purple) {
@@ -2914,7 +2931,8 @@ export function scenery(v) {
         if (mask) roadLinks.set(b.id, mask)
       }
       for (const b of list) {
-        const h = s.tiles[b.i].h
+        // Buildings stand on the smoothed ground surface; water buildings (halls, piers) stay on the sea plane.
+        const h = s.tiles[b.i].h ? tileY(s, b.i) : 0
         const fraction = b.work ? Math.max(0, 1 - b.work / Math.max(0.25, book[b.type].work)) : 1
         model(add, b, h, false, fraction, keepTier, roadLinks.get(b.id) || 0)
         if (b.type === 'mill' && !b.work) {
@@ -2930,7 +2948,7 @@ export function scenery(v) {
       for (const site of s.rival.sites) {
         if (visMap && !visMap[site.i]) continue
         const d = book[site.type]
-        model(add, { ...site, w: d.w, h: d.d, rot: 0 }, s.tiles[site.i].h, true, 1)
+        model(add, { ...site, w: d.w, h: d.d, rot: 0 }, tileY(s, site.i), true, 1)
       }
       town = v.replace(town, finish())
       // Water tile beside each finished Fishing Hut where its boat is moored.
@@ -2965,7 +2983,7 @@ export function scenery(v) {
         f = Math.min(1, (p.step || 0) + (i !== j ? alpha * 1.8 : 0))
       const x = X(i) * (1 - f) + X(j) * f,
         z = Z(i) * (1 - f) + Z(j) * f,
-        y = (s.tiles[i].h || 0.32) + 0.055 + (i === j ? 0 : Math.abs(Math.sin(time * 10)) * 0.053)
+        y = (s.tiles[i].h ? tileY(s, i) : 0.32) + 0.055 + (i === j ? 0 : Math.abs(Math.sin(time * 10)) * 0.053)
       const k = p.kind || '',
         sc = p.baby ? 0.62 : 1,
         w = (k === 'ogre' ? 0.41 : k ? 0.24 : 0.155) * sc,
@@ -3030,14 +3048,15 @@ export function scenery(v) {
         if (p.cargo && Object.keys(p.cargo).length) add(cube, p.cargo.wood ? oak : p.cargo.grain ? 0xd6b354 : rock, x - 0.09, y + 0.25, z - 0.09, 0.2, 0.19, 0.19)
       }
     }
-    // Chimney smoke for working ovens, forges, kilns and a completed Keep.
-    const smokeTop = { bakery: 1.35, smith: 2.0, kiln: 1.12, bigkiln: 1.28, keep: 2.9 }
+    // Chimney smoke for inhabited houses, working ovens, forges, kilns and a completed Keep.
+    const smokeTop = { bakery: 1.35, smith: 2.0, kiln: 1.12, bigkiln: 1.28, keep: 2.9, hovel: 1.22, cottage: 1.6, manor: 1.96, tavern: 1.74, largetavern: 1.98 },
+      inhabited = { hovel: 1, cottage: 1, manor: 1, tavern: 1, largetavern: 1 }
     for (const b of list) {
       const top = smokeTop[b.type]
-      if (top == null || b.work || !(b.type === 'keep' ? true : b.staff)) continue
+      if (top == null || b.work || !(inhabited[b.type] ? b.residents > 0 : b.type === 'keep' ? true : b.staff)) continue
       const bx = X(b.i) + (b.w - 1) / 2,
         bz = Z(b.i) + (b.h - 1) / 2,
-        gy = s.tiles[b.i].h
+        gy = s.tiles[b.i].h ? tileY(s, b.i) : 0
       for (let n = 0; n < 5; n++) {
         const life = (now * 0.13 + n * 0.21 + b.id * 0.17) % 1
         const drift = Math.sin(now * 0.8 + n * 2.1 + b.id) * 0.18 * life
@@ -3052,7 +3071,7 @@ export function scenery(v) {
       const count = workingHere ? Math.min(40, 18 + workingHere * 7) : 14
       const bx = X(b.i) + (b.w - 1) / 2,
         bz = Z(b.i) + (b.h - 1) / 2,
-        gy = s.tiles[b.i].h
+        gy = s.tiles[b.i].h ? tileY(s, b.i) : 0
       for (let n = 0; n < count; n++) {
         const life = (now * (0.27 + (n % 3) * 0.06) + n * 0.193 + b.id * 0.31) % 1
         const ang = n * 2.399 + life * 1.8 + b.id
@@ -3192,12 +3211,24 @@ export function scenery(v) {
       }
     }
     actors = v.replace(actors, finish())
-    const sun = dayCycle
-      ? Math.min(1, Math.max(0, 1.62 + Math.cos((time / 60 - 0.35) * Math.PI * 2) * 1.65))
-      : 1
-    v.sun.intensity = (0.28 + sun * 1.97) * (s.weather === 'Storm' ? 0.48 : 1)
-    v.sky.intensity = 1 + sun * 0.65
-    v.sky.color.setRGB(0.35 + 0.65 * sun, 0.52 + 0.43 * sun, 1)
-    v.sea.position.y = -0.025 + 0.012 * Math.sin(now)
+    // Late-afternoon sun by default; the optional day cycle only gently dims and cools the light.
+    const day = dayCycle ? Math.min(1, Math.max(0, 1.62 + Math.cos((time / 60 - 0.35) * Math.PI * 2) * 1.65)) : 1,
+      rain = s.weather === 'Storm' ? 0.52 : s.weather === 'Rain' ? 0.78 : 1,
+      lift = 0.55 + day * 0.45
+    v.sun.intensity = 2.6 * lift * rain
+    v.sky.intensity = 0.72 * (0.72 + day * 0.28) * (rain < 1 ? 1.08 : 1)
+    v.sky.color.setRGB(0.66 + 0.14 * day, 0.74 + 0.12 * day, 0.82 + 0.1 * day)
+    if (v.sea.material.map) {
+      v.sea.material.map.offset.x = (now * 0.012) % 1
+      v.sea.material.map.offset.y = (now * 0.008) % 1
+    }
+    v.sea.position.y = -0.02 + 0.008 * Math.sin(now)
+    // Soft cloud shadows drifting slowly across the land.
+    for (let ci = 0; ci < v.clouds.children.length; ci++) {
+      const m = v.clouds.children[ci],
+        d = m.userData
+      m.position.set(v.focus.x + (((d.ox + now * d.speed + 60) % 120) - 60), 0.5, v.focus.z + d.oz + Math.sin(now * 0.05 + ci) * 2)
+      m.scale.set(d.r, d.r * 0.62, 1)
+    }
   }
 }

@@ -1425,6 +1425,7 @@ select {
 .job-total b { color: var(--gold); font-size: 19px; margin-right: 8px; }
 .job-total b.good { color: #5fe06a; }
 .job-total b.bad { color: #ffb347; }
+.job-alert { color: #ffb347; background: #3a2a1455; border: 1px solid #ffb34755; border-radius: 5px; padding: 6px 9px; margin: 4px 0 8px; font-size: 12px; }
 .line.why { margin: 3px 0; font-size: 13px; }
 .line.why span { color: #cfd9d2; }
 .job-free b { color: var(--gold); font-size: 19px; }

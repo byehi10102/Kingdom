@@ -53,8 +53,31 @@ export function walk(s, p, goals, key, dt) {
     p.rev = s.revision
     p.path = route(s, p.i, goals)
     p.step = 0
+  } else if (!p.path && s.time >= (p.retry ?? 0)) {
+    // Retry a failed route once a second instead of caching "No path" forever.
+    p.path = route(s, p.i, goals)
+    p.step = 0
   }
   if (!p.path) {
+    // A walker left inside a building that was built over them steps out to the nearest open tile.
+    if (!passable(s, p.i)) {
+      const seen = new Set([p.i]),
+        q = [p.i]
+      for (let n = 0; n < q.length && n < 64; n++)
+        for (const j of edges[q[n]]) {
+          if (seen.has(j)) continue
+          if (passable(s, j)) {
+            p.i = j
+            p.dest = null
+            p.path = null
+            p.step = 0
+            return false
+          }
+          seen.add(j)
+          q.push(j)
+        }
+    }
+    p.retry = s.time + 1
     p.status = 'No path'
     return false
   }

@@ -1,6 +1,6 @@
 import { index, random, distance, neighbors, X, Z } from './world.js'
 import { book, food, rules } from './catalog.js'
-import { all, ready, count, log, settlement, stores, record, stock, spend, passable } from './town.js'
+import { all, ready, count, log, settlement, stores, record, stock, spend, passable, accepts, capacity } from './town.js'
 import { entrances, walk, nearest, route } from './routes.js'
 import { labor, deliver } from './work.js'
 
@@ -74,7 +74,7 @@ export function crewTarget(b) {
 }
 // Field (trade) totals for the Job Priority panel.
 export function sectorInfo(s) {
-  const list = all(s).filter((b) => !b.paused && crewMax(b) > 0)
+  const list = all(s).filter((b) => !b.paused && crewMax(b) > 0 && !(b.dryUntil > s.time))
   const keys = [...new Set([...priorities, ...list.map(occupation)])]
   return keys
     .map((key) => {
@@ -142,11 +142,29 @@ export function assign(s) {
     b.residents = 0
     vacancies[b.id] = b.paused ? 0 : crewTarget(b)
   }
+  // Walkable tiles connected to the Keep: people only take homes/workplaces they can actually reach.
+  const keep = s.buildings[s.tiles[s.capital].b],
+    reach = new Set()
+  if (keep) {
+    const q = entrances(s, keep).filter((j) => passable(s, j))
+    for (const j of q) reach.add(j)
+    for (let n = 0; n < q.length; n++)
+      for (const k of neighbors(q[n]))
+        if (!reach.has(k) && passable(s, k)) {
+          reach.add(k)
+          q.push(k)
+        }
+  }
+  const reachable = (b) => !keep || entrances(s, b).some((j) => reach.has(j))
+  const okHome = new Set(homes.filter(reachable).map((h) => h.id))
   const prevJob = new Map()
   for (const p of s.people) {
     const h = s.buildings[p.home]
-    if (h && h.residents < book[h.type].beds * h.level) h.residents++
-    else p.home = 0
+    if (h && okHome.has(h.id) && h.residents < book[h.type].beds * h.level) h.residents++
+    else {
+      p.home = 0
+      p.idleBucket = null
+    }
     if (enlisted(p) && s.buildings[enlisted(p)]) {
       p.job = 0
       continue
@@ -156,11 +174,11 @@ export function assign(s) {
     const j = s.buildings[p.job]
     if (j) prevJob.set(p, j)
   }
-  // Spread residents evenly over the houses with free beds so households can grow (and have babies).
+  // Spread residents evenly over the reachable houses with free beds so households can grow (and have babies).
   for (const p of s.people)
     if (!p.home) {
       const h = homes
-        .filter((b) => b.residents < book[b.type].beds * b.level)
+        .filter((b) => okHome.has(b.id) && b.residents < book[b.type].beds * b.level)
         .sort((a, b) => a.residents - b.residents || a.id - b.id)[0]
       if (h) {
         p.home = h.id
@@ -169,10 +187,41 @@ export function assign(s) {
     }
   // Babies stay with their families and do not take jobs until they grow up.
   const workers = s.people.filter((p) => !enlisted(p) && !p.baby)
-  // Group workplaces by field (trade) and compute each field's worker budget for this pass.
+  // Workplaces with nothing to work on (no reachable deposit/shoal, missing input, or no room to store their
+  // output) release their workers for a while instead of leaving them standing idle on the job.
+  const storeList = stores(s)
+  const dry = (b) => {
+    if (b.work) return false
+    if (b.dryUntil > s.time) return true
+    const d = book[b.type]
+    let idle = false
+    if (d.source && b.sourceRev === s.revision && b.source == null) {
+      // No deposit or shoal in reach: release the crew and look again in a little while.
+      b.sourceRev = undefined
+      idle = true
+    } else if (d.input) {
+      for (const k in d.input)
+        if (
+          !storeList.some((v) => (v.stock[k] || 0) > 0) &&
+          !s.people.some((p) => p.job === b.id && (p.cargo[k] || 0) > 0)
+        ) {
+          idle = true
+          break
+        }
+    }
+    if (!idle && d.out && !d.grass)
+      idle = !Object.keys(d.out).some((k) => storeList.some((v) => accepts(v, k) && count(v.stock) < capacity(v)))
+    if (idle) b.dryUntil = s.time + 12
+    return idle
+  }
+  // Group reachable workplaces by field (trade) and compute each field's worker budget for this pass.
   const groups = new Map()
   for (const b of list)
     if (vacancies[b.id]) {
+      if (!reachable(b) || dry(b)) {
+        vacancies[b.id] = 0
+        continue
+      }
       const key = occupation(b)
       if (!groups.has(key)) groups.set(key, [])
       groups.get(key).push(b)
@@ -180,9 +229,26 @@ export function assign(s) {
   for (const bs of groups.values()) bs.sort((a, b) => (b.boost || 0) - (a.boost || 0) || a.id - b.id)
   const caps = new Map([...groups].map(([key, bs]) => [key, bs.reduce((n, b) => n + vacancies[b.id], 0)]))
   const quotas = s.quotas || {}
-  const budget = (key) => Math.max(0, Math.min(caps.get(key), quotas[key] == null ? caps.get(key) : Math.floor(quotas[key])))
-  // Fields are filled largest-requested first (more workers = higher priority), then in the default field order.
+  // Emergency priority: when food is short or people are starving, Food gets every worker it can and is
+  // filled before every other field (ignoring manual quotas); when people are sick and a Clinic/Hospital
+  // stands ready, Civic is boosted the same way. Otherwise fields are filled largest-requested first.
+  const pantry = meals(stock(s)),
+    starving =
+      (caps.get('Food') || 0) > 0 &&
+      (pantry < Math.max(2, s.people.length * 1.5) || s.people.some((p) => !p.baby && s.time > p.meal + 2)),
+    care = list.some((b) => ready(b) && ['clinic', 'hospital'].includes(b.type)),
+    sick = care && s.people.some((p) => p.sick)
+  const emergency = (key) => (starving && key === 'Food' ? 3 : 0) + (sick && key === 'Civic' ? 2 : 0)
+  s.emergency = { food: starving, health: sick }
+  const budget = (key) => {
+    const cap = caps.get(key) || 0
+    if ((starving && key === 'Food') || (sick && key === 'Civic')) return cap
+    return Math.max(0, Math.min(cap, quotas[key] == null ? cap : Math.floor(quotas[key])))
+  }
   const keys = [...groups.keys()].sort((a, b) => {
+    const ea = emergency(a),
+      eb = emergency(b)
+    if (ea !== eb) return eb - ea
     const qa = quotas[a] == null ? -1 : quotas[a],
       qb = quotas[b] == null ? -1 : quotas[b]
     return qa !== qb ? qb - qa : priorities.indexOf(a) - priorities.indexOf(b)
@@ -275,6 +341,7 @@ function eat(s, p, dt) {
     record(s, k, -1)
     p.lastFood = k
     p.meal = s.time + rules.meal
+    p.starving = false
     p.kitchen = 0
   }
   return true
@@ -329,6 +396,8 @@ function firefight(s, p, b, dt) {
     p.dest = null
   }
 }
+// Is there room anywhere for the goods a villager is carrying? (Storage can be full.)
+const storageRoom = (s, p) => Object.keys(p.cargo).some((k) => stores(s).some((b) => accepts(b, k) && count(b.stock) < capacity(b)))
 // Natural growth: a household with two adults, a free bed, decent morale and food may welcome a baby.
 export function baby(s, home) {
   const p = resident(s)
@@ -355,7 +424,8 @@ export function population(s, dt) {
     if (p.hp <= 0 || p.guard || p.archer) continue
     const home = s.buildings[p.home],
       job = s.buildings[p.job]
-    if (!p.baby && s.time > p.meal + 12) p.hp -= dt * 1.15
+    // Starvation wears people down slowly (about five minutes from full health) so a food emergency can be fixed.
+    if (!p.baby && s.time > p.meal + 12) p.hp -= dt * 0.32
     // Firefighting: up to a few villagers per blaze drop what they are doing and fetch water.
     if (p.fireJob && !burning.some((b) => b.id === p.fireJob)) {
       p.fireJob = 0
@@ -407,20 +477,31 @@ export function population(s, dt) {
       continue
     }
     if (job && !job.paused && p.builder === !!job.work) labor(s, p, job, dt)
-    else if (count(p.cargo)) deliver(s, p, dt)
+    else if (count(p.cargo) && storageRoom(s, p)) deliver(s, p, dt)
     else if (p.job) {
       p.status = 'Available'
       const dest = home || keep
       walk(s, p, entrances(s, dest), `idle${dest.id}`, dt)
     } else {
-      // Villagers without a job are Idle: they stroll between the Keep doors while waiting for work.
+      // Villagers without a job are Idle: they wander around the Keep and their home instead of standing still.
       p.status = 'Idle'
-      const doors = entrances(s, keep)
-      if (doors.length) {
-        const door = doors[(Math.floor((s.time + p.id * 3) / 5) + p.id) % doors.length]
-        if (route(s, p.i, [door])) walk(s, p, [door], `idle${door}`, dt)
-        else walk(s, p, doors, 'idlekeep', dt)
+      const bucket = Math.floor((s.time + p.id * 3) / 6)
+      if (p.idleBucket !== bucket) {
+        p.idleBucket = bucket
+        const centre = home || keep,
+          cx = X(centre.i),
+          cz = Z(centre.i)
+        p.idleSpot = null
+        for (let k = 0; k < 6 && p.idleSpot == null; k++) {
+          const h = Math.imul(p.id * 7919 + bucket * 104729 + k * 15485863, 2654435761) >>> 0
+          const dx = ((h & 0xffff) % 17) - 8,
+            dz = (((h >>> 16) & 0xffff) % 17) - 8
+          const j = index(cx + dx, cz + dz)
+          if (j >= 0 && passable(s, j) && route(s, p.i, [j])) p.idleSpot = j
+        }
       }
+      if (p.idleSpot != null) walk(s, p, [p.idleSpot], `stroll${p.idleSpot}`, dt)
+      else if (entrances(s, keep).length) walk(s, p, entrances(s, keep), 'idlekeep', dt)
     }
   }
   const dead = s.people.filter((p) => p.hp <= 0)
@@ -441,7 +522,8 @@ export function population(s, dt) {
       if (!ready(h) || !book[h.type].beds) continue
       if (s.people.filter((p) => p.home === h.id).length < 2) continue
       if (s.people.filter((p) => p.home === h.id).length >= book[h.type].beds * h.level) continue
-      if (s.joy < rules.birthJoy || total <= s.people.length * 2) continue
+      // Only welcome a baby when the stores hold a real surplus (about four meals per resident).
+      if (s.joy < rules.birthJoy || total <= s.people.length * 4) continue
       if (h.lastBirth != null && s.time - h.lastBirth < rules.birth) continue
       baby(s, h)
     }
@@ -459,7 +541,7 @@ export function population(s, dt) {
     s.visitors = { visitors, settled, reason }
     log(s, `Festival ended. ${settled} of ${visitors} visitors stayed.${reason}`)
   } else if (s.time > 0 && s.time % rules.arrival === 0) {
-    if (entrances(s, keep).length && beds(s) > s.people.length && meals(stock(s)) > s.people.length * 2) {
+    if (entrances(s, keep).length && beds(s) > s.people.length && meals(stock(s)) > s.people.length * 4) {
       const n = 2 + Math.floor(Math.max(0, s.joy) / 18) + Math.floor(random(s) * 3)
       s.guests.push({ n, until: s.time + rules.visit })
     }
@@ -472,7 +554,7 @@ export function population(s, dt) {
     }
     s.guests.splice(g, 1)
     const happy = s.joy >= rules.visitJoy,
-      room = happy ? Math.max(0, Math.min(guest.n, beds(s) - s.people.length, meals(stock(s)) - s.people.length * 2)) : 0
+      room = happy ? Math.max(0, Math.min(guest.n, beds(s) - s.people.length, meals(stock(s)) - s.people.length * 3)) : 0
     for (let i = 0; i < room; i++) resident(s)
     if (room) assign(s)
     const reason = room === guest.n ? '' : !happy ? ' They did not enjoy their stay.' : beds(s) <= s.people.length ? ' No spare beds.' : ' Not enough food.'

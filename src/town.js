@@ -286,6 +286,17 @@ export function place(s, type, i, rot = 0, initial = false) {
     burials: 0,
   }
   for (const j of area) s.tiles[j].b = id
+  // Anyone standing on the new plot simply steps out to the nearest open tile beside it.
+  const out = [...new Set(area.flatMap(neighbors))].filter((j) => j >= 0 && !area.includes(j) && passable(s, j))
+  if (out.length)
+    for (const p of [...(s.people || []), ...(s.enemies || [])])
+      if (area.includes(p.i)) {
+        p.i = out[(p.id || 0) % out.length]
+        p.path = null
+        p.dest = null
+        p.step = 0
+        p.retry = 0
+      }
   s.buildings[id] = b
   if (type === 'keep') s.capital = area[4]
   s.revision++

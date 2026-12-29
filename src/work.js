@@ -128,14 +128,21 @@ function safePlanting(s, i) {
   s.tiles[i].kind = 'grass'
   return connected
 }
+// True when at least one of the cargo goods has a store that accepts it and still has room.
+function canStore(s, p) {
+  return Object.keys(p.cargo).some((k) => stores(s).some((b) => accepts(b, k) && count(b.stock) < capacity(b)))
+}
 export function labor(s, p, b, dt) {
   const d = book[b.type]
   if (p.returning) {
     if (count(p.cargo)) {
-      deliver(s, p, dt)
-      return
-    }
-    p.returning = false
+      // Storage full: go back to work and try delivering again later instead of standing there forever.
+      if (canStore(s, p)) {
+        deliver(s, p, dt)
+        return
+      }
+      p.returning = false
+    } else p.returning = false
   }
   if (b.work) return construct(s, p, b, dt)
   for (const [k, n] of Object.entries(d.input || {})) {

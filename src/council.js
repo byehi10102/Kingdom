@@ -166,8 +166,8 @@ export function council(s) {
       bonus += serviceJoy(s, b)
     }
     const diet = variety(s, p)
-    if (p.sick && random(s) < (care ? 0.27 : 0.005 + 0.002 * diet)) p.sick = false
-    if (p.sick) p.hp -= 0.8
+    if (p.sick && random(s) < (care ? 0.32 : 0.01 + 0.004 * diet)) p.sick = false
+    if (p.sick) p.hp -= 0.4
     else if (s.time < p.meal) p.hp = Math.min(100, p.hp + (care ? 1.6 : 0.12))
     if (plague && !p.sick && !care && random(s) < ((clean ? 0.00004 : 0.0003) * (n > 24 ? 2 : 1)) / (diet || 1))
       p.sick = true
