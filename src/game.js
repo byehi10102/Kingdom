@@ -17,11 +17,10 @@ import {
   hasTreasury,
 } from './town.js'
 import { index, random, distance, cells, neighbors, N, X, Z, SHOAL_MAX } from './world.js'
-import { rules, book, modeName, foes } from './catalog.js'
+import { rules, book, modeName, foes, food } from './catalog.js'
 import { combat, raid } from './combat.js'
 import { council } from './council.js'
 import { route } from './routes.js'
-import { yearEnd } from './work.js'
 
 export function game(seed, mode = 'Summon', woods, pioneer = false) {
   const s = start(seed, mode, woods, pioneer)
@@ -220,12 +219,29 @@ function neighbor(s) {
     r.grain -= 6 - deposit(s, 'grain', 6)
   }
 }
+// Heavy rain floods coastal farms (within 2 tiles of water) and washes out the crop growing in the field.
+// Orchards never flood. Returns how many farms lost a growing crop.
+export function floodFarms(s) {
+  const risk = s.weather === 'Storm' ? rules.flood : rules.flood * 0.4
+  let washed = 0
+  for (const b of all(s)) {
+    if (b.type !== 'farm' || !ready(b) || b.paused) continue
+    if (!nearby(s, b.i, 2, (t) => !t.h).length) continue
+    if (random(s) < risk) {
+      if (b.progress > 0) washed++
+      b.progress = 0
+    }
+  }
+  if (washed) log(s, `Flood water washed out ${washed === 1 ? 'a coastal Farm' : `${washed} coastal Farms`}.`)
+  return washed
+}
 export function weather(s) {
   const list = all(s),
     pick = (a) => a[Math.floor(random(s) * a.length)]
   if (s.time % 90 === 0) {
     s.weather = pick(['Clear', 'Clear', 'Drought', 'Rain', 'Storm'])
     log(s, `${s.weather} over the bay.`)
+    if (s.weather === 'Rain' || s.weather === 'Storm') floodFarms(s)
     // Lightning fires only start once the settlement is big enough for disasters to be in play.
     if (s.weather === 'Storm' && rules.danger[s.mode] && (s.peak || 0) >= rules.threatAt) {
       const b = pick(list.filter((b) => ready(b) && !book[b.type].pass))
@@ -269,6 +285,19 @@ export function weather(s) {
       if (b.hp <= 0) remove(s, b, true)
     }
 }
+// Advance the simulation by one rendered frame of `dt` real seconds at the chosen speed (0 pause, 1, 2, 4).
+// Every part of the game — walking, harvesting, building, fires, seasons — runs on the same fixed ticks, so
+// 4× gives four times the normal simulation: resources arrive and buildings finish four times as fast.
+// Returns the leftover time (under one tick) that the renderer uses to smooth motion between ticks.
+export function step(s, accum, speed, dt) {
+  if (s.founding || s.lost) return 0
+  accum += dt * speed
+  while (accum >= rules.tick) {
+    tick(s)
+    accum -= rules.tick
+  }
+  return accum
+}
 export function tick(s) {
   if (s.lost || s.founding) return
   s.time += rules.tick
@@ -277,24 +306,30 @@ export function tick(s) {
     s.season = season
     s.land++
     const label = ['Spring', 'Summer', 'Autumn', 'Winter'][season % 4]
-    if (label === 'Winter') {
+    if (label === 'Spring' && season > 0) {
+      // Winter's end, and the end of the food year. Food keeps forever in a typed store (granary, produce
+      // storage, fishery, butcher, fishmonger, stockpile, market, tavern larder) or a home pantry, but half
+      // of any food left in a general store (Keep, Storehouse) is lost to exposure.
       let lost = 0
       for (const b of stores(s)) {
         if (book[b.type].accepts) continue
-        for (const k of ['grain', 'fruit']) {
-          const n = Math.floor((b.stock[k] || 0) * rules.winterLoss)
+        for (const k of food) {
+          const n = Math.round((b.stock[k] || 0) * rules.exposure)
           if (n) {
             b.stock[k] -= n
             lost += n
             record(s, k, -n)
+            if (s.yearBook) s.yearBook.exposure = (s.yearBook.exposure || 0) + n
           }
         }
       }
       s.winterLoss = lost
-      if (lost) log(s, `${lost} grain and fruit spoiled in general stores.`)
+      if (lost)
+        log(s, `${lost} food spoiled from exposure in general stores. Keep food in granaries, produce storage, markets, taverns or home pantries over winter.`)
+      // Turn the yearly food books so the Food supply report can show last year's produced / eaten / exposure.
+      s.lastYear = s.yearBook || { made: {}, used: {}, eaten: 0, exposure: 0 }
+      s.yearBook = { made: {}, used: {}, eaten: 0, exposure: 0 }
     }
-    // End of the year: staffed farms and orchards pay their big yearly bonus harvest.
-    if (season > 0 && season % 4 === 0) yearEnd(s)
     log(s, `${label} begins.`)
   }
   population(s, rules.tick)
@@ -332,6 +367,8 @@ export function restore(text) {
       }
     s.corpses ??= []
     s.guests ??= []
+    s.yearBook ??= { made: {}, used: {}, eaten: 0, exposure: 0 }
+    s.lastYear ??= null
     if (!Array.isArray(s.shoals)) s.shoals = s.tiles.map((t, i) => (t.kind === 'shoal' ? i : -1)).filter((i) => i >= 0)
     s.festival ??= 0
     s.season ??= Math.floor(s.time / rules.season)

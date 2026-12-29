@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { game, tick } from '../src/game.js'
-import { all, invalid, place, build } from '../src/town.js'
-import { assign, crewMax, crewTarget, adjustCrew, adjustSector, autofillJobs, sectorInfo, workforce } from '../src/people.js'
+import { game, tick, step } from '../src/game.js'
+import { all, invalid, place, build, stock } from '../src/town.js'
+import { assign, crewMax, crewTarget, adjustCrew, adjustSector, autofillJobs, sectorInfo, workforce, population, resident } from '../src/people.js'
+import { index } from '../src/world.js'
+import { rules } from '../src/catalog.js'
 
 const field = (s, key) => sectorInfo(s).find((r) => r.key === key)
 const idle = (s) => s.people.filter((p) => !p.job && !p.baby).length
@@ -194,4 +196,67 @@ test('quarries and mines need an adjacent deposit; woodcutters and foresters nee
   assert(woodBad >= 0 && woodGood >= 0)
   assert.match(invalid(s, 'nursery', woodBad), /grove/)
   assert(place(s, 'logger', woodGood))
+})
+
+test('4× speed runs the whole simulation four times as fast, not just walking', () => {
+  const make = () => game(71, 'Paxlon')
+  const a = make(),
+    b = make(),
+    c = make()
+  const run = (s, speed, real) => {
+    let acc = 0
+    for (let n = 0; n < Math.round(real / 0.25); n++) acc = step(s, acc, speed, 0.25)
+    return acc
+  }
+  run(a, 1, 12)
+  run(b, 4, 12)
+  run(c, 1, 48)
+  assert.equal(a.time, 12, 'twelve real seconds at 1× is twelve game seconds')
+  assert.equal(b.time, 48, 'twelve real seconds at 4× is forty-eight game seconds')
+  assert.equal(c.time, 48)
+  // Twelve fast seconds run exactly the same ticks as forty-eight normal seconds: resources, building and walking all scale.
+  assert.deepEqual(JSON.parse(JSON.stringify(b)), JSON.parse(JSON.stringify(c)))
+  const made = (s) => Object.values(s.flow.made).reduce((n, v) => n + v, 0)
+  assert(made(a) > 0 && made(b) > made(a), 'the 4× town produced more resources in the same real time')
+  // Pause runs no ticks at all.
+  const d = make()
+  run(d, 0, 6)
+  assert.equal(d.time, 0, 'pause runs no ticks')
+})
+
+test('a newcomer is counted in the job totals at once and can be put to work', () => {
+  const s = game(71, 'Paxlon')
+  for (const p of s.people) p.meal = 99999
+  // A finished cottage adds free beds; happy visitors settle in and become new residents.
+  const site = place(s, 'cottage', index(34, 35), 0, false)
+  assert(site)
+  build(s, site, 100)
+  s.time = rules.arrival
+  population(s, 0.25)
+  const group = s.guests[0]
+  assert(group && group.n >= 2)
+  s.joy = 90
+  s.time = group.until + 0.25
+  const before = s.people.length
+  population(s, 0.25)
+  assert(s.people.length > before, 'the visitors stayed')
+  assert(workforce(s) > 10, 'the grown newcomers count as workers')
+  assert.equal(workforce(s), s.people.filter((p) => !p.baby && !p.guard && !p.archer).length, 'every grown newcomer counts')
+  const staffed = () => sectorInfo(s).reduce((n, r) => n + r.staff, 0)
+  assert.equal(staffed() + idle(s), workforce(s), 'the job totals add up with the newcomers')
+  assert(staffed() <= workforce(s) && idle(s) === workforce(s) - staffed())
+  // With manual field counts, an unassigned arrival stays in the Idle count and + puts a worker into that field.
+  s.quotas = { Timber: 0, Food: 0, Defense: 0, Industry: 0, Civic: 0, Construction: 0 }
+  assign(s)
+  assert.equal(idle(s), workforce(s))
+  const prior = workforce(s)
+  resident(s)
+  const workers = workforce(s)
+  assert.equal(workers, prior + 1, 'the unassigned newcomer is counted in the workforce at once')
+  const food = sectorInfo(s).find((r) => r.key === 'Food')
+  assert(food && food.staff === 0 && food.cap > 0)
+  assert(adjustSector(s, 'Food', 1), 'pressing + on Food takes the new worker')
+  assert.equal(sectorInfo(s).find((r) => r.key === 'Food').staff, 1)
+  assert.equal(idle(s), workers - 1)
+  assert.equal(staffed() + idle(s), workers, 'one worker moved from Idle to Working')
 })

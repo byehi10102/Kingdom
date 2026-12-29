@@ -83,7 +83,7 @@ test('food report stays healthy in winter when the stores are full', () => {
 })
 test('first harvest uses granary while shared storage remains available', () => {
   const s = start()
-  for (let i = 1; i < 120; i++) {
+  for (let i = 1; i < 700; i++) {
     s.time = i / 4
     population(s, 0.25)
     if (i % 4 === 0) council(s)

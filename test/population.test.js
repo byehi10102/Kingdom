@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { game, tick, found } from '../src/game.js'
 import { place, all, remove, build, invalid, soil, stock } from '../src/town.js'
-import { beds, population, assign, resident, adjustCrew, recruit } from '../src/people.js'
+import { beds, population, assign, resident, adjustCrew, recruit, pantryTotal, pantryCap } from '../src/people.js'
 import { council } from '../src/council.js'
 import { rules } from '../src/catalog.js'
 import { index, neighbors } from '../src/world.js'
@@ -149,10 +149,15 @@ test('idle villagers with a home rest inside it instead of walking around', () =
   for (const [p, i] of before)
     if (p.status === 'Idle') assert(p.insideHome && p.i === i, 'idle residents do not wander the map')
   assert(before.filter(([p]) => p.status === 'Idle').length >= 4)
-  // They come back out for food and for a new job.
-  resting[0].meal = s.time - 1
-  tick(s)
-  assert.equal(resting[0].insideHome, false, 'an idle resident leaves the house for a meal')
+  // A due meal comes from the home pantry, so an idle resident with food at home eats without leaving the house.
+  const eater = resting.find((p) => p.home && pantryTotal(s.buildings[p.home]) > pantryCap(s.buildings[p.home]) / 2)
+  assert(eater, 'at least one resting resident has a well-stocked pantry')
+  const eaterHome = s.buildings[eater.home],
+    had = pantryTotal(eaterHome)
+  eater.meal = s.time - 1
+  for (let i = 0; i < 8; i++) tick(s)
+  assert.equal(pantryTotal(eaterHome), had - 1, 'a due meal takes one food from the home pantry')
+  assert.equal(eater.insideHome, true, 'idle residents eat at home and stay inside')
   const quarry = all(s).find((b) => b.type === 'quarry')
   assert(adjustCrew(s, quarry, 1))
   const worker = s.people.find((p) => p.job === quarry.id)
@@ -171,7 +176,10 @@ test('idle villagers with a home rest inside it instead of walking around', () =
   assert.equal(guard.insideHome, false)
   // An idle resident with no food shows as Hungry instead of Idle.
   s.people.push({ id: 9001, name: 'Test', i: s.people[0].i, hp: 100, home: guard.home || s.people[0].home, job: 0, meal: s.time - 5, cargo: {}, status: 'Idle', sick: false, insideHome: true })
-  for (const b of all(s)) b.stock = {}
+  for (const b of all(s)) {
+    b.stock = {}
+    if (b.pantry) b.pantry = {}
+  }
   tick(s)
   const hungry = s.people.find((p) => p.id === 9001)
   assert.equal(hungry.status, 'Hungry')

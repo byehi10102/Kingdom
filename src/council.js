@@ -1,7 +1,7 @@
-import { book, rules } from './catalog.js'
+import { book, rules, food } from './catalog.js'
 import { all, ready, deposit, stock, log, spend, hasTreasury, irrigation, soil, stores, capacity, count } from './town.js'
 import { distance, random, neighbors } from './world.js'
-import { meals, enlisted, variety, resident, crewMax } from './people.js'
+import { meals, enlisted, variety, resident, crewMax, assign, pantryMeals, pantryTotal, foodReserve } from './people.js'
 // Settlement titles follow the original game's progression: Quiet Hamlet, Small Village, Burgeoning Town,
 // Bustling City, then the larger kingdom titles. Upper thresholds are Tidehold's pacing.
 export const tiers = [
@@ -60,10 +60,12 @@ export function neighborhood(s, b, list = all(s)) {
   return { street, neighbor, smoke, warm, bonus: 4 * street + 4 * neighbor + 5 * warm - 6 * smoke }
 }
 // Why food is low and what to do about it. Advice only: it never changes jobs, quotas or production.
+// Food is counted per year, as in Kingdoms and Castles: every resident eats 1 food a year from their home
+// pantry, taverns eat 14 a year (large taverns 28), and half of any food left in general stores (Keep,
+// Storehouse) spoils at winter's end. Plan for 1.25x the yearly need in steady state and 1.5x while growing.
 export function foodReport(s) {
   const t = stock(s),
     eater = s.people.filter((p) => !p.baby).length,
-    have = meals(t),
     list = all(s),
     cooked = ['farm', 'orchard', 'fishery', 'bakery', 'sty', 'butcher', 'fishmonger'],
     places = list.filter((b) => cooked.includes(b.type)),
@@ -71,9 +73,21 @@ export function foodReport(s) {
     staffed = active.filter((b) => !crewMax(b) || b.staff > 0),
     reasons = [],
     advice = [],
-    low = eater > 0 && have < Math.max(2, eater * 1.5),
+    storeFood = meals(t),
+    pantryFood = pantryMeals(s),
+    have = storeFood + pantryFood,
+    taverns = list
+      .filter((b) => ready(b) && book[b.type].annualFood && !b.paused && b.staff > 0)
+      .reduce((n, b) => n + book[b.type].annualFood, 0),
+    need = eater + taverns,
+    years = need ? have / need : 0,
+    low = need > 0 && have < need * 0.75,
     winter = Math.floor(s.time / rules.season) % 4 === 3,
-    idle = s.people.filter((p) => !p.job && !enlisted(p) && !p.baby).length
+    idle = s.people.filter((p) => !p.job && !enlisted(p) && !p.baby).length,
+    year = s.lastYear || s.yearBook || { made: {}, eaten: 0, exposure: 0 },
+    produced = food.reduce((n, k) => n + (year.made?.[k] || 0), 0),
+    eaten = year.eaten || 0,
+    exposure = year.exposure || 0
   const add = (r, a) => {
     if (r && !reasons.includes(r)) reasons.push(r)
     if (a && !advice.includes(a)) advice.push(a)
@@ -89,7 +103,11 @@ export function foodReport(s) {
       `Open Job Priority (J) and press + on Food to put workers into those buildings.${idle ? ` ${idle} worker${idle === 1 ? ' is' : 's are'} idle.` : ''}`,
     )
   if (places.length && !staffed.length) add('No food building is producing right now.', 'Put workers on Food in Job Priority (J) — jobs are never locked.')
-  if (winter) add('It is winter: farms and orchards are fallow until spring.', 'Before next winter, keep grain in a Granary and fruit in Produce Storage so it does not spoil, and bake bread from stored grain.')
+  if (winter)
+    add(
+      'It is winter: farms and orchards are fallow until spring.',
+      'Before winter ends, move food into a granary, produce storage, market, tavern or home pantry: half of any food left in the Keep or Storehouse spoils from exposure.',
+    )
   const farms = active.filter((b) => b.type === 'farm'),
     dry = farms.filter((b) => b.area.some((i) => !soil(s, i)))
   if (dry.length) add(`${dry.length} farm${dry.length === 1 ? ' sits' : 's sit'} on barren soil and cannot grow.`, 'Dig a Well within 5 tiles of those farms, or build a Reservoir or Noria nearby.')
@@ -108,24 +126,59 @@ export function foodReport(s) {
   else if (huts.some((b) => b.source != null && s.tiles[b.source]?.kind === 'shoal' && s.tiles[b.source].left <= 0)) add('Nearby fish shoals are overfished.', 'Wait for shoals to recover, build another Fishing Hut at a different shoal, or add Swineherds for meat.')
   const room = stores(s).reduce((n, b) => n + capacity(b) - count(b.stock), 0)
   if (room <= 0) add('Every store is full, so new harvests have nowhere to go.', 'Build a Granary, Produce Storage, Storehouse or Stockpile.')
-  if (eater > 0 && have < eater) {
-    add(`Only ${have} meal${have === 1 ? '' : 's'} are stored for ${eater} residents — less than one meal each.`, 'Open Food buildings and add a Farm, Orchard or Fishing Hut; a Baker turns wheat into 5 bread per batch.')
-  } else if (eater > 0 && have < eater * 1.5) add(`Stored meals are low: ${have} for ${eater} residents.`, 'Add another food building before the stores run empty.')
-  // The report is only a low-food alarm when stored meals really are short; winter or one unmanned
+  const emptyHomes = list.filter((b) => ready(b) && book[b.type].pantry && b.residents > 0 && pantryTotal(b) === 0)
+  if (emptyHomes.length)
+    add(
+      `${emptyHomes.length} lived-in home${emptyHomes.length === 1 ? ' has' : 's have'} an empty pantry, so their residents go hungry.`,
+      `Heads of household fetch food from stores within ${rules.fetchRadius} tiles of home. Build a market or store closer to those homes, and keep grain, fruit, meat or fish in it.`,
+    )
+  if (eater > 0 && have < need * 0.75) {
+    add(
+      `Only ${have} meals are stored in stores and home pantries for ${need} meals a year (${eater} residents${taverns ? ` + ${taverns} for taverns` : ''}).`,
+      'Open Food buildings and add a Farm, Orchard or Fishing Hut; a Baker turns 1 grain into 5 bread and a Butcher or Fishmonger stretches meat and fish.',
+    )
+  } else if (need > 0 && years < 1.25)
+    add(
+      `Food on hand covers ${years.toFixed(1)} years for ${need} meals a year. A growing town should keep about 1.5 years in stores and pantries.`,
+      'Add another food building, and store food in typed stores before winter ends.',
+    )
+  // The report is only a low-food alarm when food on hand really is short; winter or one unmanned
   // building with a full larder stay informational notes.
-  const healthy = !low && !s.people.some((p) => !p.baby && s.time > p.meal + 2)
-  if (healthy) reasons.unshift(`Food supply looks healthy: ${have} meals for ${eater} residents.`)
-  return { have, eater, reasons, advice, low, healthy }
+  const healthy = !low && !s.people.some((p) => !p.baby && s.time > p.meal + 6)
+  if (healthy) reasons.unshift(`Food supply looks healthy: ${have} meals on hand for ${need} a year (${years.toFixed(1)} years of food).`)
+  return { have, storeFood, pantryFood, eater, taverns, need, years, low, healthy, reasons, advice, produced, eaten, exposure }
+}
+// Taverns eat like a household of residents: 14 food a year (7 grain + 7 fruit) each, 28 for a large tavern.
+// They draw from their own larder first, then from the nearest stores. A supplied tavern keeps its ale
+// licence (b.ale) alive while grain and fruit keep arriving; if one runs out, the licence lapses and the
+// tavern stops giving morale until it is supplied again.
+function taverns(s, list) {
+  for (const b of list) {
+    const d = book[b.type]
+    if (!d.annualFood || !operating(b)) continue
+    // b.bar counts food owed per year (14 for a tavern, 28 for a large tavern). A full year's debt waits
+    // for the next delivery and never grows further, so a starved tavern does not hoard a famine debt and
+    // then eat a burst when restocked; overflow from a normal meal is kept, so 14 units are eaten a year.
+    if ((b.bar || 0) < rules.year) b.bar = (b.bar || 0) + d.annualFood
+    if (b.bar < rules.year) continue
+    const k = b.barKind || 'grain'
+    if (!spend(s, { [k]: 1 }, b.i)) continue
+    b.bar -= rules.year
+    b.barKind = k === 'grain' ? 'fruit' : 'grain'
+    b.ale = s.time + 80
+    if (s.yearBook) s.yearBook.eaten = (s.yearBook.eaten || 0) + 1
+  }
 }
 export function council(s) {
-  const list = all(s),
-    services = list.filter(
-      (b) =>
-        book[b.type].joy &&
-        operating(b) &&
-        (!['tavern', 'largetavern'].includes(b.type) || b.ale > s.time) &&
-        (b.type !== 'theatre' && b.type !== 'jousting' ? true : b.active),
-    )
+  const list = all(s)
+  taverns(s, list)
+  const services = list.filter(
+    (b) =>
+      book[b.type].joy &&
+      operating(b) &&
+      (!['tavern', 'largetavern'].includes(b.type) || b.ale > s.time) &&
+      (b.type !== 'theatre' && b.type !== 'jousting' ? true : b.active),
+  )
   const wells = services.filter((b) => b.type === 'well')
   for (const b of list) {
     if (b.type === 'farm')
@@ -149,6 +202,7 @@ export function council(s) {
       if (random(s) < 0.004) {
         e.hp = 0
         resident(s)
+        assign(s)
         log(s, 'The cathedral bells turned a raider from the fight.')
       }
     }
@@ -171,8 +225,7 @@ export function council(s) {
     log(s, `A caretaker laid ${corpse.name || 'a resident'} to rest.`)
   }
   let total = 0
-  const pantry = stock(s),
-    reserve = meals(pantry),
+  const reserve = foodReserve(s),
     n = s.people.length
   if (!hasTreasury(s)) s.tax = 0
   // Milestone title as the settlement grows; driven by peak population so losses never demote it.
@@ -229,7 +282,7 @@ export function council(s) {
     else if (s.time < p.meal) p.hp = Math.min(100, p.hp + (care ? 1.6 : 0.12))
     if (plague && !p.sick && !care && random(s) < ((clean ? 0.00004 : 0.0003) * (n > 24 ? 2 : 1)) / (diet || 1))
       p.sick = true
-    const hunger = s.time > p.meal + 6 ? 36 : reserve < n ? 12 : 0
+    const hunger = s.time > p.meal + 6 ? 36 : reserve < n * 0.5 ? 12 : 0
     // Each mood modifier is tracked so the Town Council can show what is affecting happiness.
     const parts = {
       base: 76,

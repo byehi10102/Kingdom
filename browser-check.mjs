@@ -20,22 +20,25 @@ try {
     throw Error('No clickable point for ' + text)
   }
   // Place the Keep by clicking a tile in the live 3D archipelago; the camera then descends to it.
-  const chooseKeep = async (tx, tz) => {
+  // `pick` selects one of the non-home large islands (0 = largest) from the rolled map.
+  const chooseKeep = async (pick = 0) => {
     await page.waitForFunction(() => window.__tidehold.ui.choosing === true, null, { timeout: 10000 })
-    const site = await page.evaluate(async ({ tx, tz }) => {
+    const site = await page.evaluate(async (pick) => {
       const { invalid } = await import('/src/town.js')
       const { X, Z } = await import('/src/world.js')
       const s = window.__tidehold.state
+      const big = s.isles.map((c, k) => ({ ...c, k })).filter((c) => c.r >= 18 && c.k !== 0).sort((a, b) => b.r - a.r)
+      const c = big[pick % big.length]
       let best = -1, bd = 1e9
       for (let i = 0; i < s.tiles.length; i++) {
         if (invalid(s, 'keep', i)) continue
-        const d = Math.hypot(X(i) - tx, Z(i) - tz)
+        const d = Math.hypot(X(i) - c.cx, Z(i) - c.cz)
         if (d < bd) { bd = d; best = i }
       }
       const x = X(best), z = Z(best)
       window.__tidehold.view.setPose({ x, z, zoom: 13, tilt: 0.8, angle: 0.56 })
-      return { i: best, x, z }
-    }, { tx, tz })
+      return { i: best, x, z, island: c }
+    }, pick)
     await page.waitForTimeout(200)
     const pos = await page.evaluate((site) => window.__tidehold.view.project(site.x, 0.32, site.z), site)
     await page.mouse.move(pos[0], pos[1])
@@ -83,15 +86,15 @@ try {
   assert.equal(await page.evaluate(() => window.__tidehold.ui.choosing), false)
   assert.equal(await page.inputValue('#kingdom'), 'Alderwatch')
   await click('startworld')
-  // Settle on the large eastern island, not the default home island, to prove every island is playable.
-  await chooseKeep(146, 50)
+  // Settle on a rolled large island, not the home island, to prove every island is playable.
+  const first = await chooseKeep(0)
   const founded = await page.evaluate(() => {
     const s = window.__tidehold.state, keep = Object.values(s.buildings).find((b) => b.type === 'keep')
     return { kingdom: s.kingdom, mode: s.mode, keepWork: keep?.work, keep: keep && { x: keep.i % 192, z: Math.floor(keep.i / 192) }, people: s.people.length, housed: s.people.filter((p) => p.home).length, speed: window.__tidehold.ui.speed, buildings: Object.keys(s.buildings).length, reason: window.__tidehold.ui.reason }
   })
   assert.equal(founded.kingdom, 'Alderwatch')
   assert.equal(founded.mode, 'Paxlon')
-  assert(founded.keep.x >= 110 && founded.keep.x <= 182 && founded.keep.z >= 14 && founded.keep.z <= 86, 'Keep should sit on the eastern island')
+  assert(Math.hypot(founded.keep.x - first.island.cx, founded.keep.z - first.island.cz) <= first.island.r * 1.4 + 5, 'Keep should sit on the chosen large island')
   assert(founded.keepWork > 0, 'Keep must still be under construction at landfall')
   assert.equal(founded.people, 5)
   assert.equal(founded.housed, 0, 'settlers arrive without homes')
@@ -123,18 +126,19 @@ try {
   assert(Math.hypot(markerB.x - markerA.x, markerB.y - markerA.y) > 2, 'homeless marker should follow the villager between tiles')
   await page.evaluate(() => { const p = window.__tidehold.state.people.find((v) => !v.home); p.path = []; p.step = 0 })
 
-  // Job priority and workplace crew controls (Keep is a construction workplace).
-  await page.keyboard.press('j'); await expectText('#side', 'Workplaces')
-  const minusBtn = page.locator('#side [data-act^="crew:-:"]:not([disabled])').first()
-  const crewAct = await minusBtn.getAttribute('data-act'), crewId = +crewAct.split(':')[2]
-  // Construction has no crew cap: all five settlers build, − takes the crew to 4 and + puts it back to 5.
+  // Job priority is a simple field list only: People / Workers / Working / Idle, field − / + rows, no workplace list.
+  await page.keyboard.press('j'); await expectText('#side', 'Fields')
+  const jobText = await page.locator('#side').textContent()
+  assert(!/Workplaces/.test(jobText), 'Job priority should list fields only')
+  for (const word of ['People', 'Workers', 'Working', 'Idle', 'Construction']) assert(jobText.includes(word), 'Job priority should show ' + word)
+  // Construction has no crew cap: all five settlers build, − takes the field to 4 and + puts it back to 5.
   assert.equal(await page.evaluate(() => window.__tidehold.state.people.filter((p) => p.job).length), 5)
-  await minusBtn.click(); await page.waitForTimeout(120)
-  assert.equal(await page.evaluate((id) => window.__tidehold.state.buildings[id].limit, crewId), 4)
-  await page.locator(`#side [data-act="crew:+:${crewId}"]`).click(); await page.waitForTimeout(120)
-  assert.equal(await page.evaluate((id) => window.__tidehold.state.buildings[id].limit, crewId), 5)
+  await click('sector:-:Construction'); await page.waitForTimeout(120)
+  assert.equal(await page.evaluate(() => window.__tidehold.state.people.filter((p) => p.job).length), 4)
+  await click('sector:+:Construction'); await page.waitForTimeout(120)
+  assert.equal(await page.evaluate(() => window.__tidehold.state.people.filter((p) => p.job).length), 5)
   await click('autofill'); await page.waitForTimeout(100)
-  assert((await page.evaluate((id) => window.__tidehold.state.buildings[id].limit ?? null, crewId)) === null)
+  assert.deepEqual(await page.evaluate(() => window.__tidehold.state.quotas), {})
   await click('close')
 
   // A road can be placed on any open land next to the Keep; roads only make walking faster.
@@ -263,13 +267,13 @@ try {
   await page.selectOption('#mode', 'Summon')
   await page.fill('#worldseed', '512')
   await click('startworld')
-  await chooseKeep(140, 146)
+  const second = await chooseKeep(1)
   await expectText('#goods', 'Job Priority')
   await expectText('#title', 'Misthold')
   assert.equal(await page.locator('#goods .kc-total b').textContent(), '5')
   const secondKeep = await page.evaluate(() => { const k = Object.values(window.__tidehold.state.buildings).find((b) => b.type === 'keep'); return { x: k.i % 192, z: Math.floor(k.i / 192) } })
-  assert(secondKeep.x >= 104 && secondKeep.x <= 178 && secondKeep.z >= 108 && secondKeep.z <= 186, 'second Keep should sit on the south-eastern island')
-  await page.keyboard.press('j'); await expectText('#side', 'Total people'); await click('sector:-:Construction'); await click('sector:+:Construction'); await click('close')
+  assert(Math.hypot(secondKeep.x - second.island.cx, secondKeep.z - second.island.cz) <= second.island.r * 1.4 + 5, 'second Keep should sit on another rolled large island')
+  await page.keyboard.press('j'); await expectText('#side', 'Fields'); await click('sector:-:Construction'); await click('sector:+:Construction'); await click('close')
   await page.keyboard.press('x'); await expectText('#hint', 'Fell tree'); await page.keyboard.press('Escape')
   await click('menu'); await click('load'); await click('restore')
   await expectText('#clock', 'Paxlon')
@@ -280,5 +284,5 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   await click('group:Industry'); await expectText('#tray', 'Quarry')
   assert.deepEqual(errors, [])
-  console.log('Chrome passed: main menu, new game form, real-map Keep picker (WASD/wheel/drag/Esc), landfall on chosen island, unfinished Keep, needs-home/food markers, hovel housing, crew +/− controls, quarry adjacency preview, construction, upgrade, save/new/restore, job priorities, felling order, panels, settings, narrow layout.')
+  console.log('Chrome passed: main menu, new game form, real-map Keep picker (WASD/wheel/drag/Esc), landfall on chosen island, unfinished Keep, needs-home/food markers, hovel housing, field −/+ controls, quarry adjacency preview, construction, upgrade, save/new/restore, job priorities, felling order, panels, settings, narrow layout.')
 } finally { await browser.close() }

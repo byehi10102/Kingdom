@@ -1,10 +1,10 @@
 import { icon, pic, crest } from './icons.js'
-import { rules, goods, groups, book, amounts, describe, foes, fleetPeriod } from './catalog.js'
+import { rules, goods, groups, book, amounts, describe, foes, fleetPeriod, familyOf } from './catalog.js'
 import { X, Z, N, distance } from './world.js'
 import { all, stock, ready, capacity, count, stores, size, hasTreasury, hasBuilding, soilName, reach, revealMap } from './town.js'
-import { meals, beds, occupation, enlisted, variety, crewMax, crewTarget, sectorInfo, workforce } from './people.js'
+import { meals, beds, enlisted, variety, crewMax, crewTarget, sectorInfo, workforce, pantryMeals, pantryTotal, pantryCap } from './people.js'
 import { tier, neighborhood, foodReport } from './council.js'
-import { harvest } from './work.js'
+import { harvest, masterAt } from './work.js'
 import { defended } from './combat.js'
 
 const $ = (id) => document.getElementById(id)
@@ -100,7 +100,7 @@ function ledger(s, t) {
             `<div class="goods"><span>${k}</span><b>${t[k]}</b><b class="green">${f.made[k] || '–'}</b><b>${f.used[k] || '–'}</b>${btn('drop:' + k, '−', 'Discard ' + k, 'tiny', !t[k])}</div>`,
         )
         .join('') +
-      `<hr>${row('Meals available', meals(t))}${row('Last winter’s losses', s.winterLoss || 0)}${row(
+      `<hr>${row('Food on hand', `${meals(t) + pantryMeals(s)} <small>(${meals(t)} in stores · ${pantryMeals(s)} in home pantries)</small>`)}${row('Last winter exposure loss', s.winterLoss || 0)}${row(
         'In transit',
         amounts(
           s.people.reduce((a, p) => {
@@ -122,59 +122,48 @@ function panel(s, u, t) {
     case 'ledger':
       return ledger(s, t)
     case 'jobs': {
+      // Fields only: people counts on top, then one − / + row per field. Single workplaces are managed from
+      // each building's own panel. Everything is read live from the town, so newcomers appear right away.
       const fields = sectorInfo(s)
-      const jobs = all(s).filter((b) => crewMax(b) > 0 && !b.paused)
       const workers = workforce(s)
       const used = fields.reduce((n, r) => n + r.staff, 0)
+      const open = fields.reduce((n, r) => n + Math.max(0, r.cap - r.staff), 0)
       const fieldRows = fields
         .map((r) => {
           const plus = btn(
             'sector:+:' + r.key,
             '+',
-            workers > 0 && r.staff < r.cap ? 'Add one ' + r.key + ' worker (moves a worker from another job if everyone is working)' : 'No more ' + r.key + ' workers can be added',
+            workers > 0 && r.staff < r.cap ? 'Add one ' + r.key + ' worker' : 'No open ' + r.key + ' job slot',
             'tiny',
             workers <= 0 || r.staff >= r.cap,
           )
-          return `<div class="line jobrow job-trade"><span>${r.key}</span><div class="crew"><span class="job-count">${r.staff} / ${r.cap}${r.unlimited ? ' <small>no cap</small>' : ''}</span>${btn('sector:-:' + r.key, '−', 'Remove one ' + r.key + ' worker', 'tiny', r.staff <= 0)}${plus}</div></div>`
+          return `<div class="line jobrow job-trade"><span>${r.key}</span><div class="crew"><span class="job-count">${r.staff}${r.unlimited ? ' <small>no limit</small>' : ` / ${r.cap}`}</span>${btn('sector:-:' + r.key, '−', 'Remove one ' + r.key + ' worker', 'tiny', r.staff <= 0)}${plus}</div></div>`
         })
         .join('')
-      const places = [...jobs]
-        .sort((a, b) => occupation(a).localeCompare(occupation(b)) || a.id - b.id)
-        .map((b) => {
-          const max = crewMax(b),
-            target = crewTarget(b),
-            unlimited = max === Infinity,
-            maxed = !unlimited && target >= max && b.staff >= max
-          const count = unlimited
-            ? `${b.staff} builder${b.staff === 1 ? '' : 's'}${target !== Infinity ? ` <small>target ${target}</small>` : ''}`
-            : `${b.staff} / ${target}${target < max ? ` <small>max ${max}</small>` : ''}`
-          const title = maxed
-            ? 'All job slots are filled'
-            : unlimited
-              ? 'Add a builder (moves a worker from another job if everyone is working)'
-              : 'Add a worker (moves one from another job if everyone is working)'
-          return `<div class="line jobrow"><span>${book[b.type].name}${b.work ? ' site' : ''} <small>#${b.id}</small></span><div class="crew"><span>${count}</span>${btn('crew:-:' + b.id, '−', 'Remove one worker', 'tiny', target <= 0)}${btn('crew:+:' + b.id, '+', title, 'tiny', maxed || workers <= 0)}</div></div>`
-        })
-        .join('')
-      const alert = [
-        s.emergency?.food && 'Food is running low — this is a warning only. Your job counts are not changed.',
-        s.emergency?.health && 'Illness is spreading — a staffed Clinic or Hospital (Civic) can treat the sick.',
-        free > 0 && !s.emergency?.food && 'Some workers are idle because every open job is filled or waiting for supplies. Press + on any workplace to staff it by hand.',
-      ].filter(Boolean)
+      const note = s.emergency?.food
+        ? `<p class="job-alert">Food is low.</p>${btn('food', icon('CircleAlert') + ' Food supply')}`
+        : free > 0 && open > 0
+          ? `<p class="job-alert">${free} idle — press + to give them a job.</p>`
+          : free > 0
+            ? `<p class="job-alert">${free} idle — all jobs are full. Build another workplace.</p>`
+            : ''
       return frame(
         'Job priority',
-        `<div class="job-total"><span>Total people</span><b>${n}</b><span>Workers you can use</span><b>${workers}</b><span>Working</span><b>${used}</b><span>Idle</span><b class="${free ? 'bad' : 'good'}">${free}</b></div><p>You set how many people work each job: press <b>− / +</b> on a field or on one workplace. Buildings limit their own jobs (a Farm has 1, a Forester 3); construction sites have <b>no limit</b> — more builders finish faster. If everyone is already working, adding one worker moves someone out of another job. Auto-staffing fills open jobs fairly and never overrides your counts; it waits to staff a workplace that has nothing to do right now (missing supplies, no reachable deposit, or storage full) until it can work again — press <b>+</b> on that workplace to staff it by hand anyway. Idle workers stay inside their homes. Auto-balance clears every manual count.</p>${alert.map((a) => `<p class="job-alert">${a}</p>`).join('')}${s.emergency?.food ? btn('food', icon('CircleAlert') + ' Why is food low?') : ''}<h3>Fields <small>workers / capacity</small></h3>${fieldRows || '<p>No workplaces yet.</p>'}<h3>Workplaces <small>staff / target</small></h3>${places || '<p>No workplaces yet.</p>'}<div class="job-actions">${btn('autofill', icon('Users') + ' Auto-balance all')}${btn('military', icon('Swords') + ' Guards & archers')}</div>`,
+        `<div class="job-total"><span>People</span><b>${n}</b><span>Workers</span><b>${workers}</b><span>Working</span><b>${used}</b><span>Idle</span><b class="${free ? 'bad' : 'good'}">${free}</b></div>${note}<h3>Fields <small>workers</small></h3>${fieldRows || '<p>No workplaces yet.</p>'}<div class="job-actions">${btn('autofill', icon('Users') + ' Auto-balance')}${btn('military', icon('Swords') + ' Guards & archers')}</div>`,
       )
     }
     case 'food': {
-      const rep = foodReport(s)
+      const rep = foodReport(s),
+        surplus = rep.produced - rep.eaten - rep.exposure
       return frame(
         'Food supply',
-        `<div class="job-total"><span>Meals in store</span><b>${rep.have}</b><span>Mouths to feed</span><b>${rep.eater}</b><span>Per person</span><b class="${rep.have >= rep.eater * 1.5 ? 'good' : 'bad'}">${rep.eater ? (rep.have / rep.eater).toFixed(1) : '–'}</b></div>` +
+        `<div class="job-total"><span>Food on hand</span><b>${rep.have}</b><span>Eaten a year</span><b>${rep.need}</b><span>Years of food</span><b class="${rep.years >= 1.25 ? 'good' : rep.years >= 1 ? '' : 'bad'}">${rep.need ? rep.years.toFixed(1) : '–'}</b></div>` +
+          `<p>Every resident eats <b>1 food a year</b>, a random type from their home pantry. Each tavern eats <b>14 a year</b> (a large tavern 28). Plan for <b>1.25×</b> your yearly need in steady state and <b>1.5×</b> while growing.</p>` +
+          `<div class="job-total"><span>In stores</span><b>${rep.storeFood}</b><span>In pantries</span><b>${rep.pantryFood}</b><span>Taverns eat</span><b>${rep.taverns} / yr</b></div>` +
+          `<p>${s.lastYear ? 'Last year' : 'This year so far'}: produced <b>${rep.produced}</b> · eaten <b>${rep.eaten}</b> · lost to exposure <b class="${rep.exposure ? 'danger' : 'green'}">${rep.exposure}</b> · surplus <b class="${surplus >= 0 ? 'green' : 'danger'}">${surplus}</b>. A new house fills its pantry once: Hovel 6, Cottage 51, Manor 80 (upgrades double the pantry).</p>` +
           (rep.healthy ? `<p>${rep.reasons[0]}</p>` : `<p class="job-alert">Food is running low. Here is why:</p><ul class="food-why">${rep.reasons.map((r) => `<li>${r}</li>`).join('')}</ul>`) +
           (rep.healthy && rep.reasons.length > 1 ? `<h3>Notes</h3><ul class="food-why">${rep.reasons.slice(1).map((r) => `<li>${r}</li>`).join('')}</ul>` : '') +
           (rep.advice.length ? `<h3>${rep.healthy ? 'Good to know' : 'What to do'}</h3><ul class="food-tips">${rep.advice.map((r) => `<li>${r}</li>`).join('')}</ul>` : '') +
-          (s.yearBonus && Object.keys(s.yearBonus).length ? `<p>Last year-end harvest: ${Object.entries(s.yearBonus).map(([k, v]) => `<b>${Math.round(v)} ${k}</b>`).join(', ')} (Farms pay 8× and Orchards 6× a normal harvest every year).</p>` : '') +
           '<p>When stores run low you get a warning only — Tidehold never changes your job counts for you. Change how many people work Food in Job Priority (J).</p>' +
           btn('jobs', icon('Hammer') + ' Job Priority · J') +
           btn('group:Food', icon('Wheat') + ' Open Food buildings'),
@@ -223,14 +212,14 @@ function panel(s, u, t) {
     case 'help':
       return frame(
         'Field guide',
-        `<h3>Settle an island</h3><p>For a fresh start choose Menu → New kingdom. Explore the archipelago and place your Keep on clear ground near trees, dark green soil and pale stone. Press X to mark trees (an axe appears over each marked tree) and J to prioritize work.</p><p>R rotates, Shift repeats and Esc cancels. <b>Drag to build:</b> roads and 1×1 buildings (farms, walls, wells…) are painted along the drag; with X held, drag a box to mark a whole patch of trees for felling. The building menu closes as soon as you pick a building. All islands and their resources are always visible; only <b>Greyhaven’s buildings</b> stay hidden until your Keep, buildings, Outposts, roads or an Exploration Ship have sight of them. The island picker starts zoomed in, so pan to find the island you want; Greyhaven always settles on a large island you did not choose, and islands are flat (no unusable stone blocks). Click a construction site to see its materials (“3 / 5 wood · 2 needed”) and progress bars. <b>Construction has no builder limit:</b> every builder carries their own load and works, so more builders finish faster. Every site shows a timber frame in the exact shape of the finished building — each tower, hall and roof slope gets its own little frame — while roads, farms and orchards use a flat ground frame. <b>Buildings need no road nearby:</b> people can walk anywhere on their island, they simply walk much faster on Roads and Stone Roads — so lay roads for speed, not for permission.</p><h3>Resources</h3><p><b>Wood</b> — cut trees with X (Foresters replant, Woodcutters harvest a grove). Used by almost every building and by charcoal kilns.<br><b>Stone</b> — a Quarry beside pale grey rock. Walls, Keep, churches and industry.<br><b>Iron</b> — an Iron Mine beside rust-brown ore. Forged into tools by a Blacksmith.<br><b>Charcoal</b> — a Charcoal Maker burns wood (1 wood → 2 charcoal); heats homes, feeds Bakers and Blacksmiths.<br><b>Tools</b> — a Blacksmith forges iron + charcoal into tools; they speed up quarries, mines and foresters, equip soldiers and help Butchers and Fishmongers.<br><b>Food</b> — Farms grow wheat (a Baker bakes it into bread) and Orchards give fruit. At the end of each year (every four seasons) every staffed Farm and Orchard brings in a big bonus harvest (8× and 6× a normal batch). Fishing Huts on the shore send a boat to a fish shoal within 10 tiles — shoals teem with little fish and deplete if overfished, and boats shelter in storms — while Fishmongers turn fish + tools into fillets and Swineherds raise pigs (Butchers cut meat). Click the <b>Food</b> count on the HUD, or the low-food alarm, for a report that explains why food is low and recommends what to do.<br><b>Gold</b> — a Treasure Room collects taxes (0–40%), a staffed Dock trades, and Greyhaven pays for gifts.</p><h3>Work and priorities · J</h3><p>Villagers without a job are <b>Idle</b>: housed ones rest inside their home (hidden, so large towns stay fast) and homeless ones wait by the Keep. <b>Job Priority (J)</b> shows Total people, Workers you can use (everyone except children, guards and archers), how many are Working and how many are Idle. You control how many people work each job: press <b>− / +</b> on a field or on one workplace. Buildings limit their own jobs (a Farm has 1, a Forester 3); construction sites have <b>no limit</b>. If everyone is already working, pressing + moves one worker out of another job. Every workplace can be staffed — no job is locked and there is no automatic food or health priority. Auto-staffing fills open jobs fairly across every trade and never overrides your counts; <b>Auto-balance</b> clears manual counts. When food runs low you only get a warning: click it (or the Food count) to see the reason and a recommendation. Villagers head for meals shortly before they are due, so a hungry bubble only appears when food is really missing. A Woodcutter fells trees near its hut and a Forester replants them. Click <b>Happiness</b> or <b>Health</b> to see every modifier; each 1% of tax lowers happiness by 1.</p><p>Quarries and Iron Mines must sit directly beside a deposit. Woodcutters and Foresters need a real grove: three trees within two tiles.</p><h3>Before winter</h3><p>Wheat fields and orchards rest in winter. Protect grain in granaries and fruit in produce stores. Keep homes near wells and away from kiln smoke. A Treasure Room enables taxes.</p><h3>Growth: beds, visitors and babies</h3><p>A house only adds its beds once it is <b>finished</b> (Hovel 5, Cottage 12, Manor 25; upgrades double them). <b>Visitors</b> arrive in groups of 2–9 (more when happy) and look around for ${rules.visit}s; they stay only if they enjoyed the visit — at least ${rules.visitJoy}% happiness — with a spare bed and stored food. <b>Babies</b> are born in finished houses that have two grown residents, a free bed, ${rules.birthJoy}%+ happiness and food; they stay with family and grow into workers after ${Math.round(rules.growUp / rules.day)} days. Aim for spare beds, food and morale above 55% to grow quickly.</p><h3>Wells, fire and water</h3><p>A <b>Well</b> (5 wood, 5 stone) has a <b>limited range of ${book.well.radius} tiles</b>: inside it, homes get clean water (+5 morale and better health), farms survive drought and barren soil counts as fertile, and it is the first water source for fires. A housed villager whose home is outside every Well, Fountain or Large Fountain shows a blue <b>water-drop bubble</b> above their head — build a Well nearby to clear it. Fires spread and burn buildings down unless they are put out. Up to ${rules.fireCrew} villagers drop their work and carry buckets: from a Well covering the fire, or — if no well covers it — they run to the nearest shore for sea water and back. Rain slowly drowns fires (storms do not), and a staffed <b>Fire Brigade</b> puts out fires in its radius at once. Each bucket removes ${rules.bucket} fire.</p><h3>Peaceful opening</h3><p>Raids, lightning fires, marsh fever and natural illness stay away until your settlement has grown to <b>${rules.threatAt} residents</b> (peak). Fleets <b>also wait until you have raised real defences</b> — an Archer Tower, Barracks, Archer School, Ballista or Greek Fire Tower — and you always get a ${rules.raidNotice}-second warning before they land. Build a Well near homes so fires can be put out quickly.</p><h3>Town alarms & hazards</h3><p>Click the top-left alarm to get help: illness starts placing a Clinic or Hospital, unmet demands start a Tavern or Chapel, low food opens the Food supply report with reasons and advice, full stores open the Ledger, and a blocked path removes blocking walls or cancels the unreachable site for free. A few <b>wolves</b> roam forest dens near your Keep and bite villagers who stray too close. Build an <b>Exploration Ship</b> on any coast to reveal Greyhaven buildings within 34 tiles.</p><h3>Controls</h3><p>Drag or WASD to pan · hold Shift and drag (or right-drag) to orbit and tilt · wheel to zoom · Q / E to turn · Home to center · Space to pause · 1 / 2 / 3 for speed. Click the map to travel.</p>${btn('military', 'Coast guard')}`,
+        `<h3>Settle an island</h3><p>For a fresh start choose Menu → New kingdom. Explore the archipelago and place your Keep on clear ground near trees, dark green soil and pale stone. Press X to mark trees (an axe appears over each marked tree) and J to prioritize work.</p><p>R rotates, Shift repeats and Esc cancels. <b>Drag to build:</b> roads and 1×1 buildings (farms, walls, wells…) are painted along the drag; with X held, drag a box to mark a whole patch of trees for felling. The building menu closes as soon as you pick a building. All islands and their resources are always visible; only <b>Greyhaven’s buildings</b> stay hidden until your Keep, buildings, Outposts, roads or an Exploration Ship have sight of them. Every world seed rolls a different archipelago: 3–5 large islands of different sizes and shapes, 6–11 medium islets, and tiny skerries. Each island has its own base tree cover, groves, meadows, and stone or iron outcrops. The island picker starts zoomed in, so pan to find the island you want; Greyhaven always settles on a large island you did not choose, and islands are flat (no unusable stone blocks). Click a construction site to see its materials (“3 / 5 wood · 2 needed”) and progress bars. <b>Construction has no builder limit:</b> every builder carries their own load and works, so more builders finish faster. Every site shows a timber frame in the exact shape of the finished building — each tower, hall and roof slope gets its own little frame — while roads, farms and orchards use a flat ground frame. Sites also show construction effects: a cream dust ring spreads along the ground at the plot’s foot, and white and pale-yellow square sparkles flicker inside the frame — more sparkles as the building nears completion. Milestone buildings (Keep, Throne Room, Chamber of War and the great halls) finish with a short sparkle burst. Farms and orchards need no entrance of their own, and no building has to leave an entrance for a farm or orchard. <b>Buildings need no road nearby:</b> people can walk anywhere on their island, they simply walk much faster on Roads and Stone Roads — so lay roads for speed, not for permission.</p><h3>Resources</h3><p><b>Wood</b> — cut trees with X (Foresters replant, Woodcutters harvest a grove). Used by almost every building and by charcoal kilns.<br><b>Stone</b> — a Quarry beside pale grey rock. Walls, Keep, churches and industry.<br><b>Iron</b> — an Iron Mine beside rust-brown ore. Forged into tools by a Blacksmith.<br><b>Charcoal</b> — a Charcoal Maker burns wood (1 wood → 2 charcoal); heats homes, feeds Bakers and Blacksmiths.<br><b>Tools</b> — a Blacksmith forges iron + charcoal into tools; they speed up quarries, mines and foresters, equip soldiers and help Butchers and Fishmongers.<br><b>Food</b> — every resident eats <b>1 food a year</b>, a random type from their home pantry. A Hovel pantry holds 6 grain or bread, a Cottage 15 grain/bread + 12 fruit + 12 meat + 12 fish, a Manor 20 of each family; upgrading a house doubles its beds, pantry and heads of household. Heads of household fetch food from the nearest store within 30 tiles whenever the pantry drops below half, so a new house fills its pantry from scratch; a house with an empty pantry goes hungry even when a store elsewhere is full. Farms yield about 4 grain a year: +1 on fertile soil (+2 on very fertile), +3 beside a staffed Windmill, +1 when irrigated or beside a Well, +1 for a master farmer after 3 years on the job — up to 11. Orchards (2×2) yield 18 fruit a year, +1 per fertile tile (+2 very fertile), +4 watered, +4 master orchardist — 22 to 34 — and never flood. Farms within 2 tiles of water can lose their growing crop in heavy rain. A Baker bakes 1 grain + 1 charcoal into 5 bread; a Swineherd turns 1 grain into 3 pigs; a Butcher turns 1 pig + 1 tool into 3 meat; a Fishmonger turns 1 fish + 1 tool into 3 fillets; a Fishing Hut boat catches about 12 fish a year per worker from a shoal within 10 tiles. Taverns eat <b>14 food a year</b> (7 grain + 7 fruit; large tavern 28). At winter's end, <b>half of any food still in the Keep or Storehouse spoils from exposure</b> — granaries (grain and bread), produce storage (fruit), fisheries, butchers, fishmongers, stockpiles, markets, taverns and home pantries keep food safe. Plan for 1.25× your yearly food need in steady state and 1.5× while growing. Click the <b>Food</b> count on the HUD, or the low-food alarm, for a report with food on hand, years of food, and last year's produced, eaten and exposure.<br><b>Gold</b> — a Treasure Room collects taxes (0–40%), a staffed Dock trades, and Greyhaven pays for gifts.</p><h3>Work and priorities · J</h3><p>Villagers without a job are <b>Idle</b>: housed ones rest inside their home (hidden, so large towns stay fast) and homeless ones wait by the Keep. <b>Job Priority (J)</b> is a simple field list: People, Workers (everyone except children, guards and archers), Working and Idle on top, then one row per field with <b>− / +</b>. To change one workplace, use the − / + buttons on that building’s own panel. Farms have 1 job, a Forester 3, and construction sites have <b>no limit</b>. If everyone is already working, + moves one worker out of another field. A newcomer appears in the counts as soon as they arrive. Auto-staffing fills open jobs fairly and never overrides your counts; <b>Auto-balance</b> clears manual counts. Speed 1×, 2× and 4× run the whole game — walking, harvesting, building and the seasons — 1, 2 or 4 times as fast. When food runs low you only get a warning: click it (or the Food count) to see the reason and a recommendation. Villagers head home to eat from their pantry shortly before a meal is due, so a hungry bubble only appears when the pantry is empty (keep a store within 30 tiles of the house). A Woodcutter fells trees near its hut and a Forester replants them. Click <b>Happiness</b> or <b>Health</b> to see every modifier; each 1% of tax lowers happiness by 1.</p><p>Quarries and Iron Mines must sit directly beside a deposit. Woodcutters and Foresters need a real grove: three trees within two tiles.</p><h3>Before winter</h3><p>Wheat fields and orchards rest in winter. At winter's end half of any food left in the Keep or Storehouse spoils from exposure — keep grain and bread in granaries, fruit in produce storage, meat and fish in butchers, fishmongers or stockpiles, and fill home pantries. Keep homes near wells and away from kiln smoke. A Treasure Room enables taxes.</p><h3>Growth: beds, visitors and babies</h3><p>A house only adds its beds once it is <b>finished</b> (Hovel 5, Cottage 12, Manor 25; upgrades double them). <b>Visitors</b> arrive in groups of 2–9 (more when happy) and look around for ${rules.visit}s; they stay only if they enjoyed the visit — at least ${rules.visitJoy}% happiness — with a spare bed and stored food. <b>Babies</b> are born in finished houses that have two grown residents, a free bed, ${rules.birthJoy}%+ happiness and food; they stay with family and grow into workers after ${Math.round(rules.growUp / rules.day)} days. Aim for spare beds, food and morale above 55% to grow quickly.</p><h3>Wells, fire and water</h3><p>A <b>Well</b> (5 wood, 5 stone) has a <b>limited range of ${book.well.radius} tiles</b>: inside it, homes get clean water (+5 morale and better health), farms survive drought and barren soil counts as fertile, and it is the first water source for fires. A housed villager whose home is outside every Well, Fountain or Large Fountain shows a blue <b>water-drop bubble</b> above their head — build a Well nearby to clear it. Fires spread and burn buildings down unless they are put out. Up to ${rules.fireCrew} villagers drop their work and carry buckets: from a Well covering the fire, or — if no well covers it — they run to the nearest shore for sea water and back. Rain slowly drowns fires (storms do not), and a staffed <b>Fire Brigade</b> puts out fires in its radius at once. Each bucket removes ${rules.bucket} fire.</p><h3>Peaceful opening</h3><p>Raids, lightning fires, marsh fever and natural illness stay away until your settlement has grown to <b>${rules.threatAt} residents</b> (peak). Fleets <b>also wait until you have raised real defences</b> — an Archer Tower, Barracks, Archer School, Ballista or Greek Fire Tower — and you always get a ${rules.raidNotice}-second warning before they land. Build a Well near homes so fires can be put out quickly.</p><h3>Town alarms & hazards</h3><p>Click the top-left alarm to get help: illness starts placing a Clinic or Hospital, unmet demands start a Tavern or Chapel, low food opens the Food supply report with reasons and advice, full stores open the Ledger, and a blocked path removes blocking walls or cancels the unreachable site for free. A few <b>wolves</b> roam forest dens near your Keep and bite villagers who stray too close. Build an <b>Exploration Ship</b> on any coast to reveal Greyhaven buildings within 34 tiles.</p><h3>Controls</h3><p>Drag or WASD to pan · hold Shift and drag (or right-drag) to orbit and tilt · wheel to zoom · Q / E to turn · Home to center · Space to pause · 1 / 2 / 3 for speed. Click the map to travel.</p>${btn('military', 'Coast guard')}`,
       )
     case 'person': {
       const p = s.people.find((p) => p.id === u.id)
       if (!p) return frame('Resident', 'This resident has left.')
       return frame(
         p.name,
-        `${p.baby ? row('Age', `Child · grows up in ${Math.max(0, Math.ceil(rules.growUp - (s.time - p.born)))}s`) : ''}${row('Health', `${Math.ceil(p.hp)}%${p.sick ? ' · sick' : ''}`)}${row('Diet variety', variety(s, p) + ' / 3')}${row('Happiness', p.joy + '%')}${row('Home', book[s.buildings[p.home]?.type]?.name || 'Homeless')}${row('Water', !p.home ? '–' : waterAt(s, s.buildings[p.home]) ? 'Clean' : 'Needs a well nearby')}${row('Work', p.baby ? 'Child' : p.archer ? 'Archer' : p.guard ? 'Guard' : book[s.buildings[p.job]?.type]?.name || 'Available')}${row('Activity', p.status)}${row('Meal due', p.baby ? '–' : Math.max(0, Math.ceil(p.meal - s.time)) + 's')}${row('Cargo', amounts(p.cargo) || 'None')}${btn('locate:' + p.i, 'Find resident')}${enlisted(p) ? btn('dismiss:' + p.id, 'Return to civilian work') : ''}`,
+        `${p.baby ? row('Age', `Child · grows up in ${Math.max(0, Math.ceil(rules.growUp - (s.time - p.born)))}s`) : ''}${row('Health', `${Math.ceil(p.hp)}%${p.sick ? ' · sick' : ''}`)}${row('Diet variety', variety(s, p) + ' / 3')}${row('Happiness', p.joy + '%')}${row('Home', book[s.buildings[p.home]?.type]?.name || 'Homeless')}${row('Water', !p.home ? '–' : waterAt(s, s.buildings[p.home]) ? 'Clean' : 'Needs a well nearby')}${row('Work', p.baby ? 'Child' : p.archer ? 'Archer' : p.guard ? 'Guard' : book[s.buildings[p.job]?.type]?.name || 'Available')}${row('Activity', p.status)}${row('Next meal', p.baby ? '–' : s.time >= p.meal ? 'Due now' : Math.ceil(p.meal - s.time) + 's')}${row('Cargo', amounts(p.cargo) || 'None')}${btn('locate:' + p.i, 'Find resident')}${enlisted(p) ? btn('dismiss:' + p.id, 'Return to civilian work') : ''}`,
       )
     }
     case 'tile': {
@@ -238,7 +227,7 @@ function panel(s, u, t) {
       if (a.kind === 'grass')
         return frame(
           soilName(s, u.id) + ' soil',
-          `<p>Dark green plots yield more food. Barren soil requires a staffed reservoir or a Well in range.</p>${btn('group:Food', 'Open Food')}`,
+          `<p>Soil feeds crops: a Farm gets +1 grain a year on fertile soil (+2 on very fertile), an Orchard +1 fruit a year per fertile tile (+2 per very fertile). Barren soil needs a staffed Reservoir, Noria or Well in range.</p>${btn('group:Food', 'Open Food')}`,
         )
       if (a.kind === 'shoal')
         return frame(
@@ -286,11 +275,21 @@ function panel(s, u, t) {
                 )
                 .join('')}${bar(need - pending, need || 1)}`
             : '') +
-          row('Construction', `${Math.ceil(b.work)}s labor · ${Math.round((100 * (d.work - b.work)) / (d.work || 1))}%`) +
-          bar(d.work - b.work, d.work || 1) +
+          row('Construction', `${Math.ceil(b.work)}s labor · ${Math.round((100 * ((b.fullWork || d.work) - b.work)) / (b.fullWork || d.work || 1))}%`) +
+          bar((b.fullWork || d.work) - b.work, b.fullWork || d.work || 1) +
           row(b.staff ? 'Building' : 'Awaiting builder', `${b.staff} builder${b.staff === 1 ? '' : 's'} · no limit${crewTarget(b) !== Infinity ? ` <small>target ${crewTarget(b)}</small>` : ''} ${btn('crew:-:' + b.id, '−', 'Remove a builder', 'tiny', crewTarget(b) <= 0)}${btn('crew:+:' + b.id, '+', 'Add a builder (moves one from another job if everyone is working)', 'tiny', crewTarget(b) <= 0 ? false : workforce(s) <= 0)}`)
       } else {
         if (d.beds) text += row('Occupied beds', `${b.residents} / ${d.beds * level}`)
+        if (d.pantry) {
+          const p0 = b.pantry || {},
+            fam = (f) => Object.entries(p0).reduce((n, [k, v]) => n + (familyOf(k) === f ? v : 0), 0)
+          text +=
+            row('Pantry', `${pantryTotal(b)} / ${pantryCap(b)}`) +
+            bar(pantryTotal(b), pantryCap(b)) +
+            `<p>${Object.entries(d.pantry).map(([f, n]) => `${f}: ${fam(f)} / ${n}`).join(' · ')}</p>`
+        }
+        if (d.annualFood)
+          text += row('Food use', `${d.annualFood} a year (${d.annualFood / 2} grain + ${d.annualFood / 2} fruit) · ${b.ale > s.time ? 'supplied' : 'not supplied'}`)
         if (d.beds) {
           const h = neighborhood(s, b)
           text +=
@@ -300,7 +299,12 @@ function panel(s, u, t) {
             row('Kiln smoke', h.smoke ? 'Nearby' : 'Clear')
         }
         if (d.range) text += row('Current range', reach(b) + ' tiles')
-        if (d.grass) text += row('Crop per batch', harvest(s, b))
+        if (d.grass) {
+          const crop = Object.keys(d.out)[0]
+          text +=
+            row('Harvest a year', `about ${harvest(s, b)} ${crop} at full crew${masterAt(s, b) ? ' · master worker' : ''}`) +
+            (b.progress > 0 ? row('Next harvest', Math.min(99, Math.round(b.progress * 100)) + '%') : '')
+        }
         if (b.type === 'well') text += row('Water range', `${book.well.radius} tiles · homes, farms & firefighting`)
         if (b.type === 'keep') text += btn('jobs', 'Job priority') + btn('council', 'Town council')
         if (b.type === 'cemetery') text += row('Burials', `${b.burials || 0} / ${book.cemetery.burialCap || 9}`)
@@ -417,10 +421,10 @@ const thumb = (type) => {
   }
 }
 function trayInfo(d) {
-  const prod = d.out
-      ? Object.entries(d.out).map(([k, n]) => `${pic(k)} ${n} ${k}`).join(' · ') + (d.cycle > 1 ? ` / ${d.cycle}s` : '')
-      : d.grass
-        ? 'Crops by soil fertility'
+  const prod = d.grass
+      ? `${d.type === 'farm' ? 'Grain' : 'Fruit'}: ${d.type === 'farm' ? '4–11' : '18–34'} a year`
+      : d.out
+        ? Object.entries(d.out).map(([k, n]) => `${pic(k)} ${n} ${k}`).join(' · ') + (d.cycle > 1 ? ` / ${d.cycle}s` : '')
         : '',
     need = d.input ? Object.entries(d.input).map(([k, n]) => `${pic(k)} ${n} ${k}`).join(' · ') : ''
   const rows = [
@@ -428,7 +432,8 @@ function trayInfo(d) {
     d.beds && ['Beds', d.beds],
     d.store && ['Storage', d.store],
     prod && ['Produces', prod],
-    d.yearBonus && ['Year bonus', `${d.yearBonus}× harvest every year`],
+    d.pantry && ['Pantry', Object.entries(d.pantry).map(([k, n]) => `${n} ${k === 'grain' ? 'grain/bread' : k}`).join(' · ')],
+    d.annualFood && ['Eats', `${d.annualFood} food / year`],
     need && ['Needs', need],
     d.joy && ['Morale', `+${d.joy} within ${d.radius} tiles`],
     d.requires && ['Requires', book[d.requires]?.name || d.requires],
@@ -523,7 +528,7 @@ export function renderUI(s, u, v) {
       ${metric('fruit', t.fruit, 'Fruit (food)')}
       ${metric('fish', (t.fish || 0) + (t.fillets || 0), 'Fish and fillets (food)')}
       ${metric('meat', t.meat, 'Meat (food)')}
-      ${metric('meals', meals(t), 'Food: all meals in store — click for the Food supply report', 'food')}
+      ${metric('meals', meals(t) + pantryMeals(s), 'Food: all food in stores and home pantries — click for the Food supply report', 'food')}
       ${warn || issue ? `<button class="kc-alert" data-act="${invaders ? 'military' : 'fixtown'}" title="${invaders ? 'Invaders!' : issue} — click to fix" aria-label="${invaders ? 'Invaders!' : issue}">!</button>` : ''}
     </div>`,
   )

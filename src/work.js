@@ -13,6 +13,8 @@ import {
   all,
   ready,
   soil,
+  irrigation,
+  wellCover,
   remove,
   deposit,
   log,
@@ -48,17 +50,30 @@ export function deliver(s, p, dt) {
   const [k, n] = Object.entries(p.cargo)[0]
   transfer(s, p, k, n, dt)
 }
+// A master worker has three years at the same crop job (farm or orchard).
+export function masterAt(s, b) {
+  return s.people.some((p) => p.job === b.id && p.craft === b.type && (p.craftTime || 0) >= rules.masterAt)
+}
+// Annual yield of a farm or orchard at full crew, following the Kingdoms and Castles numbers:
+// Farm: 4 base, +1 fertile soil or +2 very fertile soil, +3 beside a staffed Windmill, +1 irrigated or
+// beside a Well, +1 for a master farmer — 5 to 11 grain a year.
+// Orchard (2×2): 18 base, +1 per fertile tile (+2 very fertile), +4 irrigated or beside a Well, +4 for a
+// master orchardist — 22 to 34 fruit a year. Orchards never flood.
 export function harvest(s, b) {
+  const level = b.level || 1,
+    wet = irrigation(s, b.i) || wellCover(s, b.i)
+  if (b.type === 'orchard')
+    return (18 + b.area.reduce((n, i) => n + soil(s, i), 0) + (wet ? 4 : 0) + (masterAt(s, b) ? 4 : 0)) * level
   const soils = b.area.map((i) => soil(s, i))
   if (soils.includes(0)) return 0
-  const richness = soils.reduce((n, v) => n + v, 0) / b.area.length
+  const richness = soils.reduce((n, v) => n + v, 0) / soils.length
   const mill =
     b.type === 'farm' &&
     all(s).some(
       (m) =>
         m.type === 'mill' && ready(m) && m.staff && !m.paused && b.area.some((i) => distance(i, m.i) < 1.5),
     )
-  return (Math.round(Object.values(book[b.type].out)[0] * richness) + (mill ? book.mill.bonus : 0)) * b.level
+  return Math.round((4 + richness + (mill ? book.mill.bonus : 0) + (wet ? 1 : 0) + (masterAt(s, b) ? 1 : 0)) * level)
 }
 // Construction has no crew cap: every builder can fetch and carry their own batch of materials, so the
 // more builders a site has, the faster the loads arrive and the faster it rises.
@@ -143,25 +158,6 @@ function construct(s, p, b, dt) {
   s.land++
   remove(s, b)
 }
-// At the end of each year (every four seasons) staffed farms and orchards bring in a big bonus harvest.
-export function yearEnd(s) {
-  const bonus = {}
-  for (const b of all(s)) {
-    const d = book[b.type]
-    if (!d?.yearBonus || !d.out || !ready(b) || b.paused || !b.staff) continue
-    const k = Object.keys(d.out)[0]
-    const base = d.grass ? harvest(s, b) : d.out[k] * b.level
-    const amount = base * d.yearBonus
-    if (amount <= 0) continue
-    const left = deposit(s, k, amount)
-    bonus[k] = (bonus[k] || 0) + amount - left
-    if (left) log(s, `No room to store ${left} ${k} from the year-end farm bonus.`)
-  }
-  s.yearBonus = bonus
-  const got = Object.entries(bonus).filter(([, n]) => n > 0)
-  if (got.length) log(s, `Year’s end harvest! Yearly farm bonus: ${got.map(([k, n]) => `${n} ${k}`).join(' and ')}.`)
-  return bonus
-}
 // Preserve paths through the grove when a sapling fills an empty tile.
 function safePlanting(s, i) {
   const exits = neighbors(i).filter((j) => passable(s, j))
@@ -174,6 +170,31 @@ function safePlanting(s, i) {
 // True when at least one of the cargo goods has a store that accepts it and still has room.
 function canStore(s, p) {
   return Object.keys(p.cargo).some((k) => stores(s).some((b) => accepts(b, k) && count(b.stock) < capacity(b)))
+}
+// Farm and orchard crops grow on an annual yield: each worker gathers one unit per trip, at a rate of
+// (annual yield ÷ crew) units per year. A master worker (3 years at the same crop) raises the yield.
+function crop(s, p, b, dt) {
+  const d = book[b.type]
+  if (s.season % 4 === 3) {
+    p.status = 'Winter fallow'
+    return
+  }
+  if (b.area.some((i) => !soil(s, i))) {
+    p.status = 'Needs irrigation'
+    return
+  }
+  if (b.type === 'farm' && s.weather === 'Drought' && !b.watered) {
+    p.status = 'Drought'
+    return
+  }
+  const perYear = harvest(s, b) / Math.max(1, d.jobs || 1)
+  b.progress += (dt * perYear * (b.type === 'farm' && s.weather === 'Rain' ? 1.4 : 1)) / rules.year
+  if (b.progress < 1) return
+  b.progress -= 1
+  const k = Object.keys(d.out)[0]
+  p.cargo[k] = 1
+  record(s, k, 1)
+  p.returning = true
 }
 export function labor(s, p, b, dt) {
   const d = book[b.type]
@@ -232,22 +253,11 @@ export function labor(s, p, b, dt) {
   if (!walk(s, p, goals, key, dt)) return
   p.status = 'Working'
   b.active = true
+  if (d.grass) return crop(s, p, b, dt)
   if (!d.cycle) return
   // Fishing boats shelter from storms, as in the original game.
   if (b.type === 'fishery' && s.weather === 'Storm') {
     p.status = 'Sheltering from the storm'
-    return
-  }
-  if (d.grass && s.season % 4 === 3) {
-    p.status = 'Winter fallow'
-    return
-  }
-  if (d.grass && b.area.some((i) => !soil(s, i))) {
-    p.status = 'Needs irrigation'
-    return
-  }
-  if (b.type === 'farm' && s.weather === 'Drought' && !b.watered) {
-    p.status = 'Drought'
     return
   }
   if (
@@ -258,7 +268,7 @@ export function labor(s, p, b, dt) {
     spend(s, { tools: 1 }, b.i)
   )
     b.boost = 6
-  b.progress += dt * (b.boost ? rules.gearBonus : 1) * (b.type === 'farm' && s.weather === 'Rain' ? 1.4 : 1)
+  b.progress += dt * (b.boost ? rules.gearBonus : 1)
   if (b.progress < d.cycle) return
   b.progress = 0
   if (b.type === 'nursery') {
@@ -286,9 +296,8 @@ export function labor(s, p, b, dt) {
     record(s, k, -p.cargo[k])
     delete p.cargo[k]
   }
-  if (b.type === 'tavern' || b.type === 'largetavern') b.ale = s.time + 42
   for (const [k, value] of Object.entries(d.out || {})) {
-    let n = d.grass ? harvest(s, b) : value * b.level
+    let n = value * b.level
     if (d.source) {
       const t = s.tiles[b.source]
       n = Math.min(n, Math.floor(t.left))

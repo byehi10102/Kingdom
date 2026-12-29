@@ -79,8 +79,11 @@ export function log(s, text) {
   s.log.length = Math.min(20, s.log.length)
 }
 export function record(s, k, n) {
-  const a = s.flow[n < 0 ? 'used' : 'made']
-  a[k] = (a[k] || 0) + Math.abs(n)
+  // Daily books (s.flow, shown as "last day" in the ledger) and yearly books (s.yearBook, shown in the Food
+  // supply report as produced / eaten / lost to exposure for the whole year).
+  const side = n < 0 ? 'used' : 'made'
+  s.flow[side][k] = (s.flow[side][k] || 0) + Math.abs(n)
+  if (s.yearBook) s.yearBook[side][k] = (s.yearBook[side][k] || 0) + Math.abs(n)
 }
 export function spend(s, cost, origin = s.capital, loads) {
   if (!enough(stock(s), cost)) return false
@@ -202,17 +205,19 @@ export function invalid(s, type, i, rot = 0) {
   const waterBuild = !!d.waterBuild || type === 'bridge'
   if (i < 0 || !ground(s, area, waterBuild))
     return waterBuild ? 'Needs empty shallow water' : 'Choose clear, level land'
-  // Never wall in a neighbour: every building touching this plot must keep an open entrance afterwards.
+  // Never wall in a neighbour's door: buildings touching this plot must keep an open entrance afterwards.
+  // Farms and orchards need no entrance, and no entrance has to be kept for them.
   if (!d.pass) {
     const areaSet = new Set(area)
     for (const j of area.flatMap(neighbors)) {
       if (j < 0 || areaSet.has(j)) continue
       const h = s.buildings[s.tiles[j].b]
-      if (!h || book[h.type].pass) continue
+      if (!h || book[h.type].pass || book[h.type].grass) continue
       if (!h.area.flatMap(neighbors).some((k) => k >= 0 && !areaSet.has(k) && passable(s, k)))
         return `Leave an entrance for the ${book[h.type].name}`
     }
     if (
+      !d.grass &&
       !waterBuild &&
       !['moat', 'wall', 'woodwall', 'remove'].includes(type) &&
       !area.flatMap(neighbors).some((j) => j >= 0 && !areaSet.has(j) && passable(s, j))
@@ -267,10 +272,12 @@ export function place(s, type, i, rot = 0, initial = false) {
     h,
     rot,
     stock: {},
+    ...(d.pantry ? { pantry: {} } : {}),
     loads,
     staff: 0,
     residents: 0,
     work: initial ? 0 : d.work,
+    fullWork: d.work,
     hp: d.hp,
     level: 1,
     progress: 0,
@@ -383,6 +390,8 @@ export function settlement(seed = 71, mode = 'Summon', woods = 1, pioneer = fals
     corpses: [],
     joy: 70,
     flow: { made: {}, used: {} },
+    yearBook: { made: {}, used: {}, eaten: 0, exposure: 0 },
+    lastYear: null,
     last: null,
     log: [],
     lost: '',
