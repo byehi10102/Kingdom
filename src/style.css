@@ -1429,64 +1429,73 @@ select {
 .line.why { margin: 3px 0; font-size: 13px; }
 .line.why span { color: #cfd9d2; }
 .job-free b { color: var(--gold); font-size: 19px; }
-.jobrow > span { max-width: 142px; line-height: 1.25; }
-.jobrow > span small { display: inline; margin-left: 3px; }
-.crew { display: flex; align-items: center; gap: 3px; white-space: nowrap; }
-.crew > span { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
-.crew .tiny { width: 27px; height: 27px; font-size: 18px; font-weight: 850; line-height: 1; }
-.jobrow .tiny { width: 25px; height: 23px; font-weight: 800; }
-.job-actions { display: flex; gap: 7px; margin-top: 13px; }
-.job-actions > button { flex: 1; }
-#side .job-actions > button { margin: 0; }
-.job-trade > span { max-width: none; }
-.job-trade .job-count { min-width: 102px; font-size: 12px; }
-.job-trade .job-count small { font-size: 10px; }
-.job-trade .tiny { width: 25px; height: 23px; }
+/* Job priority cards: stat tiles, per-field worker bar and roomy - / + controls that always fit the panel */
+.job-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 2px 0 10px; }
+.job-stats > div { background: #0e2228; border: 1px solid #66807555; border-radius: 6px; padding: 6px 2px 5px; text-align: center; }
+.job-stats span { display: block; font-size: 9.5px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.job-stats b { display: block; margin-top: 2px; font: 700 21px/1.1 var(--serif); color: var(--gold); font-variant-numeric: tabular-nums; }
+.job-stats b.good { color: #6fe07a; }
+.job-stats b.bad { color: #ffb347; }
+.job-sub { display: flex; justify-content: space-between; align-items: baseline; margin: 2px 1px 6px; color: var(--gold); font: 700 15px var(--serif); }
+.job-sub small { color: var(--muted); font-size: 11px; font-weight: 600; }
+.job-list { display: grid; gap: 7px; }
+.job-card { background: #0e2228; border: 1px solid #66807555; border-radius: 7px; padding: 8px 9px 7px; }
+.job-card.job-empty { background: #0c1e24; }
+.job-head { display: flex; align-items: center; gap: 6px; }
+.job-name { flex: 1 1 auto; min-width: 0; font-size: 14px; font-weight: 700; color: #f2ecdb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.job-count { display: flex; align-items: baseline; justify-content: flex-end; gap: 3px; min-width: 52px; font-variant-numeric: tabular-nums; }
+.job-count b { color: var(--gold); font-size: 16px; }
+.job-count small { color: var(--muted); font-size: 12px; font-weight: 600; }
+.job-btns { display: flex; gap: 4px; flex: none; }
+.job-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 6px; border: 1px solid #ffeeb54a; background: #a4cec714; font-size: 18px; font-weight: 800; line-height: 1; color: #f6efd9; }
+.job-btn:hover:not(:disabled) { background: #ecd3882e; border-color: #ebd2908c; }
+.job-btn:disabled { opacity: 0.32; }
+.job-card .job-bar { height: 5px; margin: 7px 0 5px; border-radius: 3px; background: #07151a; overflow: hidden; }
+.job-card .job-bar i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, #b98f4d, #f0d48d); }
+.job-card .job-help { display: block; color: var(--muted); font-size: 11px; line-height: 1.3; }
+.job-card .job-count { flex: none; }
+.job-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin: 2px 0 13px; }
+#side .job-actions > button { margin: 0; width: 100%; min-height: 36px; font-size: 12.5px; padding: 6px 4px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
+#side .job-actions > button svg { width: 15px; height: 15px; flex: none; }
+.job-alert + button { margin-top: 0; }
 
-/* Main menu, New Game form, world map and landfall */
-#modal.mainmenu {
-  width: min(430px, 92vw);
-  text-align: center;
-  padding: 30px 28px 24px;
+/* Main menu (title screen), New Game form, world map and landfall */
+#veil.title { background: radial-gradient(120% 95% at 50% 42%, #0a2025a8 0%, #07161bc4 55%, #061318e6 100%); backdrop-filter: blur(1.5px) saturate(1.06); }
+#modal.mainmenu { width: min(820px, 96vw); max-width: none; max-height: 94vh; padding: 0; background: none; border: none; box-shadow: none; overflow-y: auto; overflow-x: hidden; text-align: center; scrollbar-width: thin; }
+.title-screen { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 18px; min-height: min(88vh, 780px); padding: 14px 10px 8px; }
+.title-top { width: 100%; display: flex; justify-content: center; }
+.title-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 14px; border-radius: 999px; border: 1px solid #f0d9a03d; background: #0b2026b8; color: #f0e6c8; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; font-weight: 700; box-shadow: 0 4px 14px #0005; }
+.title-chip svg { width: 15px; height: 15px; color: var(--gold); }
+.title-center { display: flex; flex-direction: column; align-items: center; }
+.title-crest svg { width: 86px; height: 100px; margin: 0 auto 2px; display: block; filter: drop-shadow(0 5px 8px #000a) drop-shadow(0 0 18px #f7d88b33); }
+.title-logo { margin: 0; padding: 0; font: 700 clamp(54px, 8.2vw, 96px)/1 var(--serif); letter-spacing: 0.085em; text-transform: uppercase; color: #fff8e8; text-shadow: 0 2px 0 #f0d8a6, 0 5px 0 #b4863f, 0 8px 0 #76541f, 0 14px 30px #000c; }
+.title-rule { display: flex; align-items: center; gap: 12px; width: min(360px, 76vw); margin: 12px 0 8px; color: var(--gold); }
+.title-rule i { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, #f2d594cc); }
+.title-rule i:last-child { background: linear-gradient(90deg, #f2d594cc, transparent); }
+.title-rule b { display: inline-flex; width: 22px; height: 22px; }
+.title-rule svg { width: 22px; height: 22px; }
+.menu-tag { color: #f1e7cc; font: 600 16px/1.35 var(--serif); letter-spacing: 0.04em; margin: 0 0 24px; text-shadow: 0 2px 6px #000a; }
+.menu-buttons { display: grid; gap: 8px; width: min(272px, 80vw); }
+.menu-buttons button { width: 100%; min-height: 42px; justify-content: center; gap: 8px; padding: 8px 14px; border-radius: 6px; border: 1px solid #d9bf8666; background: linear-gradient(#35565f, #243f47); color: #f6efdc; font-size: 14.5px; font-weight: 650; letter-spacing: 0.03em; box-shadow: 0 2px 0 #0d1d21, 0 5px 12px #0006, inset 0 1px #ffffff1c; }
+.menu-buttons button:hover:not(:disabled) { background: linear-gradient(#436a74, #2d4d56); border-color: #f0d594b0; }
+.menu-buttons button:disabled { opacity: 0.45; }
+.menu-buttons button svg { width: 17px; height: 17px; }
+.menu-buttons .menu-main { min-height: 48px; font: 700 18px var(--serif); letter-spacing: 0.05em; background: linear-gradient(#f0cc80, #d2a34f); color: #241a0b; border-color: #ffe7ae; text-shadow: 0 1px 0 #fff3d0; box-shadow: 0 2px 0 #7c5c25, 0 7px 16px #0007; }
+.menu-buttons .menu-main:hover:not(:disabled) { background: linear-gradient(#f8da95, #dfb25c); }
+.title-foot { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px 14px; color: #e3d7b8; font-size: 12px; letter-spacing: 0.05em; text-shadow: 0 1px 3px #0009; }
+.title-foot i { width: 4px; height: 4px; border-radius: 50%; background: #e7c87c; opacity: 0.8; }
+/* Short windows: shrink the crest, title and buttons so the main menu never clips. */
+@media (max-height: 680px) {
+  .title-screen { min-height: 0; gap: 10px; padding: 6px 10px 4px; }
+  .title-crest svg { width: 58px; height: 68px; }
+  .title-logo { font-size: clamp(38px, 6vw, 62px); }
+  .title-rule { margin: 7px 0 5px; }
+  .menu-tag { margin-bottom: 12px; font-size: 14px; }
+  .menu-buttons { gap: 6px; }
+  .menu-buttons button { min-height: 36px; font-size: 13.5px; }
+  .menu-buttons .menu-main { min-height: 42px; font-size: 16px; }
+  .title-foot { display: none; }
 }
-.menu-crest svg {
-  width: 74px;
-  height: 86px;
-  margin: 0 auto 6px;
-  display: block;
-  filter: drop-shadow(0 4px 6px #0006);
-}
-.main-menu h1 {
-  font-size: 44px;
-  letter-spacing: 0.06em;
-  margin: 0 0 4px;
-  text-shadow: 0 2px 0 #0008;
-}
-.menu-tag { color: #e6dcc0; font-size: 15px; margin: 0 0 22px; }
-.menu-buttons { display: grid; gap: 9px; }
-.menu-buttons button {
-  width: 100%;
-  min-height: 44px;
-  border: 1px solid #9eb0a34a;
-  background: #a4cec711;
-  font-size: 15px;
-  padding: 8px 12px;
-  justify-content: flex-start;
-}
-.menu-buttons button svg { width: 19px; height: 19px; }
-.menu-buttons .menu-main {
-  justify-content: center;
-  font: 700 17px var(--serif);
-  letter-spacing: 0.04em;
-  background: linear-gradient(#e7bf6f, #c99a48);
-  color: #231a0c;
-  border-color: #ffe4a6;
-  box-shadow: 0 2px 0 #7c5c25, 0 6px 14px #0006;
-}
-.menu-buttons .menu-main:hover { background: linear-gradient(#f4d183, #d7a854); color: #1d1508; }
-.menu-rule { height: 1px; background: linear-gradient(90deg, transparent, #caa26899, transparent); margin: 20px 0 14px; }
-.menu-foot { margin: 0; font-size: 13px; color: #d9cfb2; }
-.menu-foot small { margin-top: 4px; font-size: 11px; }
 .newgame-head h2 { font-size: 26px; margin-bottom: 4px; }
 .newgame-head p { margin: 0 0 8px; }
 #modal label { color: #f3e6c4; }
@@ -1641,6 +1650,5 @@ select {
 }
 
 @media (max-width: 720px) {
-  .main-menu h1 { font-size: 36px; }
   .landing-copy { top: 9%; }
 }

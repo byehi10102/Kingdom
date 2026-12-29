@@ -3290,7 +3290,7 @@ export function scenery(v) {
     }
     for (const { b, obj } of mills)
       obj.rotation.z = ((b.progress + (b.active ? alpha : 0)) * Math.PI * 2) / book.mill.cycle
-    const { add, addGlow, finish } = batch(),
+    const { add, addGlow, addPuff, finish } = batch(),
       time = s.time + alpha,
       // Day-cycle light factor (1 = bright afternoon, 0 = deep dusk) and how dark it currently is.
       day = dayCycle ? Math.min(1, Math.max(0, 1.62 + Math.cos((time / 60 - 0.35) * Math.PI * 2) * 1.65)) : 1,
@@ -3384,64 +3384,169 @@ export function scenery(v) {
       }
     }
     // Construction effects, taken from the Kingdoms and Castles construction progression:
-    //  • a flat cream dust ring spreads along the ground at the foot of a new plot and while builders work on it,
-    //  • pale debris chips and white specks kick up from active sites,
-    //  • white and pale-yellow square sparkles flash inside the timber frame; the further the build, the more there are,
+    //  • a flat ring of 8-12 soft cream puffs hugging the ground around the plot edge on placement, and
+    //    re-puffing every few seconds while builders work — each puff drifts outward a little and fades,
+    //  • tiny white debris specks flicking inside the dust while builders are active,
+    //  • roads get a small cream/orange puff where the drawing end meets a building plot, never a ring,
+    //  • walls get no dust at all (their cyan ghost line and the builders resolving it carry the read),
+    //  • white and pale-yellow square sparkles flash inside the frame; the further the build, the more there are,
     //  • milestone buildings (Keep, Throne Room, Chamber of War, the great halls) finish with a short sparkle burst.
     const milestones = ['keep', 'throne', 'bigtreasure', 'chamber', 'greathall', 'cathedral', 'greatlibrary', 'bigfountain'],
       fract = (v) => v - Math.floor(v),
-      hash = (v) => fract(Math.sin(v * 127.1 + 311.7) * 43758.5453)
+      hash = (v) => fract(Math.sin(v * 127.1 + 311.7) * 43758.5453),
+      noDust = ['wall', 'woodwall', 'gate', 'woodgate', 'moat', 'seagate', 'stairs', 'cut', 'remove'],
+      roadish = ['road', 'stoneroad', 'bridge', 'stonebridge', 'drawbridge', 'pier'],
+      dustCream = [0xf5e9d2, 0xefdfc2, 0xe9d5b3, 0xf3e3c8],
+      dustWarm = [0xf6dcae, 0xf1c890]
+    // A point on the plot's rounded perimeter at parameter t in [0, 1), plus the outward edge direction.
+    const edgePoint = (w, h, t, pad) => {
+      const hw = w / 2 + pad,
+        hh = h / 2 + pad,
+        P = 4 * (hw + hh)
+      let d = (((t % 1) + 1) % 1) * P
+      if (d < 2 * hw) return [d - hw, hh, 0, 1]
+      d -= 2 * hw
+      if (d < 2 * hh) return [hw, hh - d, 1, 0]
+      d -= 2 * hh
+      if (d < 2 * hw) return [hw - d, -hh, 0, -1]
+      d -= 2 * hw
+      return [-hw, -hh + d, -1, 0]
+    }
+    // Scorch marks left by buildings that burned down; rebuilding on the plot clears them and reuses the dust ring.
+    for (const sc of s.scorches || []) {
+      const t = s.tiles[sc.i]
+      if (!t || !t.h) continue
+      const x = X(sc.i),
+        z = Z(sc.i),
+        y = tileY(s, sc.i) + 0.045
+      addPuff(x, y, z, 0.95, 0.32, hash(sc.i * 1.7) * 6.283, 0x584b40)
+      addPuff(x + 0.16, y + 0.002, z - 0.12, 0.62, 0.2, hash(sc.i * 2.3) * 6.283, 0xbcaf9b)
+      addPuff(x - 0.18, y + 0.002, z + 0.14, 0.5, 0.16, hash(sc.i * 3.1) * 6.283, 0x8b7d6c)
+    }
     for (const b of list) {
+      if (b.type === 'cut' || b.type === 'remove' || b.fire) continue
       const bx = X(b.i) + (b.w - 1) / 2,
         bz = Z(b.i) + (b.h - 1) / 2,
         gy = s.tiles[b.i].h ? tileY(s, b.i) : 0
-      if (b.work && b.type !== 'cut') {
+      if (b.work) {
+        if (noDust.includes(b.type)) continue
         const total = Math.max(0.25, b.fullWork || book[b.type].work || 0),
           seen = Math.max(0, Math.min(1, 1 - b.work / total)), // 0 = just placed, 1 = almost finished
-          workingHere = s.people.reduce((n, p) => n + (p.job === b.id && ['Building', 'Clearing rock', 'Waiting for materials', 'Hauling', 'Fetching'].includes(p.status) ? 1 : 0), 0),
-          fresh = Math.max(0, 1 - (total - b.work) / 5),
-          strength = workingHere ? 1 : Math.max(0.35, fresh),
-          across = Math.min(b.w, b.h),
-          flatSite = b.type === 'farm' || b.type === 'orchard',
-          foot = Math.max(b.w, b.h) * 0.56,
-          // Dust ring: starts under the plot edge and spreads out over about 2.5 s along the ground.
-          ringLife = fract(time * 0.38 + b.id * 0.37),
-          ringR = (0.84 + ringLife * 0.84) * foot
-        const specks = 14 + Math.round(ringR * 4)
-        for (let n = 0; n < specks; n++) {
-          const a = (n / specks) * Math.PI * 2 + b.id + ringLife * 0.5 + time * 0.1,
-            px = bx + Math.cos(a) * ringR * Math.min(1, b.w * 0.64 + 0.22),
-            pz = bz + Math.sin(a) * ringR * Math.min(1, b.h * 0.64 + 0.22),
-            sz = (0.13 + ringLife * 0.15) * strength
-          // The ring sits just above the site pad (its top layer is about 0.17 above the ground).
-          add(cube, n % 3 === 0 ? 0xfff8e8 : n % 3 === 1 ? 0xf4e6c9 : 0xe6d3ae, px, gy + 0.188 + (n % 4) * 0.014, pz, sz * 1.55, 0.03, sz * 1.35, a)
-          if (n % 3 === 0) addGlow(cube, 0xfffaf0, px + Math.cos(a) * 0.12, gy + 0.26 + ringLife * 0.16, pz + Math.sin(a) * 0.12, 0.08, 0.055, 0.08, a)
+          workingHere = s.people.reduce((n, p) => n + (p.job === b.id && ['Building', 'Clearing rock', 'Waiting for materials', 'Hauling', 'Fetching', 'Felling tree'].includes(p.status) ? 1 : 0), 0),
+          placedAt = b.placedAt ?? 0
+        if (roadish.includes(b.type)) {
+          // Roads: a small cream/orange puff at the working end, leaning toward a neighbouring building plot.
+          let dx = 0,
+            dz = 0
+          for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const j = index(X(b.i) + ox, Z(b.i) + oz),
+              nb = j >= 0 ? s.buildings[s.tiles[j].b] : null
+            if (nb && nb.work && !roadish.includes(nb.type)) {
+              dx = ox
+              dz = oz
+              break
+            }
+          }
+          const period = 2.8,
+            life = 2.0,
+            k = Math.floor(Math.max(0, time - placedAt) / period)
+          if (time >= placedAt && (k === 0 || workingHere)) {
+            const u = (time - (placedAt + k * period)) / life
+            if (u >= 0 && u < 1) {
+              const env = Math.pow(Math.sin(Math.PI * u), 0.9) * (workingHere ? 0.4 : 0.3)
+              for (let n = 0; n < 4; n++) {
+                const ph = hash(n * 3.3 + k * 5.1 + b.id),
+                  a = ph * 6.283 + u * 0.8,
+                  r = 0.12 + u * 0.42 + (n % 2) * 0.1
+                addPuff(
+                  bx + dx * 0.24 + Math.cos(a) * r,
+                  gy + 0.07 + n * 0.003,
+                  bz + dz * 0.24 + Math.sin(a) * r,
+                  0.3 + u * 0.32 + ph * 0.1,
+                  env * (0.72 + 0.28 * hash(n + k + b.id * 3.1)),
+                  ph * 6.283 + u,
+                  dustWarm[n % 2],
+                )
+              }
+            }
+          }
+          // Tiny white specks flicking up where the road is being drawn.
+          if (workingHere) {
+            for (let n = 0; n < 3; n++) {
+              const cyc = time * 1.25 + hash(n * 2.7 + b.id * 4.1) * 5,
+                cy = fract(cyc)
+              if (cy > 0.4) continue
+              addGlow(cube, 0xfff8ee, bx + dx * 0.2 + (hash(n + b.id) - 0.5) * 0.45, gy + 0.13 + Math.sin((cy / 0.4) * Math.PI) * 0.3, bz + dz * 0.2 + (hash(n * 3 + b.id) - 0.5) * 0.45, 0.055, 0.045, 0.055, cy * 5)
+            }
+          }
+          continue
         }
-        // Debris chips kicked up by builders while they work.
+        // Homes, farms, industry and monuments: a flat ring of soft cream puffs hugging the plot edge.
+        const period = 3.3,
+          life = 2.7,
+          k = Math.floor(Math.max(0, time - placedAt) / period)
+        if (time >= placedAt && (k === 0 || workingHere)) {
+          const u = (time - (placedAt + k * period)) / life
+          if (u >= 0 && u < 1) {
+            // Big scaffolds read mainly through sparkles, so their dust ring stays quieter.
+            const calm = 1 / Math.max(1, (b.w + b.h) / 6),
+              env = Math.pow(Math.sin(Math.PI * u), 0.85) * (workingHere ? 0.42 : 0.34) * (k === 0 ? 1 : 0.86) * calm,
+              n = Math.max(8, Math.min(12, Math.round(6 + (b.w + b.h) * 1.15))),
+              grow = 0.06 + u * 0.46,
+              spin = k * 0.83 + b.id * 1.7 + u * 0.22,
+              big = Math.min(1.25, 0.72 + Math.max(b.w, b.h) * 0.13)
+            for (let i = 0; i < n; i++) {
+              const [lx, lz, nx, nz] = edgePoint(b.w, b.h, (i + 0.5) / n, 0.05),
+                px = bx + lx + nx * grow + (hash(i * 3.7 + k * 1.9 + b.id) - 0.5) * 0.14,
+                pz = bz + lz + nz * grow + (hash(i * 5.3 + k + b.id * 2.1) - 0.5) * 0.14,
+                size = (0.42 + u * 0.5 + hash(i + k * 3 + b.id) * 0.24) * big,
+                a = env * (0.62 + 0.38 * hash(i * 1.7 + k * 2.3 + b.id * 0.7))
+              addPuff(px, gy + 0.07 + (i % 3) * 0.003, pz, size, a, hash(i * 2.1 + k * 1.3 + b.id) * 6.283 + spin, dustCream[(i + k + b.id) % dustCream.length])
+            }
+          }
+        }
+        // Tiny white debris specks flicking inside the dust while builders work.
         if (workingHere) {
-          for (let n = 0; n < Math.min(10, 4 + workingHere * 2); n++) {
-            const chip = fract(time * 1.35 + hash(n + b.id * 7.3) * 7 + n * 0.29),
-              a = hash(n * 3.1 + b.id) * 6.283 + chip * 2.2,
-              r = (0.16 + chip * 0.55) * foot
-            add(cube, n % 3 === 0 ? 0xfffaf0 : n % 3 === 1 ? 0xe6c984 : 0xbfa57b, bx + Math.cos(a) * r, gy + 0.22 + Math.sin(chip * Math.PI) * 0.66, bz + Math.sin(a) * r, 0.075, 0.085, 0.075, a, chip * 4)
+          const specks = Math.min(9, 3 + workingHere * 2)
+          for (let n = 0; n < specks; n++) {
+            const cyc = time * 1.15 + hash(n * 4.3 + b.id * 7.1) * 9 + n * 0.31,
+              cy = fract(cyc)
+            if (cy > 0.42) continue
+            const a = hash(n * 2.9 + b.id * 1.3 + Math.floor(cyc) * 0.7) * 6.283,
+              r = (0.28 + hash(n * 6.1 + b.id) * 0.55 + (b.w + b.h) * 0.16) * (0.55 + cy),
+              sz = 0.05 + hash(n + b.id) * 0.03
+            addGlow(
+              cube,
+              0xfffbf2,
+              bx + Math.cos(a) * r * Math.min(1, b.w * 0.55 + 0.2),
+              gy + 0.12 + Math.sin((cy / 0.42) * Math.PI) * 0.34,
+              bz + Math.sin(a) * r * Math.min(1, b.h * 0.55 + 0.2),
+              sz,
+              sz * 0.8,
+              sz,
+              cy * 6,
+            )
           }
         }
         // Flashing square sparkles inside the frame: white and pale yellow, more of them as the build advances.
-        const sparkles = Math.round(3 + seen * 17)
+        const flatSite = b.type === 'farm' || b.type === 'orchard',
+          across = Math.min(b.w, b.h),
+          // More sparkles on bigger plots (Great Library, cathedral, keeps) and as the build advances.
+          sparkles = Math.round((2 + seen * 14) * Math.min(2.4, Math.max(0.8, (b.w * b.h) / 3)))
         for (let n = 0; n < sparkles; n++) {
           const ph = hash(n * 5.7 + b.id * 1.9 + 0.5),
-            blink = fract(time * (0.75 + ph * 0.65) + ph * 9.1) // visible only in the first part of each flash cycle
-          if (blink > 0.46) continue
+            blink = fract(time * (0.7 + ph * 0.6) + ph * 9.1) // visible only in the first part of each flash cycle
+          if (blink > 0.42) continue
           const u = (hash(n * 2.3 + b.id + 11) - 0.5) * Math.max(0.2, b.w - 0.55),
             v = (hash(n * 4.1 + b.id + 23) - 0.5) * Math.max(0.2, b.h - 0.55),
             yTop = flatSite ? 0.16 : 0.26 + (0.5 + across * 0.48) * (0.3 + seen * 0.7),
-            y = 0.2 + hash(n * 1.7 + b.id + 37) * yTop,
-            sz = blink < 0.18 ? 0.24 : 0.155,
-            warm = hash(n * 7.9 + b.id + 5)
-          addGlow(cube, warm < 0.4 ? 0xffffff : warm < 0.78 ? 0xfff2a8 : 0xffe070, bx + u, gy + y, bz + v, sz, sz, 0.03, 0)
+            y = 0.14 + hash(n * 1.7 + b.id + 37) * yTop,
+            sz = blink < 0.16 ? 0.21 : 0.135,
+            tone = hash(n * 7.9 + b.id + 5)
+          addGlow(cube, tone < 0.4 ? 0xffffff : tone < 0.78 ? 0xfff2a8 : 0xffe070, bx + u, gy + y, bz + v, sz, sz, 0.03, 0)
         }
       } else if (b.builtAt > 0 && milestones.includes(b.type) && s.time - b.builtAt < 2.6) {
-        // Short completion sparkle burst for milestone buildings only.
+        // Short completion sparkle burst for milestone buildings only; ordinary buildings simply resolve.
         const age = Math.max(0, (time - b.builtAt) / 2.6),
           spread = Math.max(0.7, Math.max(b.w, b.h) * 0.55)
         for (let n = 0; n < 34; n++) {
@@ -3606,10 +3711,7 @@ export function scenery(v) {
     v.sky.intensity = 0.72 * (0.68 + day * 0.32) * (rain < 1 ? 1.08 : 1)
     v.sky.color.setRGB(0.58 + 0.22 * day, 0.66 + 0.2 * day, 0.78 + 0.14 * day)
     v.sun.color.setHex(day < 0.45 ? 0xffcf99 : 0xffe3b3)
-    if (v.sea.material.map) {
-      v.sea.material.map.offset.x = (time * 0.012) % 1
-      v.sea.material.map.offset.y = (time * 0.008) % 1
-    }
+    if (v.sea.material.uniforms?.uTime) v.sea.material.uniforms.uTime.value = time
     v.sea.position.y = -0.02 + 0.008 * Math.sin(time)
   }
 }

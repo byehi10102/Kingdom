@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { N, X, Z, index, mid } from './world.js'
+import { N, X, Z, index, mid, neighbors } from './world.js'
 
 export const cube = new T.BoxGeometry(),
   cone = new T.ConeGeometry(0.72, 1, 7),
@@ -212,9 +212,136 @@ export function tileY(s, i) {
 
 const dummy = new T.Object3D(),
   color = new T.Color()
+
+// Soft ground-hugging dust puffs: flat textured-less quads shaded in the fragment shader with a wispy,
+// radial alpha falloff. Per-instance colour, opacity and seed live in instanced attributes so one draw call
+// can fade and tint every puff on its own.
+const puffMaterial = new T.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  depthTest: true,
+  vertexShader: `
+    attribute vec3 aColor;
+    attribute float aAlpha;
+    attribute float aSeed;
+    varying vec3 vColor;
+    varying float vAlpha;
+    varying vec2 vUv;
+    varying float vSeed;
+    void main() {
+      vColor = aColor;
+      vAlpha = aAlpha;
+      vUv = uv;
+      vSeed = aSeed;
+      gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: `
+    varying vec3 vColor;
+    varying float vAlpha;
+    varying vec2 vUv;
+    varying float vSeed;
+    void main() {
+      vec2 q = (vUv - 0.5) * 2.0;
+      float ang = atan(q.y, q.x);
+      float edge = 0.80 + 0.085 * sin(ang * 2.0 + vSeed * 6.283) + 0.05 * sin(ang * 3.0 - vSeed * 11.7);
+      float d = length(q) / edge;
+      if (d >= 1.0) discard;
+      float a = smoothstep(1.0, 0.12, d);
+      a *= a;
+      // Soft inner wisps so each puff reads as diffused dust, never as a hard disc.
+      a *= 0.8 + 0.2 * sin(q.x * 3.1 + vSeed * 17.0) * sin(q.y * 2.7 - vSeed * 9.0);
+      a *= vAlpha;
+      if (a < 0.003) discard;
+      gl_FragColor = vec4(vColor, clamp(a, 0.0, 1.0));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+})
+
+// Ocean surface: unlit shader fed by a per-tile sea field (R land, G shore distance, B inland water).
+// The shore distance is a real distance transform, so the water grades smoothly from pale aqua shoals and a
+// soft foam line beside the coast through bright shallows to deep teal-blue, like a tropical archipelago chart.
+// Rivers and lakes (inland flag) keep a calm, brighter freshwater blue without sea foam.
+const seaFieldUniform = { value: null }
+const seaMaterial = new T.ShaderMaterial({
+  fog: true,
+  uniforms: T.UniformsUtils.merge([
+    T.UniformsLib.fog,
+    {
+      uTime: { value: 0 },
+      uDeep: { value: new T.Color(0x2c7f9d) },
+      uMid: { value: new T.Color(0x46a5b8) },
+      uShallow: { value: new T.Color(0x77d1d9) },
+      uShoalCol: { value: new T.Color(0xbdf0e7) },
+      uFoam: { value: new T.Color(0xf5fdfa) },
+      uInland: { value: new T.Color(0x3a95bb) },
+      uInlandLight: { value: new T.Color(0x5fbcd2) },
+    },
+  ]),
+  vertexShader: `
+    varying vec2 vWorld;
+    #include <fog_pars_vertex>
+    void main() {
+      vec4 wp = modelMatrix * vec4(position, 1.0);
+      vWorld = wp.xz;
+      vec4 mvPosition = viewMatrix * wp;
+      gl_Position = projectionMatrix * mvPosition;
+      #include <fog_vertex>
+    }`,
+  fragmentShader: `
+    uniform sampler2D uSea;
+    uniform float uTime;
+    uniform vec3 uDeep;
+    uniform vec3 uMid;
+    uniform vec3 uShallow;
+    uniform vec3 uShoalCol;
+    uniform vec3 uFoam;
+    uniform vec3 uInland;
+    uniform vec3 uInlandLight;
+    varying vec2 vWorld;
+    #include <fog_pars_fragment>
+    void main() {
+      vec2 w = vWorld;
+      vec2 u = (w + 0.5) / 192.0;
+      vec4 m = texture2D(uSea, clamp(u, 0.0, 1.0));
+      // Beyond the 192x192 sea field the ocean is simply deep open water.
+      float inside = step(0.0, u.x) * step(0.0, u.y) * step(u.x, 1.0) * step(u.y, 1.0);
+      float dist = mix(30.0, m.g * 30.0, inside);
+      float inland = smoothstep(0.35, 0.65, m.b) * inside;
+      // Open sea: deep water far out, bright shallows close in, pale shoal water right at the beach.
+      vec3 col = uDeep;
+      col = mix(uMid, col, smoothstep(9.0, 21.0, dist));
+      col = mix(uShallow, col, smoothstep(2.4, 8.0, dist));
+      col = mix(uShoalCol, col, smoothstep(0.55, 2.2, dist));
+      // Gentle rolling swell across the open water.
+      float swell = sin(w.x * 0.42 + uTime * 0.42) * sin(w.y * 0.38 - uTime * 0.3) + 0.55 * sin((w.x + w.y) * 0.21 + uTime * 0.18);
+      col += vec3(0.02, 0.032, 0.036) * swell * smoothstep(2.5, 9.0, dist) * (1.0 - inland);
+      // Soft animated foam line around the shore, plus a faint breaker further out.
+      float wave = 0.5 + 0.5 * sin(uTime * 1.15 + w.x * 0.95 + w.y * 0.8 - dist * 2.2);
+      float foam = (1.0 - smoothstep(0.75, 1.55, dist)) * (0.35 + 0.65 * wave);
+      float breaker = smoothstep(1.8, 2.25, dist) * (1.0 - smoothstep(2.3, 3.0, dist)) * max(0.0, sin(uTime * 0.7 + w.x * 0.31 + w.y * 0.27)) * 0.34;
+      foam = clamp(foam + breaker, 0.0, 1.0) * (1.0 - inland);
+      col = mix(col, uFoam, foam * 0.72);
+      // Inland lakes and rivers: calm freshwater blue, lighter along the banks.
+      vec3 fresh = mix(uInland, uInlandLight, smoothstep(1.7, 0.5, dist));
+      fresh += vec3(0.025, 0.03, 0.03) * sin(w.x * 0.8 + uTime * 0.5) * sin(w.y * 0.7 - uTime * 0.4);
+      col = mix(col, fresh, inland);
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      #include <fog_fragment>
+    }`,
+})
+export { seaMaterial }
+
 export function batch() {
   const parts = new Map(),
-    glows = new Map()
+    glows = new Map(),
+    puffs = []
+  // Ground puffs: flat quads lying on the ground plane; size in tiles, alpha 0..1, colour as a hex tint.
+  function addPuff(x, y, z, size, alpha, rot = 0, hex = 0xf2e6c8) {
+    if (alpha > 0.004 && size > 0.01) puffs.push([hex, x, y, z, size, alpha, rot])
+  }
   const push = (map, g, c, x, y, z, w, h, d, ry, rz, rx) => {
     if (!map.has(g)) map.set(g, [])
     map.get(g).push([c, x, y, z, w, h, d, ry, rz, rx])
@@ -259,25 +386,161 @@ export function batch() {
         group.add(mesh)
       }
     }
+    if (puffs.length) {
+      const geo = new T.PlaneGeometry(1, 1, 2, 2)
+      geo.rotateX(-Math.PI / 2)
+      const n = puffs.length,
+        cols = new Float32Array(n * 3),
+        alphas = new Float32Array(n),
+        seeds = new Float32Array(n),
+        mesh = new T.InstancedMesh(geo, puffMaterial, n)
+      mesh.castShadow = mesh.receiveShadow = false
+      mesh.renderOrder = 2
+      mesh.frustumCulled = false
+      mesh.userData.own = true
+      puffs.forEach(([hex, x, y, z, size, alpha, rot], i) => {
+        dummy.position.set(x, y, z)
+        dummy.rotation.set(0, rot, 0)
+        dummy.scale.set(size, 1, size)
+        dummy.updateMatrix()
+        mesh.setMatrixAt(i, dummy.matrix)
+        color.set(grade(hex))
+        cols[i * 3] = color.r
+        cols[i * 3 + 1] = color.g
+        cols[i * 3 + 2] = color.b
+        alphas[i] = alpha
+        const seeded = Math.sin(i * 12.9898 + x * 78.233 + z * 37.719 + hex * 0.0001) * 43758.5453
+        seeds[i] = seeded - Math.floor(seeded)
+      })
+      geo.setAttribute('aColor', new T.InstancedBufferAttribute(cols, 3))
+      geo.setAttribute('aAlpha', new T.InstancedBufferAttribute(alphas, 1))
+      geo.setAttribute('aSeed', new T.InstancedBufferAttribute(seeds, 1))
+      group.add(mesh)
+    }
     return group
   }
-  return { add, addGlow, finish }
+  return { add, addGlow, addPuff, finish }
 }
 
 // Ground colours: one plain flat colour per tile — no blending — brighter than the trees, while still
 // reading fertility at a glance: deeper green = fertile soil, light yellow-green = ordinary, tan = dry/barren.
 const TILE = {
-  green: 0x97ba69,
-  fertile: 0x74a552,
-  dry: 0xd2b87a,
-  sand: 0xe3d09d,
+  green: 0x9bbf6b,
+  fertile: 0x73a652,
+  dry: 0xd3b97c,
+  sand: 0xf0d8a3,
+  highland: 0x84a75d,
   rock: 0x9b9d93,
+  cliff: 0xa59c8b,
   snow: 0xe9eff2,
   deep: 0x336f7d,
 }
 const tileHex = (t, winter) =>
-  !t.h ? TILE.deep : winter ? TILE.snow : t.h < 0.3 ? TILE.sand : t.h > 0.4 ? TILE.rock : (t.soil ?? 1) === 0 ? TILE.dry : (t.soil ?? 1) === 2 ? TILE.fertile : TILE.green
+  !t.h
+    ? TILE.deep
+    : t.kind === 'cliff'
+      ? (winter ? TILE.snow : TILE.cliff)
+      : winter
+        ? TILE.snow
+        : t.kind === 'sand'
+          ? TILE.sand
+          : t.h > 0.4
+            ? TILE.highland
+            : (t.soil ?? 1) === 0
+              ? TILE.dry
+              : (t.soil ?? 1) === 2
+                ? TILE.fertile
+                : TILE.green
+
+// Sea field for the sea shader, one texel per tile: R = land, G = shore distance (0..30 tiles),
+// B = inland water (lakes and narrow streams). The distance transform runs in two chamfer passes (O(N^2)).
+let seaFieldTex = null
+function updateSeaField(s) {
+  const total = N * N,
+    data = new Uint8Array(total * 4),
+    water = new Uint8Array(total)
+  for (let i = 0; i < total; i++) {
+    const land = s.tiles[i].h > 0
+    data[i * 4] = land ? 255 : 0
+    water[i] = land ? 0 : 1
+  }
+  // Open sea: water connected to the map border through water.
+  const sea = new Uint8Array(total),
+    q = []
+  for (let z = 0; z < N; z++)
+    for (let x = 0; x < N; x++) {
+      const i = x + N * z
+      if (water[i] && (x === 0 || z === 0 || x === N - 1 || z === N - 1)) {
+        sea[i] = 1
+        q.push(i)
+      }
+    }
+  for (let h = 0; h < q.length; h++) for (const j of neighbors(q[h])) if (water[j] && !sea[j]) (sea[j] = 1), q.push(j)
+  // Shore distance in tiles: 0 on land, 1 beside the beach, growing outward.
+  const INF = 1e6,
+    D = Math.SQRT2,
+    dist = new Float32Array(total)
+  for (let i = 0; i < total; i++) dist[i] = water[i] ? INF : 0
+  for (let z = 0; z < N; z++)
+    for (let x = 0; x < N; x++) {
+      const i = x + N * z
+      let d = dist[i]
+      if (x > 0) d = Math.min(d, dist[i - 1] + 1)
+      if (z > 0) {
+        d = Math.min(d, dist[i - N] + 1)
+        if (x > 0) d = Math.min(d, dist[i - N - 1] + D)
+        if (x < N - 1) d = Math.min(d, dist[i - N + 1] + D)
+      }
+      dist[i] = d
+    }
+  for (let z = N - 1; z >= 0; z--)
+    for (let x = N - 1; x >= 0; x--) {
+      const i = x + N * z
+      let d = dist[i]
+      if (x < N - 1) d = Math.min(d, dist[i + 1] + 1)
+      if (z < N - 1) {
+        d = Math.min(d, dist[i + N] + 1)
+        if (x < N - 1) d = Math.min(d, dist[i + N + 1] + D)
+        if (x > 0) d = Math.min(d, dist[i + N - 1] + D)
+      }
+      dist[i] = d
+    }
+  // Inland flag: lakes cut off from the sea, and narrow streams (most neighbours are land) that reach it.
+  for (let i = 0; i < total; i++) {
+    if (!water[i]) continue
+    let inland = !sea[i]
+    if (!inland) {
+      const x = X(i),
+        z = Z(i)
+      let land = 0
+      for (let dz = -1; dz <= 1; dz++)
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dz) continue
+          const nx = x + dx,
+            nz = z + dz
+          if (nx < 0 || nz < 0 || nx >= N || nz >= N || s.tiles[nx + N * nz].h) land++
+        }
+      if (land >= 4) inland = true
+    }
+    data[i * 4 + 1] = Math.min(255, Math.round((dist[i] / 30) * 255))
+    data[i * 4 + 2] = inland ? 255 : 0
+    data[i * 4 + 3] = 255
+  }
+  if (!seaFieldTex) {
+    seaFieldTex = new T.DataTexture(data, N, N, T.RGBAFormat, T.UnsignedByteType)
+    seaFieldTex.magFilter = T.LinearFilter
+    seaFieldTex.minFilter = T.LinearFilter
+    seaFieldTex.wrapS = seaFieldTex.wrapT = T.ClampToEdgeWrapping
+    seaFieldTex.generateMipmaps = false
+    seaFieldUniform.value = seaFieldTex
+    seaMaterial.uniforms.uSea = seaFieldUniform
+  } else {
+    seaFieldTex.image.data = data
+  }
+  seaFieldTex.needsUpdate = true
+}
 export function terrain(s) {
+  updateSeaField(s)
   const size = N + 1,
     corners = size * size,
     hy = new Float32Array(corners),
@@ -460,31 +723,8 @@ export function view(canvas) {
   sun.shadow.normalBias = 0.03
   Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 1, far: 120 })
   scene.add(sun, sky, sun.target)
-  // Sea: deep desaturated teal with a slow scrolling procedural shimmer.
-  const seaCanvas = document.createElement('canvas')
-  seaCanvas.width = seaCanvas.height = 128
-  const sg = seaCanvas.getContext('2d')
-  sg.fillStyle = 'rgb(232,232,232)'
-  sg.fillRect(0, 0, 128, 128)
-  let sseed = 7
-  const srnd = () => (sseed = (Math.imul(sseed, 1664525) + 1013904223) >>> 0) / 4294967296
-  for (let i = 0; i < 70; i++) {
-    const px = srnd() * 128,
-      py = srnd() * 128,
-      v = Math.round(206 + srnd() * 44)
-    sg.fillStyle = `rgba(${v},${v},${v},0.5)`
-    sg.beginPath()
-    sg.ellipse(px, py, 8 + srnd() * 22, 1.2 + srnd() * 2.4, srnd() * 0.7 - 0.35, 0, 6.3)
-    sg.fill()
-  }
-  const seaMap = new T.CanvasTexture(seaCanvas)
-  seaMap.wrapS = seaMap.wrapT = T.RepeatWrapping
-  seaMap.repeat.set(90, 90)
-  seaMap.colorSpace = T.NoColorSpace
-  const sea = new T.Mesh(
-    new T.PlaneGeometry(N * 4, N * 4),
-    new T.MeshStandardMaterial({ color: 0x2c6674, roughness: 0.58, metalness: 0.0, map: seaMap }),
-  )
+  // Sea: the shore-graded shader material, fed by the sea field that terrain() uploads.
+  const sea = new T.Mesh(new T.PlaneGeometry(N * 4, N * 4), seaMaterial)
   sea.rotation.x = -Math.PI / 2
   sea.position.set(mid, 0, mid)
   sea.receiveShadow = true

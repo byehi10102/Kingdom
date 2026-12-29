@@ -1,5 +1,5 @@
-// Tidehold gameplay balance. Costs, footprints and effects follow the supplied K&C building research
-// where practical; simulation timings, worker counts and unpublished values are Tidehold approximations.
+// Kingdoms gameplay balance. Costs, footprints and effects follow the supplied K&C building research
+// where practical; simulation timings, worker counts and unpublished values are Kingdoms approximations.
 export const rules = {
   tick: 0.25,
   day: 60,
@@ -98,7 +98,7 @@ more('greekfire', 'Greek Fire Tower', 'Castle', 11, { wood: 25, stone: 5, gold: 
 add('barracks', 'Barracks', 4, 23, 35, 100, 16, { jobs: 0, gold: 50, hp: 300, requires: 'chamber', info: 'Trains melee guards. Each recruit uses one free resident, 8 gold and 1 tool.' })
 more('archery', 'Archer School', 'Castle', 23, { wood: 125, stone: 40, gold: 125 }, 16, { jobs: 2, requires: 'chamber', hp: 280, info: 'Trains mobile archer detachments. Needs a working instructor.' })
 more('chamber', 'Chamber of War', 'Castle', 13, { wood: 25, stone: 75, gold: 75 }, 14, { jobs: 2, requires: 'throne', hp: 330, info: 'Unlocks Ballista, Barracks, Archer School, Siege Workshop and Greek Fire.' })
-more('siege', 'Siege Workshop', 'Castle', 23, { wood: 45, stone: 75, gold: 50 }, 14, { jobs: 2, requires: 'chamber', approx: true, note: 'Cost, workers and footprint approximate: wiki page unavailable.', hp: 260, info: 'Builds catapult crews for siege work (Tidehold abstract workshop).' })
+more('siege', 'Siege Workshop', 'Castle', 23, { wood: 45, stone: 75, gold: 50 }, 14, { jobs: 2, requires: 'chamber', approx: true, note: 'Cost, workers and footprint approximate: wiki page unavailable.', hp: 260, info: 'Builds catapult crews for siege work (Kingdoms abstract workshop).' })
 more('moat', 'Moat', 'Castle', 11, { gold: 25 }, 2, { pass: false, requires: 'chamber', hp: 70, info: 'Fresh-water ditch. Slows enemies and supplies nearby wells and fountains.' })
 add('throne', 'Treasure Room', 3, 11, 10, 40, 10, { taxes: true, store: 1000, accepts: ['gold'], jobs: 0, hp: 200, info: 'Enables taxation and stores 1,000 gold. Additional rooms raise capacity.' })
 more('bigtreasure', 'Large Treasure Room', 'Castle', 21, { wood: 20, stone: 70, gold: 20 }, 12, { taxes: true, store: 2200, accepts: ['gold'], approx: true, note: 'Cost approximated from the 2023 update; capacity inferred.', hp: 330, info: 'Holds more than two Treasure Rooms. Enables taxation.' })
@@ -126,7 +126,7 @@ more('bigreservoir', 'Large Reservoir', 'Food', 22, { wood: 10, stone: 40, gold:
 
 /* ── Industry ───────────────────────────────────────────────────── */
 add('nursery', 'Forester', 2, 11, 15, 5, 7, { jobs: 1, cycle: 14, radius: 4, info: 'Plants and replants trees for a renewable wood supply. One per grove.' })
-add('logger', 'Woodcutter', 2, 11, 4, 0, 5, { jobs: 1, source: 'tree', out: { wood: 4 }, cycle: 7, radius: 7, info: 'Tidehold extra: repeatedly fells nearby trees. Pair with a Forester.' })
+add('logger', 'Woodcutter', 2, 11, 4, 0, 5, { jobs: 1, source: 'tree', out: { wood: 4 }, cycle: 7, radius: 7, info: 'Kingdoms extra: repeatedly fells nearby trees. Pair with a Forester.' })
 add('cut', 'Fell tree', 2, 11, 0, 0, 4, { info: 'Mark a tree for cutting. A worker brings the timber back.' })
 add('quarry', 'Quarry', 2, 11, 15, 0, 7, { jobs: 1, source: 'rock', out: { stone: 4 }, cycle: 9, radius: 5, store: 45, accepts: ['stone'], info: 'Produces stone beside a pale rock deposit. Stores 45 stone.' })
 more('bigquarry', 'Large Quarry', 'Industry', 33, { wood: 35, stone: 20, gold: 30 }, 16, { jobs: 2, source: 'rock', out: { stone: 12 }, cycle: 9, radius: 7, store: 180, accepts: ['stone'], approx: true, note: 'Cost/workers approximate. Footprint and placement from 2023 notes.', hp: 190, info: 'Large quarry producing more stone than three small Quarries.' })
@@ -137,7 +137,7 @@ more('bigkiln', 'Large Charcoal Maker', 'Industry', 22, { wood: 35, stone: 25, g
 add('smith', 'Blacksmith', 2, 22, 25, 50, 11, { jobs: 1, gold: 75, input: { iron: 2, coal: 1 }, out: { tools: 4 }, cycle: 9, store: 60, accepts: ['iron', 'coal', 'tools'], joy: -3, radius: 2, hp: 290, info: 'Forges tools from iron and charcoal. Tools boost resource gathering and recruit soldiers.' })
 more('mason', 'Mason', 'Industry', 12, { wood: 10, stone: 20, gold: 45 }, 10, { jobs: 1, radius: 10, hp: 150, info: 'Stonemasons repair damaged buildings within a 10-tile radius.' })
 more('smallstockpile', 'Small Stockpile', 'Industry', 11, { wood: 7, stone: 3 }, 5, { jobs: 1, store: 240, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'meat', 'fillets', 'fish'], info: 'Small local store for wood, stone, fuel, iron, tools and meat.' })
-add('warehouse', 'Storehouse', 2, 21, 10, 2, 8, { store: 180, info: 'Tidehold extra: general-purpose drop-off for every good.' })
+add('warehouse', 'Storehouse', 2, 21, 10, 2, 8, { store: 180, info: 'Kingdoms extra: general-purpose drop-off for every good.' })
 add('stockpile', 'Stockpile', 2, 22, 30, 15, 8, { jobs: 2, gold: 15, store: 990, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'meat', 'fillets', 'fish'], hp: 160, info: 'Large industrial store: 990 units of wood, stone, fuel, iron, tools and meat.' })
 more('remove', 'Rock Removal', 'Industry', 11, { wood: 30, gold: 45, tools: 10 }, 10, { approximate: true, approx: true, note: 'Current cost is unverified; older guide listed 30 wood/30 stone/10 tools.', info: 'Temporary work order that clears a rock, ore or cave tile and leaves grass.' })
 
@@ -175,13 +175,13 @@ more('stonebridge', 'Stone Bridge', 'Maritime', 11, { wood: 3, stone: 35, gold: 
 more('seagate', 'Sea Gate', 'Maritime', 11, { wood: 20, stone: 60, gold: 40 }, 8, { pass: false, waterBuild: true, hp: 220, approx: true, note: 'Cost/workers approximate: wiki page unavailable. Added in AI Kingdoms update.', info: 'Harbour gate: blocks enemy ships while friendly vessels pass.' })
 add('dock', 'Dock', 1, 22, 30, 5, 10, { jobs: 1, gold: 25, shore: true, hover: false, store: 400, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'grain', 'bread', 'fish', 'fruit', 'pigs', 'meat'], hp: 160, info: 'Port for merchant ships. Allows buying stone and selling charcoal.' })
 more('outpost', 'Outpost', 'Maritime', 33, { wood: 100, stone: 200, gold: 250 }, 24, { store: 225, accepts: ['wood', 'stone', 'grain', 'bread', 'fruit', 'tools', 'gold'], hp: 380, info: 'Distant settlement seed: stores supplies for a new island colony.' })
-more('cargoship', 'Transport Ship', 'Maritime', 11, { wood: 45, gold: 50 }, 8, { waterBuild: true, store: 270, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'grain', 'bread', 'fish', 'fruit', 'pigs', 'meat'], hp: 100, needsDock: true, approx: true, note: 'Tidehold treats the ship as a floating dock store at a dock.', info: 'Cargo ship ordered at a dock. Carries up to 270 mixed resources between docks.' })
+more('cargoship', 'Transport Ship', 'Maritime', 11, { wood: 45, gold: 50 }, 8, { waterBuild: true, store: 270, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'grain', 'bread', 'fish', 'fruit', 'pigs', 'meat'], hp: 100, needsDock: true, approx: true, note: 'Kingdoms treats the ship as a floating dock store at a dock.', info: 'Cargo ship ordered at a dock. Carries up to 270 mixed resources between docks.' })
 more('troopship', 'Troop Transport Ship', 'Maritime', 11, { wood: 60, gold: 150 }, 10, { waterBuild: true, hp: 150, needsDock: true, approx: true, note: 'Unit approximated as a harbour building. Crew/worker counts unverified.', info: 'Sturdy transport for troops, envoys and siege engines.' })
-more('merchantship', 'Merchant Ship', 'Maritime', 11, { wood: 45, stone: 10, gold: 90 }, 10, { waterBuild: true, store: 270, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'grain', 'bread', 'fish', 'fruit', 'pigs', 'meat'], hp: 110, needsDock: true, approx: true, note: 'Cost unpublished. Uses dock-adjacent water placement in Tidehold.', info: 'Player-built trading vessel for dock-to-dock commerce.' })
-more('explorership', 'Exploration Ship', 'Maritime', 11, { wood: 45, gold: 60 }, 8, { waterBuild: true, hp: 110, radius: 34, info: 'Tidehold extra: a swift scout ship. Place it on the water beside any coast to chart the seas — it reveals Greyhaven buildings within 34 tiles (islands and resources are always visible).' })
+more('merchantship', 'Merchant Ship', 'Maritime', 11, { wood: 45, stone: 10, gold: 90 }, 10, { waterBuild: true, store: 270, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'grain', 'bread', 'fish', 'fruit', 'pigs', 'meat'], hp: 110, needsDock: true, approx: true, note: 'Cost unpublished. Uses dock-adjacent water placement in Kingdoms.', info: 'Player-built trading vessel for dock-to-dock commerce.' })
+more('explorership', 'Exploration Ship', 'Maritime', 11, { wood: 45, gold: 60 }, 8, { waterBuild: true, hp: 110, radius: 34, info: 'Kingdoms extra: a swift scout ship. Place it on the water beside any coast to chart the seas — it reveals Greyhaven buildings within 34 tiles (islands and resources are always visible).' })
 
 /* ── Dragon taming (Dragon Husbandry research) ──────────────────── */
-more('dragonnest', 'Dragon Nest', 'Dragon', 55, { wood: 120, stone: 100, gold: 300 }, 30, { requires: 'greatlibrary', jobs: 2, joy: 3, radius: 8, approx: true, note: 'Published build costs unavailable. Placement/cost are Tidehold estimates.', hp: 300, info: 'Home for two adult dragons and an offspring. Gold and meat attract a roost.' })
+more('dragonnest', 'Dragon Nest', 'Dragon', 55, { wood: 120, stone: 100, gold: 300 }, 30, { requires: 'greatlibrary', jobs: 2, joy: 3, radius: 8, approx: true, note: 'Published build costs unavailable. Placement/cost are Kingdoms estimates.', hp: 300, info: 'Home for two adult dragons and an offspring. Gold and meat attract a roost.' })
 more('dragonbath', 'Dragon Bath', 'Dragon', 22, { wood: 40, stone: 80, gold: 150 }, 14, { requires: 'greatlibrary', jobs: 1, joy: 2, radius: 6, needsIrrigation: true, approx: true, note: 'Footprint/cost/workers unpublished; based on beta guide estimates.', hp: 130, info: 'Dragon-sized pool supplied by the irrigation network. Keeps dragons clean.' })
 more('dragonflight', 'Dragon Flight Training', 'Dragon', 33, { wood: 60, stone: 40, gold: 150 }, 16, { requires: 'greatlibrary', jobs: 1, joy: 3, radius: 10, approx: true, note: 'Footprint/cost/workers unpublished; based on beta guide estimates.', hp: 160, info: 'Aerial obstacle hoops where dragons train and keep their wings nimble.' })
 more('dragondoctor', 'Dragon Doctor', 'Dragon', 33, { wood: 50, stone: 60, gold: 180 }, 16, { requires: 'greatlibrary', jobs: 1, joy: 2, radius: 8, approx: true, note: 'Footprint/cost not published; based on the 2024 preview. Upkeep unverified.', hp: 170, info: 'Dragon doctors treat teeth, scales and pests when a dragon needs a checkup.' })
@@ -190,12 +190,12 @@ more('dragondoctor', 'Dragon Doctor', 'Dragon', 33, { wood: 50, stone: 60, gold:
 const dlc = (type, name, size, kind, extra = {}) =>
   more(type, name, 'Parks', size, size > 20 ? { wood: 12, stone: 12, gold: 50 } : size > 10 ? { wood: 8, stone: 8, gold: 35 } : { wood: 5, stone: 5, gold: 25 }, 5, {
     joy: 3, radius: 4, dlc: true, kind, approx: true,
-    note: 'Parks & Statues DLC cost unpublished; Tidehold uses the equivalent Garden cost.',
+    note: 'Parks & Statues DLC cost unpublished; Kingdoms uses the equivalent Garden cost.',
     ...extra,
   })
 const statue = (type, name, size) => more(type, name, 'Parks', size, size > 10 ? { stone: 50, gold: 80 } : { stone: 30, gold: 50 }, 6, {
   joy: 3, radius: 4, dlc: true, kind: 'statue', statue: type, approx: true,
-  note: 'Parks & Statues DLC cost unpublished; Tidehold uses an equivalent small stone statue cost.',
+  note: 'Parks & Statues DLC cost unpublished; Kingdoms uses an equivalent small stone statue cost.',
   hp: 160,
 })
 statue('lion', 'Reclining Lion', 21)
@@ -248,7 +248,7 @@ for (const d of Object.values(book)) {
   if (category[d.type]) d.group = category[d.type]
   if (!d.sector) d.sector = ['logger', 'nursery', 'cut'].includes(d.type) ? 'Timber' : d.group === 'Food' ? 'Food' : d.group === 'Industry' ? 'Industry' : d.group === 'Castle' ? 'Defense' : 'Civic'
 }
-// Tidehold worker caps. More workers on a site produce more batches per minute; the player sets the target with + / -.
+// Kingdoms worker caps. More workers on a site produce more batches per minute; the player sets the target with + / -.
 const jobMax = {
   orchard: 2, fishery: 2, bakery: 2, sty: 2, butcher: 2, fishmonger: 2,
   nursery: 3, logger: 2, quarry: 4, bigquarry: 6, mine: 4, bigmine: 6, kiln: 2, bigkiln: 4,
@@ -265,7 +265,7 @@ Object.assign(book.bigmine, { source: 'ore', radius: 4, touchSource: true })
 Object.assign(book.logger, { source: 'tree', radius: 8, forest: 3, forestRadius: 2 })
 Object.assign(book.nursery, { forest: 3, forestRadius: 2 })
 groups.splice(0, groups.length, 'Castle', 'Town', 'Food', 'Industry', 'Advanced', 'Maritime', 'Dragon', 'Parks')
-// Tidehold work orders and legacy extras are not part of the original 115-entry building count.
+// Kingdoms work orders and legacy extras are not part of the original 115-entry building count.
 export const extras = ['cut', 'warehouse', 'logger', 'explorership']
 export const originalBuildingEntries = 115
 
@@ -289,6 +289,6 @@ export function describe(d) {
     d.requires && `Requires ${book[d.requires]?.name || d.requires}.`,
     d.needsIrrigation && 'Needs a Reservoir or Noria in range.',
     d.dlc && 'Parks & Statues DLC building.',
-    d.approx && 'Some values are documented Tidehold approximations.',
+    d.approx && 'Some values are documented Kingdoms approximations.',
   ].filter(Boolean).join('  ')
 }

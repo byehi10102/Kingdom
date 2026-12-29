@@ -154,6 +154,8 @@ test('no store within the fetch radius means empty pantries and hunger while foo
   // Reset the radius to zero: the keep is now further than the allowed fetch distance.
   const saved = rules.fetchRadius
   rules.fetchRadius = 0
+  // Make every grown resident due for a meal now, whatever the clock rolled, so hunger is certain.
+  for (const p of s.people) if (!p.baby) p.meal = Math.min(p.meal, 1)
   try {
     for (let i = 0; i < 120 * 4; i++) tick(s)
   } finally {

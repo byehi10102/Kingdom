@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-curl.exe -fsS --max-time 2 http://127.0.0.1:5186/ 2>nul | findstr /c:"Tidehold" >nul
+curl.exe -fsS --max-time 2 http://127.0.0.1:5186/ 2>nul | findstr /c:"Kingdoms" >nul
 if not errorlevel 1 (
   start "" "http://127.0.0.1:5186/"
   exit /b 0

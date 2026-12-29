@@ -3,7 +3,7 @@ import { all, ready, deposit, stock, log, spend, hasTreasury, irrigation, soil, 
 import { distance, random, neighbors } from './world.js'
 import { meals, enlisted, variety, resident, crewMax, assign, pantryMeals, pantryTotal, foodReserve } from './people.js'
 // Settlement titles follow the original game's progression: Quiet Hamlet, Small Village, Burgeoning Town,
-// Bustling City, then the larger kingdom titles. Upper thresholds are Tidehold's pacing.
+// Bustling City, then the larger kingdom titles. Upper thresholds are Kingdoms's pacing.
 export const tiers = [
   [5, 'Quiet Hamlet'],
   [25, 'Small Village'],
@@ -232,7 +232,7 @@ export function council(s) {
   const lvl = tierLevel(s.peak || n)
   if (lvl > (s.tierLevel || 0)) {
     s.tierLevel = lvl
-    if (s.time > 0) log(s, `${s.kingdom || 'Tidehold'} has grown into a ${tier(tiers[lvl][0])}!`)
+    if (s.time > 0) log(s, `${s.kingdom || 'Kingdoms'} has grown into a ${tier(tiers[lvl][0])}!`)
   }
   // Original demands: a Tavern from 51 residents and a Church or Library from 71, each -10 morale until built.
   const readyType = (types) => list.some((b) => ready(b) && types.includes(b.type))

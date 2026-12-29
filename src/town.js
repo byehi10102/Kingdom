@@ -286,10 +286,15 @@ export function place(s, type, i, rot = 0, initial = false) {
     paused: false,
     cool: 0,
     builtAt: initial ? s.time : 0,
+    placedAt: s.time,
     knowledge: 0,
     burials: 0,
   }
   for (const j of area) s.tiles[j].b = id
+  if (s.scorches?.length) {
+    const plot = new Set(area)
+    s.scorches = s.scorches.filter((sc) => !plot.has(sc.i))
+  }
   // Anyone standing on the new plot simply steps out to the nearest open tile beside it.
   const out = [...new Set(area.flatMap(neighbors))].filter((j) => j >= 0 && !area.includes(j) && passable(s, j))
   if (out.length)
@@ -312,7 +317,13 @@ export function remove(s, b, attack = false) {
     log(s, 'Wait for residents to cross before removing the bridge.')
     return
   }
-  if (b.type === 'keep') s.lost = 'Tidehall has fallen.'
+  if (b.type === 'keep') s.lost = 'The Keep has fallen.'
+  // A building that burns down leaves a scorch patch; rebuilding over it clears the patch.
+  if (attack && b.fire > 0 && !['wall', 'woodwall', 'gate', 'woodgate', 'moat', 'seagate', 'stairs'].includes(b.type)) {
+    s.scorches ??= []
+    for (const j of b.area) if (s.tiles[j]?.h) s.scorches.push({ i: j, t: s.time })
+    if (s.scorches.length > 90) s.scorches.splice(0, s.scorches.length - 90)
+  }
   for (const j of b.area) s.tiles[j].b = 0
   if (b.type === 'moat') for (const j of b.area) s.tiles[j].kind = 'grass'
   delete s.buildings[b.id]
@@ -353,7 +364,7 @@ export function build(s, b, dt) {
     b.boost = 0
     s.revision++
     log(s, `${book[b.type].name} completed`)
-    if (b.type === 'keep') log(s, `${s.kingdom || 'Tidehold'} has grown into a Quiet Hamlet!`)
+    if (b.type === 'keep') log(s, `${s.kingdom || 'Aldermere'} has grown into a Quiet Hamlet!`)
   }
 }
 export function passable(s, i, enemy = false) {
@@ -388,6 +399,7 @@ export function settlement(seed = 71, mode = 'Summon', woods = 1, pioneer = fals
     festival: 0,
     season: -1,
     corpses: [],
+    scorches: [],
     joy: 70,
     flow: { made: {}, used: {} },
     yearBook: { made: {}, used: {}, eaten: 0, exposure: 0 },

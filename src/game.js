@@ -41,6 +41,14 @@ export function placeRival(s, avoid = s.capital) {
   if (!pick) return false
   const cx = Math.round(pick.cx),
     cz = Math.round(pick.cz)
+  // Greyhaven's opening buildings around its keep: the centre must leave room for all four plots.
+  const starter = [
+    [0, -2, 'cottage'],
+    [-3, -1, 'hovel'],
+    [3, 0, 'farm'],
+    [-3, 2, 'logger'],
+  ]
+  const free = (k) => k >= 0 && s.tiles[k].h === 0.32 && !s.tiles[k].b && s.tiles[k].kind !== 'rival' && s.tiles[k].kind !== 'water' && s.tiles[k].kind !== 'shoal' && s.tiles[k].kind !== 'cliff'
   let centre = -1,
     bd = 1e9
   for (let z = cz - 10; z <= cz + 10; z++)
@@ -48,7 +56,12 @@ export function placeRival(s, avoid = s.capital) {
       const i = index(x, z)
       if (i < 0 || s.tiles[i].kind !== 'grass' || s.tiles[i].h !== 0.32) continue
       const area = cells(i, 3, 3)
-      if (area.some((j) => j < 0 || s.tiles[j].h !== 0.32 || s.tiles[j].b || s.tiles[j].kind === 'rival')) continue
+      if (area.some((j) => !free(j))) continue
+      const fits = starter.every(([dx, dz, type]) => {
+        const j = index(x + dx, z + dz)
+        return j >= 0 && plot(j, type).every(free)
+      })
+      if (!fits) continue
       const d = Math.hypot(x - cx, z - cz)
       if (d < bd) {
         bd = d
@@ -57,18 +70,7 @@ export function placeRival(s, avoid = s.capital) {
     }
   if (centre < 0) return false
   r.i = centre
-  for (const [dx, dz, type] of [
-    [0, -2, 'cottage'],
-    [-3, -1, 'hovel'],
-    [3, 0, 'farm'],
-    [-3, 2, 'logger'],
-  ]) {
-    const j = index(X(centre) + dx, Z(centre) + dz)
-    if (j < 0) continue
-    const area = plot(j, type)
-    if (area.some((k) => k < 0 || s.tiles[k].h !== 0.32 || s.tiles[k].b || s.tiles[k].kind === 'rival')) continue
-    outpost(s, j, type)
-  }
+  for (const [dx, dz, type] of starter) outpost(s, index(X(centre) + dx, Z(centre) + dz), type)
   choosePort(s)
   return true
 }
@@ -385,6 +387,6 @@ export function restore(text) {
     !Number.isFinite(s.time) ||
     all(s).some((b) => !Object.hasOwn(book, b.type) || !Array.isArray(b.area))
   )
-    throw Error('Invalid Tidehold save')
+    throw Error('Invalid Kingdoms save')
   return s
 }

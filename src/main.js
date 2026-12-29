@@ -371,7 +371,7 @@ function action(cmd) {
       v.renderer.shadowMap.enabled = u.shadows
       break
     case 'startworld': {
-      const name = ($('kingdom')?.value || 'Tidehold').trim().slice(0, 24) || 'Tidehold'
+      const name = ($('kingdom')?.value || 'Aldermere').trim().slice(0, 24) || 'Aldermere'
       const mode = $('mode')?.value || 'Summon', woods = +$('woods')?.value || 1
       const raw = Number($('worldseed')?.value || 0)
       if (raw && (!Number.isInteger(raw) || raw < 1 || raw > 999999)) { notice('World seed must be 1–999999, or leave it blank.'); break }
@@ -535,7 +535,7 @@ function click(e) {
         stopChoosing()
         close()
         dirty = true
-        startLanding(s.kingdom || 'Tidehold', s.capital)
+        startLanding(s.kingdom || 'Aldermere', s.capital)
       }
       return
     }

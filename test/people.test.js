@@ -13,6 +13,8 @@ function run(s, n) {
 test('residents build, move, eat and settle in available housing', () => {
   const s = start(),
     b = place(s, 'cottage', index(34, 35))
+  // Make every grown resident due for a meal now, so eating is certain within the window whatever the clock rolled.
+  for (const p of s.people) if (!p.baby) p.meal = 1
   run(s, 110)
   assert.equal(b.work, 0)
   assert.equal(beds(s), 27)
