@@ -3469,25 +3469,6 @@ export function scenery(v) {
         addGlow(cube, frac < 0.55 ? 0xffc46b : 0xffb04f, bx + u * ca + v * sa, gy + y, bz + v * ca - u * sa, pw, ph, 0.03, a)
       }
     }
-    // A few dark birds circling above the Keep in fair weather.
-    const keepB = list.find((b) => b.type === 'keep')
-    if (keepB && s.weather !== 'Storm' && s.weather !== 'Rain') {
-      const kx = X(keepB.i) + (keepB.w - 1) / 2,
-        kz = Z(keepB.i) + (keepB.h - 1) / 2,
-        ky = tileY(s, keepB.i)
-      for (let n = 0; n < 5; n++) {
-        const a = now * (0.22 + (n % 2) * 0.05) + n * 1.3,
-          r = 3.2 + (n % 3) * 1.4,
-          bx = kx + Math.cos(a) * r,
-          bz = kz + Math.sin(a) * r * 0.75,
-          by = ky + 3.6 + (n % 2) * 0.6 + Math.sin(now * 0.8 + n) * 0.25,
-          flap = Math.sin(now * 6.5 + n * 1.9) * 0.5,
-          dir = a + Math.PI / 2
-        add(cube, 0x2b2d33, bx + Math.cos(dir) * 0.075, by, bz - Math.sin(dir) * 0.075, 0.2, 0.026, 0.06, dir, 0.42 + flap)
-        add(cube, 0x2b2d33, bx - Math.cos(dir) * 0.075, by, bz + Math.sin(dir) * 0.075, 0.2, 0.026, 0.06, dir, -0.42 - flap)
-        add(cube, 0x23252b, bx, by, bz, 0.11, 0.05, 0.05, dir)
-      }
-    }
     actors = v.replace(actors, finish())
     // Late-afternoon sun by default; the day cycle dims and cools to a dark warm dusk, then brightens again.
     const rain = s.weather === 'Storm' ? 0.52 : s.weather === 'Rain' ? 0.78 : 1,
@@ -3501,12 +3482,5 @@ export function scenery(v) {
       v.sea.material.map.offset.y = (now * 0.008) % 1
     }
     v.sea.position.y = -0.02 + 0.008 * Math.sin(now)
-    // Soft cloud shadows drifting slowly across the land.
-    for (let ci = 0; ci < v.clouds.children.length; ci++) {
-      const m = v.clouds.children[ci],
-        d = m.userData
-      m.position.set(v.focus.x + (((d.ox + now * d.speed + 60) % 120) - 60), 0.5, v.focus.z + d.oz + Math.sin(now * 0.05 + ci) * 2)
-      m.scale.set(d.r, d.r * 0.62, 1)
-    }
   }
 }

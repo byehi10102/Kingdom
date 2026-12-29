@@ -174,7 +174,7 @@ export function invalid(s, type, i, rot = 0) {
   if (s.peak < d.unlock) return `Reach ${d.unlock} residents first`
   if (type === 'cut') {
     if (s.tiles[i]?.kind !== 'tree' || s.tiles[i].b) return 'Choose an unmarked tree'
-    if (!neighbors(i).some((j) => passable(s, j))) return 'No open ground beside this tree'
+    // Trees boxed in by other trees can still be felled — the cutter works from the nearest open tile.
     // The tree must be on the same landmass as the Keep, an Outpost or a road (no marking trees on other islands).
     const seen = new Set([i]),
       q = [i]

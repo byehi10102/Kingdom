@@ -1,5 +1,5 @@
 import { book, rules } from './catalog.js'
-import { neighbors, distance } from './world.js'
+import { neighbors, distance, index, X, Z } from './world.js'
 import {
   nearby,
   passable,
@@ -103,9 +103,21 @@ function construct(s, p, b, dt) {
     }
     return
   }
-  p.status = b.type === 'cut' ? 'Felling tree' : 'Building'
-  if (!walk(s, p, entrances(s, b), `build${b.id}`, dt)) return
-  if (b.type !== 'cut') {
+  if (b.type === 'cut') {
+    p.status = 'Felling tree'
+    let goals = entrances(s, b)
+    // A tree standing inside a thick clump has no open neighbour: chop it from the nearest open tile.
+    for (let r = 2; r <= 6 && !goals.length; r++)
+      for (let dz = -r; dz <= r; dz++)
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue
+          const j = index(X(b.i) + dx, Z(b.i) + dz)
+          if (j >= 0 && passable(s, j)) goals.push(j)
+        }
+    if (!walk(s, p, goals, `build${b.id}`, dt)) return
+  } else {
+    p.status = 'Building'
+    if (!walk(s, p, entrances(s, b), `build${b.id}`, dt)) return
     build(s, b, dt)
     return
   }

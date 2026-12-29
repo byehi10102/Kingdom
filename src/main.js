@@ -645,13 +645,20 @@ canvas.onpointerup = (e) => {
   if (drag && drag.box) {
     $('dragbox').style.display = 'none'
     if (drag.moved) {
-      const a = v.pick(drag.box.x, drag.box.y, 0.32),
-        b = v.pick(drag.box.toX, drag.box.toY, 0.32)
-      if (a >= 0 && b >= 0) {
-        const x0 = Math.min(X(a), X(b)),
-          x1 = Math.max(X(a), X(b)),
-          z0 = Math.min(Z(a), Z(b)),
-          z1 = Math.max(Z(a), Z(b))
+      // Sample all four corners of the box so every tree the box visually covers is included.
+      const pts = [
+        v.pick(drag.box.x, drag.box.y, 0.32),
+        v.pick(drag.box.toX, drag.box.y, 0.32),
+        v.pick(drag.box.x, drag.box.toY, 0.32),
+        v.pick(drag.box.toX, drag.box.toY, 0.32),
+      ].filter((t) => t >= 0)
+      if (pts.length) {
+        const xs = pts.map(X),
+          zs = pts.map(Z),
+          x0 = Math.min(...xs),
+          x1 = Math.max(...xs),
+          z0 = Math.min(...zs),
+          z1 = Math.max(...zs)
         let n = 0
         for (let z = z0; z <= z1; z++)
           for (let x = x0; x <= x1; x++) {

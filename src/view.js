@@ -285,15 +285,17 @@ export function batch() {
   return { add, addGlow, finish }
 }
 
+// Ground colours are plain and brighter than the trees, while still reading fertility:
+// deeper green = fertile soil, light yellow-green = ordinary, tan = dry/barren.
 const TILE = {
-  green: [0x67854a, 0x6f8f4a, 0x77964f, 0x7d9a55, 0x63814a],
-  fertile: [0x5d8a44, 0x64924a],
-  dry: 0xbfa66b,
-  sand: 0xd9c28f,
-  rock: 0x8b8d84,
-  snow: 0xdfe6ea,
-  deep: 0x2c5f6b,
-  foam: 0xdfe8dd,
+  green: [0x8fb463, 0x97ba69, 0x9fc06f, 0xa7c674, 0x88ae5d],
+  fertile: [0x74a552, 0x7cac58],
+  dry: 0xd2b87a,
+  sand: 0xe3d09d,
+  rock: 0x9b9d93,
+  snow: 0xe9eff2,
+  deep: 0x336f7d,
+  foam: 0xeef3ea,
 }
 export function terrain(s) {
   const size = N + 1,
@@ -352,9 +354,9 @@ export function terrain(s) {
       r /= n
       g /= n
       b /= n
-      // Two octaves of value noise break up big fills; foam feathers the waterline.
-      const lt = 0.9 + fbm(vx * 0.21, vz * 0.21) * 0.2,
-        tint = (noise2(vx * 0.55, vz * 0.55) - 0.5) * 0.07
+      // Only a whisper of value noise keeps large fields from looking flat; foam feathers the waterline.
+      const lt = 0.97 + fbm(vx * 0.21, vz * 0.21) * 0.06,
+        tint = (noise2(vx * 0.55, vz * 0.55) - 0.5) * 0.025
       r *= lt * (1 + tint)
       g *= lt
       b *= lt * (1 - tint)
@@ -398,7 +400,7 @@ export function terrain(s) {
   const { add, finish } = batch()
   let n = 42
   const r = () => (n = Math.imul(n, 16807) >>> 0) / 4294967296
-  s.tiles.forEach(({ kind, h, left, stump }, i) => {
+  s.tiles.forEach(({ kind, h, left }, i) => {
     const x = X(i),
       z = Z(i),
       v = r(),
@@ -479,25 +481,8 @@ export function terrain(s) {
       add(stone, kind === 'rock' ? 0xa9a795 : 0x9a5a3c, x + 0.2, gy + 0.14, z + 0.2, 0.58, 0.52, 0.56, v)
       if (u < 0.35) add(stone, kind === 'rock' ? 0x8f9189 : 0x854a32, x - 0.26, gy + 0.02, z + 0.24, 0.4, 0.32, 0.38, qq)
       if (u > 0.4) add(stone, 0x56653f, x - 0.05, gy + 0.36, z - 0.04, 0.52, 0.22, 0.48, qq)
-    } else if (kind === 'grass') {
-      if (stump) {
-        add(round, 0x6b5038, x, gy + 0.07, z, 0.22, 0.14, 0.22)
-        add(round, 0x9a8262, x, gy + 0.145, z, 0.17, 0.02, 0.17)
-      }
-      if (winter) return
-      if (qq < 0.52) {
-        // Grass tufts, the odd pebble, sparse muted flowers and a low bush here and there.
-        add(cube, qq < 0.34 ? 0x56733a : 0x62803f, x + u - 0.5, gy + 0.05, z + v - 0.5, 0.05, 0.11, 0.05, 0, 0.22)
-        if (v < 0.4) add(cube, 0x4d6836, x + v - 0.34, gy + 0.04, z + u - 0.66, 0.04, 0.08, 0.04, 0, -0.3)
-        if (u < 0.09) add(stone, 0x8c8d82, x + v - 0.5, gy + 0.02, z + qq - 0.3, 0.12, 0.07, 0.1, u * 9)
-        if (qq > 0.46 && v < 0.34)
-          add(cube, v < 0.1 ? 0xc9b35a : v < 0.22 ? 0xd9d2bc : 0xa86a5a, x + u - 0.5, gy + 0.12, z + v * 1.3 - 0.4, 0.07, 0.06, 0.07)
-        if (qq > 0.47 && u > 0.82) {
-          add(stone, 0x44613a, x + 0.2, gy + 0.1, z - 0.16, 0.34, 0.28, 0.32, v)
-          add(stone, 0x527040, x + 0.06, gy + 0.17, z - 0.08, 0.24, 0.22, 0.24, qq)
-        }
-      }
     }
+    // Open grass is left plain: no tufts, flowers, pebbles, bushes or stumps.
   })
   const group = new T.Group()
   group.add(ground, finish())
@@ -556,27 +541,6 @@ export function view(canvas) {
   sea.position.set(mid, 0, mid)
   sea.receiveShadow = true
   scene.add(sea)
-  // Large soft cloud shadows drifting over the land (radial alpha so the edges feather out).
-  const cloudCanvas = document.createElement('canvas')
-  cloudCanvas.width = cloudCanvas.height = 64
-  const cg = cloudCanvas.getContext('2d'),
-    cgrad = cg.createRadialGradient(32, 32, 2, 32, 32, 32)
-  cgrad.addColorStop(0, 'rgba(255,255,255,0.95)')
-  cgrad.addColorStop(0.55, 'rgba(255,255,255,0.55)')
-  cgrad.addColorStop(1, 'rgba(255,255,255,0)')
-  cg.fillStyle = cgrad
-  cg.fillRect(0, 0, 64, 64)
-  const cloudTex = new T.CanvasTexture(cloudCanvas)
-  cloudTex.colorSpace = T.NoColorSpace
-  const clouds = new T.Group(),
-    cloudMat = new T.MeshBasicMaterial({ color: 0x0f1822, transparent: true, opacity: 0.17, depthWrite: false, map: cloudTex })
-  for (let i = 0; i < 6; i++) {
-    const m = new T.Mesh(new T.PlaneGeometry(1, 1), cloudMat)
-    m.rotation.x = -Math.PI / 2
-    m.userData = { ox: ((i * 17.3) % 120) - 60, oz: ((i * 11.7) % 44) - 22, r: 9 + (i % 3) * 4.2, speed: 0.35 + (i % 4) * 0.14 }
-    clouds.add(m)
-  }
-  scene.add(clouds)
   // The tile grid only shows while a tool is being placed (it was never meant as ground decoration).
   const grid = new T.GridHelper(N, N, 0x2f3a2a, 0x2f3a2a)
   grid.position.set(mid, 0.335, mid)
@@ -714,7 +678,6 @@ export function view(canvas) {
     sun,
     sky,
     sea,
-    clouds,
     renderer,
     get angle() {
       return angle

@@ -78,6 +78,39 @@ test('forester and woodcutter work together for steady wood without manual felli
   assert(stock(s).wood >= w0 + 30, 'the woodcutter keeps producing wood without felling orders')
   assert(trees() >= t0, 'the forester replaces the trees the woodcutter fells')
 })
+test('trees in a solid clump can be marked and felled from the nearest open tile', () => {
+  const s = game(71, 'Paxlon')
+  for (const p of s.people) p.meal = 99999
+  // Find a 5x5 block of open ground on the home island so the 3x3 clump has open land around it.
+  let home = -1
+  for (let i = 0; i < s.tiles.length && home < 0; i++) {
+    const x = i % 192,
+      z = Math.floor(i / 192)
+    if (x < 24 || x > 60 || z < 24 || z > 60) continue
+    let ok = true
+    for (let dz = -2; dz <= 2 && ok; dz++)
+      for (let dx = -2; dx <= 2 && ok; dx++) {
+        const t = s.tiles[i + dx + 192 * dz]
+        if (!t || t.h < 0.3 || t.b || !['grass', 'tree'].includes(t.kind)) ok = false
+      }
+    if (ok) home = i
+  }
+  assert(home >= 0)
+  for (let dz = -1; dz <= 1; dz++)
+    for (let dx = -1; dx <= 1; dx++) Object.assign(s.tiles[home + dx + 192 * dz], { kind: 'tree', left: 12, b: 0 })
+  // The centre tree has no open neighbour at all, yet it can be marked and felled.
+  assert.equal(invalid(s, 'cut', home), '')
+  let n = 0
+  for (let dz = -1; dz <= 1; dz++)
+    for (let dx = -1; dx <= 1; dx++) if (place(s, 'cut', home + dx + 192 * dz)) n++
+  assert.equal(n, 9, 'every tree in the box is marked')
+  assign(s)
+  for (let i = 0; i < 240 * 4; i++) tick(s)
+  const standing = [-1, 0, 1].flatMap((dz) => [-1, 0, 1].map((dx) => s.tiles[home + dx + 192 * dz].kind === 'tree')).filter(Boolean).length
+  assert.equal(s.tiles[home].kind, 'grass', 'the boxed-in centre tree was felled')
+  assert.equal(standing, 0, 'every tree in the clump was felled')
+})
+
 test('swineherd feeds pigs from grain and the butcher turns pigs + tools into meat', () => {
   const s = game(71, 'Paxlon')
   const keep = all(s).find((b) => b.type === 'keep')
