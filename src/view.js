@@ -130,6 +130,8 @@ const atlas = (() => {
 })()
 
 const material = new T.MeshLambertMaterial({ flatShading: true, map: atlas })
+// Unlit amber pieces (lit windows, embers) share the instanced batcher but ignore lights and textures.
+const glowMaterial = new T.MeshBasicMaterial({ toneMapped: false })
 material.onBeforeCompile = (sh) => {
   sh.vertexShader = sh.vertexShader
     .replace('#include <common>', '#include <common>\nattribute float aTex;')
@@ -232,41 +234,55 @@ export function tileY(s, i) {
 const dummy = new T.Object3D(),
   color = new T.Color()
 export function batch() {
-  const parts = new Map()
+  const parts = new Map(),
+    glows = new Map()
+  const push = (map, g, c, x, y, z, w, h, d, ry, rz, rx) => {
+    if (!map.has(g)) map.set(g, [])
+    map.get(g).push([c, x, y, z, w, h, d, ry, rz, rx])
+  }
   function add(g, c, x, y, z, w, h, d = w, ry = 0, rz = 0, rx = 0) {
-    if (!parts.has(g)) parts.set(g, [])
-    parts.get(g).push([c, x, y, z, w, h, d, ry, rz, rx])
+    push(parts, g, c, x, y, z, w, h, d, ry, rz, rx)
+  }
+  // Unlit amber pieces (lit windows) that follow the same instance matrices, cast no shadows and ignore fog-lit shading.
+  function addGlow(g, c, x, y, z, w, h, d = w, ry = 0, rz = 0, rx = 0) {
+    push(glows, g, c, x, y, z, w, h, d, ry, rz, rx)
   }
   function finish() {
     const group = new T.Group()
-    for (const [g, list] of parts) {
-      // Cloned geometry carries the per-instance texture cell; shared base geometries stay untouched.
-      const geo = g.clone(),
-        cells = new Float32Array(list.length)
-      list.forEach(([c], i) => (cells[i] = texCell(grade(c))))
-      geo.setAttribute('aTex', new T.InstancedBufferAttribute(cells, 1))
-      const mesh = new T.InstancedMesh(geo, material, list.length)
-      mesh.castShadow = mesh.receiveShadow = true
-      mesh.userData.own = true
-      list.forEach(([c, x, y, z, w, h, d, ry, rz, rx], i) => {
-        dummy.position.set(x, y, z)
-        dummy.rotation.set(rx, ry, rz, 'YXZ')
-        dummy.scale.set(w, h, d)
-        dummy.updateMatrix()
-        mesh.setMatrixAt(i, dummy.matrix)
-        // Deterministic per-instance lightness/hue jitter so large surfaces are never one flat fill.
-        const seed = (Math.imul(Math.round(x * 97), 73856093) ^ Math.imul(Math.round(y * 97), 19349663) ^ Math.imul(Math.round(z * 97), 83492791) ^ Math.imul(c | 0, 2654435761)) >>> 0
-        const jm = 0.94 + ((seed & 1023) / 1023) * 0.12,
-          jw = (((seed >>> 10) & 255) / 255 - 0.5) * 0.05
-        color.set(grade(c))
-        color.setRGB(color.r * jm * (1 + jw), color.g * jm, color.b * jm * (1 - jw))
-        mesh.setColorAt(i, color)
-      })
-      group.add(mesh)
+    for (const [list, mat, textured] of [[parts, material, true], [glows, glowMaterial, false]]) {
+      for (const [g, items] of list) {
+        // Cloned geometry carries the per-instance texture cell; shared base geometries stay untouched.
+        const geo = textured ? g.clone() : g
+        if (textured) {
+          const cells = new Float32Array(items.length)
+          items.forEach(([c], i) => (cells[i] = texCell(grade(c))))
+          geo.setAttribute('aTex', new T.InstancedBufferAttribute(cells, 1))
+        }
+        const mesh = new T.InstancedMesh(geo, mat, items.length)
+        mesh.castShadow = mesh.receiveShadow = textured
+        mesh.userData.own = textured
+        items.forEach(([c, x, y, z, w, h, d, ry, rz, rx], i) => {
+          dummy.position.set(x, y, z)
+          dummy.rotation.set(rx, ry, rz, 'YXZ')
+          dummy.scale.set(w, h, d)
+          dummy.updateMatrix()
+          mesh.setMatrixAt(i, dummy.matrix)
+          color.set(grade(c))
+          if (textured) {
+            // Deterministic per-instance lightness/hue jitter so large surfaces are never one flat fill.
+            const seed = (Math.imul(Math.round(x * 97), 73856093) ^ Math.imul(Math.round(y * 97), 19349663) ^ Math.imul(Math.round(z * 97), 83492791) ^ Math.imul(c | 0, 2654435761)) >>> 0
+            const jm = 0.94 + ((seed & 1023) / 1023) * 0.12,
+              jw = (((seed >>> 10) & 255) / 255 - 0.5) * 0.05
+            color.setRGB(color.r * jm * (1 + jw), color.g * jm, color.b * jm * (1 - jw))
+          }
+          mesh.setColorAt(i, color)
+        })
+        group.add(mesh)
+      }
     }
     return group
   }
-  return { add, finish }
+  return { add, addGlow, finish }
 }
 
 const TILE = {

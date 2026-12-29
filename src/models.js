@@ -40,6 +40,40 @@ const cream = 0xeed9ac,
   waterB = 0x3d7d8c,
   waterL = 0x7fa9b0,
   flag = 0xb03a2e
+// Local [u, y, v] centres of window panes that light up at dusk (matches the house / manor / tavern models).
+const houseWindows = (u, v, w, d, h) => {
+  const n = Math.round(w * 2),
+    list = []
+  for (const j of [-1, 1])
+    for (let i = 0; i < n; i++) list.push([u + ((i + 0.5) * w) / n - w / 2, h * 0.68, v + j * (d * 0.51 + 0.022)])
+  return list
+}
+export function windowPanes(b) {
+  switch (b.type) {
+    case 'hovel':
+      return [[0.19, 0.4, 0.3]]
+    case 'cottage':
+      return houseWindows(0, 0, 0.86, 1.8, 1.04)
+    case 'tavern':
+      return houseWindows(0, 0, 0.86, 1.8, 1.06)
+    case 'manor': {
+      const list = []
+      for (const j of [-1, 1]) for (const u of [-0.5, 0, 0.5]) list.push([u, 0.84, j * 0.865])
+      list.push([0, 0.94, 0.91])
+      return list
+    }
+    case 'largetavern': {
+      const list = []
+      for (const j of [-1, 1]) for (const u of [-0.52, 0, 0.52]) list.push([u, 0.83, j * 0.895])
+      list.push([0, 0.9, 0.925])
+      return list
+    }
+    case 'keep':
+      return [[-0.43, 1.08, 0.45, 0.15, 0.36], [0.43, 1.08, 0.45, 0.15, 0.36]]
+    default:
+      return null
+  }
+}
 // World link bits (E=1, W=2, S=4, N=8) rotated into the model's local axes.
 function localLinks(mask, rot) {
   if (!mask) return 0
@@ -416,6 +450,55 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
   if (b.level > 1 && ['keep', 'tower', 'wall'].includes(t)) {
     box(gold, 0, 0.05, 0, W - 0.02, 0.1, D - 0.02)
   }
+  // Yard clutter used around finished buildings: barrels, crates, hay bales, log piles, fences, carts and stalls.
+  const loc = (u0, v0, lx, lz, r) => [u0 + lx * Math.cos(r) + lz * Math.sin(r), v0 - lx * Math.sin(r) + lz * Math.cos(r)]
+  const propBarrel = (u, v, k = 0x6b4a30) => {
+    pole(k, u, 0.17, v, 0.21, 0.3)
+    box(0x3d332e, u, 0.1, v, 0.23, 0.04, 0.23)
+    box(0x3d332e, u, 0.245, v, 0.22, 0.04, 0.22)
+    box(0x7d5c3c, u, 0.32, v, 0.18, 0.025, 0.18)
+  }
+  const propCrate = (u, v, s = 0.24, r = 0.16) => {
+    box(0xa87c4e, u, 0.06 + s / 2, v, s, s, s, r)
+    box(0x7a583a, u, 0.06 + s - 0.012, v, s + 0.03, 0.04, s + 0.03, r)
+    box(0x5f3d26, u, 0.06 + s / 2, v, s + 0.02, 0.04, s + 0.02, r)
+  }
+  const propHay = (u, v, r = 0.1) => {
+    box(0xb8933f, u, 0.15, v, 0.36, 0.2, 0.24, r)
+    box(0x9c7c33, u, 0.26, v, 0.37, 0.035, 0.22, r)
+    box(0x5f3d26, u, 0.16, v, 0.055, 0.22, 0.26, r)
+  }
+  const propLogs = (u, v) => {
+    for (let i = 0; i < 3; i++)
+      part(round, i % 2 ? 0x7a583a : 0x8c6844, u, 0.09 + (i === 2 ? 0.13 : 0), v + (i === 2 ? 0 : (i - 1) * 0.13), 0.09, 0.44, 0.09, 0.35, Math.PI / 2)
+  }
+  const propFence = (u, v, len = 0.7, r = 0) => {
+    for (const q of [-0.5, 0, 0.5]) {
+      const [fx, fz] = loc(u, v, q * len, 0, r)
+      box(0x5f3d26, fx, 0.2, fz, 0.055, 0.36, 0.055, r)
+    }
+    for (const y of [0.15, 0.29]) box(0x7a583a, u, y, v, len, 0.045, 0.04, r)
+  }
+  const propCart = (u, v, r = 0.2) => {
+    const [hx, hz] = loc(u, v, 0.27, 0, r)
+    box(0x7a583a, u, 0.25, v, 0.46, 0.08, 0.27, r)
+    box(0x5f3d26, u, 0.33, v, 0.46, 0.09, 0.045, r)
+    box(0x9a7346, hx, 0.3, hz, 0.12, 0.055, 0.055, r + Math.PI / 2)
+    for (const jx of [-1, 1])
+      for (const jz of [-1, 1]) {
+        const [wx, wz] = loc(u, v, jx * 0.13, jz * 0.17, r)
+        part(round, 0x4a3a30, wx, 0.16, wz, 0.28, 0.05, 0.28, r, 0, Math.PI / 2)
+      }
+  }
+  // Market stall: four posts, a plank counter with wares and a striped cloth awning.
+  const propStall = (u, v, k1 = 0xa85a34, k2 = 0xe6d7b8) => {
+    for (const jx of [-1, 1]) for (const jz of [-1, 1]) pole(0x5f3d26, u + jx * 0.38, 0.42, v + jz * 0.3, 0.055, 0.84)
+    box(0x7a583a, u, 0.34, v + 0.2, 0.72, 0.28, 0.16)
+    box(0xa87c4e, u, 0.5, v + 0.2, 0.78, 0.04, 0.2)
+    for (let n = 0; n < 3; n++)
+      part(stone, [0xb98a4e, 0xa85a34, 0x8f9a55][n], u - 0.24 + n * 0.24, 0.57, v + 0.2, 0.1, 0.09, 0.1)
+    awning(u, 0.84, v, 0.84, 0.72, 0.26, k1, k2)
+  }
   switch (t) {
 
     case 'cut':
@@ -555,6 +638,8 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
       for (let n = -3; n <= 3; n++) box(timberD, n * 0.052, 0.6, 1.28, 0.03, 0.78, 0.03)
       for (let n = 0; n < 3; n++) box(n % 2 ? stoneL : stoneM, 0, 0.06 + (2 - n) * 0.09, 1.32 + n * 0.085, 0.68, 0.1, 0.1)
       pennant(0, 2.62, -0.2, blue)
+      // Banner poles on the front corner towers until the Keep grows slate caps.
+      if (tier === 0) for (const j of [-1, 1]) pennant(j * 1.12, 2.04, 1.08, blue)
       // Each completed castle hall/treasury grows the Keep: purple caps, extra turrets and gold finials.
       if (tier >= 1) {
         for (const j of [-1, 1]) {
@@ -642,6 +727,8 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
         box(stoneL, 0, top + 0.35, q * 0.37, 0.25, 0.21, 0.24)
         box(stoneL, q * 0.37, top + 0.35, 0, 0.24, 0.21, 0.25)
       }
+      // Every few wall blocks flies a small red banner from the parapet.
+      if (!foreign && (b.i * 13 + b.id * 7) % 4 === 0) pennant(0, top + 0.44, 0, flag)
       break
     }
     case 'gate': {
@@ -666,6 +753,8 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
       for (const j of [-1, 1]) box(wall, j * 0.41, 0.6, 0, 0.17, 0.9, 1.28)
       for (let n = 0; n < 4; n++) box(n % 2 ? 0xd2d8da : 0xbcc4c8, 0, 0.235, -0.45 + n * 0.3, 0.62, 0.05, 0.27)
       for (const j of [-1, 1]) for (const v of [-0.45, 0.45]) crest(j * 0.31, 1.05, v + (v > 0 ? 0.34 : -0.34), 0.72)
+      // Banners on the twin gate towers.
+      for (const j of [-1, 1]) pennant(j * 0.31, 1.74, 0.95, blue)
       break
     }
     case 'stairs':
@@ -835,6 +924,8 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
       part(stone, purpleD, 0, 1.72, 1.33, 0.34, 0.34, 0.08)
       for (let n = 0; n < 3; n++) box(n % 2 ? stoneL : stoneM, 0, 0.1 + n * 0.07, 1.5 + n * 0.08, 0.8, 0.1, 0.18)
       for (const j of [-1, 1]) for (let n = 0; n < 3; n++) box(dark, j * 1.0, 0.86, -0.8 + n * 0.8, 0.03, 0.5, 0.22)
+      // Slate-capped corner turrets flanking the great doors.
+      for (const j of [-1, 1]) tower(j * 0.92, 1.2, 0.4, 1.9, true)
       break
     case 'diplomacy':
       // Hall of Diplomacy: pale stone palace with a violet-roofed great hall, twin front towers with violet caps and blue shields.
@@ -892,6 +983,7 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
       box(oak, 0, 0.8, 1.06, 0.5, 0.09, 0.1)
       box(0x9c9787, 0.26, 0.32, 1.36, 0.32, 0.4, 0.12)
       for (let n = 0; n < 3; n++) box(0xb9b3a1, -0.28 + n * 0.1, 0.98, 1.06, 0.045, 0.5, 0.045, 0, -0.16)
+      pennant(0, 1.86, -0.42, blue)
       break
     case 'archery':
       // Archer School: violet-roofed stone tower and open timber shed around a fenced archery yard with round targets.
@@ -2322,6 +2414,9 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
       }
       tower(0, -0.15, 1.02, 2.9)
       crest(0, 1.58, 0.4, 0.95)
+      // Rear corner turrets with slate caps and a banner on the central watchtower.
+      for (const j of [-1, 1]) tower(j * 1.2, -1.1, 0.44, 2.0, true)
+      pennant(0, 3.2, -0.15, blue)
       for (let n = 0; n < 4; n++) box(n % 2 ? stoneL : stoneM, 0, 0.12 + (3 - n) * 0.1, 0.72 + n * 0.1, 0.62, 0.1, 0.12)
       for (const j of [-1, 1]) {
         box(timber, j * 0.88, 0.56, 0.55, 0.62, 0.7, 0.72)
@@ -2720,6 +2815,146 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
     }
   }
 
+  // Finished buildings get a little yard clutter just outside their footprint, chosen by building type.
+  if (!b.work && !foreign) {
+    const ox = W / 2 + 0.1,
+      oz = D / 2 + 0.1,
+      side = ((b.i * 7 + b.id * 3) & 1) ? 1 : -1,
+      p1 = [side * ox, oz * 0.55],
+      p2 = [-side * ox, -oz * 0.55],
+      p3 = [side * ox, -oz * 0.6],
+      p4 = [-side * ox, oz * 0.6]
+    switch (t) {
+      case 'hovel':
+        propLogs(p1[0], p1[1])
+        propBarrel(p2[0], p2[1])
+        break
+      case 'cottage':
+        propBarrel(p1[0], p1[1])
+        propFence(p2[0] / Math.abs(p2[0]) * (W / 2 + 0.06), -oz * 1.1, 0.66, Math.PI / 2)
+        propCrate(p3[0], p3[1])
+        break
+      case 'manor':
+        propCart(p1[0], p1[1], 0.3)
+        propCrate(p2[0], p2[1])
+        propBarrel(p3[0], p3[1])
+        propCrate(p4[0], p4[1], 0.2)
+        break
+      case 'tavern':
+        propBarrel(p1[0], p1[1])
+        propBarrel(p1[0], p1[1] + 0.26)
+        propCrate(p2[0], p2[1])
+        propStall(p3[0] + side * 0.12, p3[1] - 0.2)
+        break
+      case 'largetavern':
+        propBarrel(p1[0], p1[1])
+        propBarrel(p2[0], p2[1])
+        propCrate(p2[0] + 0.05, p2[1] + 0.24, 0.2)
+        propCart(p3[0], p3[1], -0.4)
+        break
+      case 'square':
+        propStall(p1[0], p1[1])
+        propCart(p2[0], p2[1], 0.4)
+        break
+      case 'market':
+      case 'smallmarket':
+      case 'produce':
+      case 'bigproduce':
+      case 'stockpile':
+        propStall(p1[0], p1[1])
+        propCrate(p2[0], p2[1])
+        propBarrel(p3[0], p3[1])
+        break
+      case 'warehouse':
+      case 'smallstockpile':
+        propCrate(p1[0], p1[1])
+        propCrate(p1[0] + 0.05, p1[1] + 0.26, 0.2)
+        propBarrel(p2[0], p2[1])
+        propCart(p3[0], p3[1], 0.25)
+        break
+      case 'granary':
+      case 'biggranary':
+        propCrate(p1[0], p1[1])
+        propHay(p2[0], p2[1])
+        propBarrel(p3[0], p3[1])
+        break
+      case 'farm':
+        propHay(p1[0], p1[1], 0.2)
+        propHay(p2[0], p2[1], -0.15)
+        propFence(p3[0], p3[1], 0.6, 0.3)
+        break
+      case 'orchard':
+        propCrate(p1[0], p1[1])
+        propHay(p2[0], p2[1])
+        propBarrel(p3[0], p3[1])
+        break
+      case 'logger':
+        propLogs(p1[0], p1[1])
+        propLogs(p2[0], p2[1])
+        propCart(p3[0], p3[1], 0.3)
+        break
+      case 'nursery':
+        propLogs(p1[0], p1[1])
+        propCrate(p2[0], p2[1], 0.2)
+        break
+      case 'quarry':
+      case 'bigquarry':
+      case 'mine':
+      case 'bigmine':
+        propCart(p1[0], p1[1], 0.35)
+        propCrate(p2[0], p2[1])
+        propCrate(p3[0], p3[1], 0.2)
+        break
+      case 'fishery':
+      case 'pier':
+        propBarrel(p1[0], p1[1])
+        propCrate(p2[0], p2[1], 0.22)
+        break
+      case 'dock':
+        propCrate(p1[0], p1[1])
+        propBarrel(p2[0], p2[1])
+        propBarrel(p3[0], p3[1])
+        propLogs(p4[0], p4[1])
+        break
+      case 'mill':
+        propHay(p1[0], p1[1])
+        propCrate(p2[0], p2[1])
+        break
+      case 'bakery':
+      case 'butcher':
+      case 'sty':
+      case 'fishmonger':
+      case 'kiln':
+      case 'bigkiln':
+        propCrate(p1[0], p1[1])
+        propBarrel(p2[0], p2[1])
+        break
+      case 'smith':
+      case 'mason':
+        propBarrel(p1[0], p1[1])
+        propLogs(p2[0], p2[1])
+        propCrate(p3[0], p3[1])
+        break
+      case 'barracks':
+      case 'archery':
+      case 'siege':
+        propCrate(p1[0], p1[1])
+        propBarrel(p2[0], p2[1])
+        propHay(p3[0], p3[1])
+        break
+      case 'outpost':
+        propCrate(p1[0], p1[1])
+        propBarrel(p2[0], p2[1])
+        break
+      case 'keep':
+        propBarrel(-(W / 2 + 0.1), 0.95)
+        propBarrel(-(W / 2 + 0.1), 0.62)
+        propCrate(W / 2 + 0.1, 0.95)
+        propCart(W / 2 + 0.1, 0.25, 0.25)
+        break
+    }
+  }
+
   // Roads render their own step-by-step laying animation, so they skip the height clip and scaffold cage.
   const clip = !foreign && stage < 1 && !['road', 'stoneroad', 'cut'].includes(t)
   if (!clip) {
@@ -2975,8 +3210,11 @@ export function scenery(v) {
     }
     for (const { b, obj } of mills)
       obj.rotation.z = ((b.progress + (b.active ? alpha : 0)) * Math.PI * 2) / book.mill.cycle
-    const { add, finish } = batch(),
-      time = s.time + alpha
+    const { add, addGlow, finish } = batch(),
+      time = s.time + alpha,
+      // Day-cycle light factor (1 = bright afternoon, 0 = deep dusk) and how dark it currently is.
+      day = dayCycle ? Math.min(1, Math.max(0, 1.62 + Math.cos((time / 60 - 0.35) * Math.PI * 2) * 1.65)) : 1,
+      night = dayCycle ? Math.min(1, Math.max(0, (0.58 - day) / 0.42)) : 0
     for (const p of [...s.people, ...s.enemies]) {
       const i = p.i,
         j = p.path?.[0] ?? i,
@@ -3210,14 +3448,54 @@ export function scenery(v) {
         add(cube, 0xcdeef0, bx - dirx * 0.46, 0.03, bz - dirz * 0.46, 0.16, 0.018, 0.42, ang)
       }
     }
+    // Warm window lights: a few panes glow by day and most come on at dusk and through the night.
+    const litShare = 0.16 + night * 0.7
+    for (const b of list) {
+      if (b.work) continue
+      const panes = windowPanes(b)
+      if (!panes) continue
+      const homey = b.type === 'hovel' || b.type === 'cottage' || b.type === 'manor'
+      if (homey ? !b.residents : b.type !== 'keep' && !b.staff) continue
+      const a = (b.rot * Math.PI) / 2,
+        ca = Math.cos(a),
+        sa = Math.sin(a),
+        bx = X(b.i) + (b.w - 1) / 2,
+        bz = Z(b.i) + (b.h - 1) / 2,
+        gy = tileY(s, b.i)
+      for (let k = 0; k < panes.length; k++) {
+        const frac = ((Math.imul(b.id * 37 + k * 101, 2654435761) >>> 0) % 1000) / 1000
+        if (frac > litShare) continue
+        const [u, y, v, pw = 0.125, ph = 0.165] = panes[k]
+        addGlow(cube, frac < 0.55 ? 0xffc46b : 0xffb04f, bx + u * ca + v * sa, gy + y, bz + v * ca - u * sa, pw, ph, 0.03, a)
+      }
+    }
+    // A few dark birds circling above the Keep in fair weather.
+    const keepB = list.find((b) => b.type === 'keep')
+    if (keepB && s.weather !== 'Storm' && s.weather !== 'Rain') {
+      const kx = X(keepB.i) + (keepB.w - 1) / 2,
+        kz = Z(keepB.i) + (keepB.h - 1) / 2,
+        ky = tileY(s, keepB.i)
+      for (let n = 0; n < 5; n++) {
+        const a = now * (0.22 + (n % 2) * 0.05) + n * 1.3,
+          r = 3.2 + (n % 3) * 1.4,
+          bx = kx + Math.cos(a) * r,
+          bz = kz + Math.sin(a) * r * 0.75,
+          by = ky + 3.6 + (n % 2) * 0.6 + Math.sin(now * 0.8 + n) * 0.25,
+          flap = Math.sin(now * 6.5 + n * 1.9) * 0.5,
+          dir = a + Math.PI / 2
+        add(cube, 0x2b2d33, bx + Math.cos(dir) * 0.075, by, bz - Math.sin(dir) * 0.075, 0.2, 0.026, 0.06, dir, 0.42 + flap)
+        add(cube, 0x2b2d33, bx - Math.cos(dir) * 0.075, by, bz + Math.sin(dir) * 0.075, 0.2, 0.026, 0.06, dir, -0.42 - flap)
+        add(cube, 0x23252b, bx, by, bz, 0.11, 0.05, 0.05, dir)
+      }
+    }
     actors = v.replace(actors, finish())
-    // Late-afternoon sun by default; the optional day cycle only gently dims and cools the light.
-    const day = dayCycle ? Math.min(1, Math.max(0, 1.62 + Math.cos((time / 60 - 0.35) * Math.PI * 2) * 1.65)) : 1,
-      rain = s.weather === 'Storm' ? 0.52 : s.weather === 'Rain' ? 0.78 : 1,
-      lift = 0.55 + day * 0.45
+    // Late-afternoon sun by default; the day cycle dims and cools to a dark warm dusk, then brightens again.
+    const rain = s.weather === 'Storm' ? 0.52 : s.weather === 'Rain' ? 0.78 : 1,
+      lift = 0.42 + day * 0.58
     v.sun.intensity = 2.6 * lift * rain
-    v.sky.intensity = 0.72 * (0.72 + day * 0.28) * (rain < 1 ? 1.08 : 1)
-    v.sky.color.setRGB(0.66 + 0.14 * day, 0.74 + 0.12 * day, 0.82 + 0.1 * day)
+    v.sky.intensity = 0.72 * (0.68 + day * 0.32) * (rain < 1 ? 1.08 : 1)
+    v.sky.color.setRGB(0.58 + 0.22 * day, 0.66 + 0.2 * day, 0.78 + 0.14 * day)
+    v.sun.color.setHex(day < 0.45 ? 0xffcf99 : 0xffe3b3)
     if (v.sea.material.map) {
       v.sea.material.map.offset.x = (now * 0.012) % 1
       v.sea.material.map.offset.y = (now * 0.008) % 1
