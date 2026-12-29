@@ -194,27 +194,6 @@ function texCell(c) {
   return cell
 }
 
-// Value noise for terrain colour blending.
-function hash2(ix, iz) {
-  let h = Math.imul(ix, 374761393) + Math.imul(iz, 668265263)
-  h = Math.imul(h ^ (h >>> 13), 1274126177)
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
-}
-function noise2(x, z) {
-  const ix = Math.floor(x),
-    iz = Math.floor(z),
-    fx = x - ix,
-    fz = z - iz,
-    u = fx * fx * (3 - 2 * fx),
-    v = fz * fz * (3 - 2 * fz),
-    a = hash2(ix, iz),
-    b = hash2(ix + 1, iz),
-    c = hash2(ix, iz + 1),
-    d = hash2(ix + 1, iz + 1)
-  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
-}
-const fbm = (x, z) => noise2(x, z) * 0.65 + noise2(x * 2.7 + 13.1, z * 2.7 - 7.3) * 0.35
-
 // Smooth ground height. Land is a flat plateau per tile; the shoreline slopes down to the sea over one tile.
 const WATER_Y = -0.07
 const tileH = (s, tx, tz) => {
@@ -285,113 +264,82 @@ export function batch() {
   return { add, addGlow, finish }
 }
 
-// Ground colours are plain and brighter than the trees, while still reading fertility:
-// deeper green = fertile soil, light yellow-green = ordinary, tan = dry/barren.
+// Ground colours: one plain flat colour per tile — no blending — brighter than the trees, while still
+// reading fertility at a glance: deeper green = fertile soil, light yellow-green = ordinary, tan = dry/barren.
 const TILE = {
-  green: [0x8fb463, 0x97ba69, 0x9fc06f, 0xa7c674, 0x88ae5d],
-  fertile: [0x74a552, 0x7cac58],
+  green: 0x97ba69,
+  fertile: 0x74a552,
   dry: 0xd2b87a,
   sand: 0xe3d09d,
   rock: 0x9b9d93,
   snow: 0xe9eff2,
   deep: 0x336f7d,
-  foam: 0xeef3ea,
 }
+const tileHex = (t, winter) =>
+  !t.h ? TILE.deep : winter ? TILE.snow : t.h < 0.3 ? TILE.sand : t.h > 0.4 ? TILE.rock : (t.soil ?? 1) === 0 ? TILE.dry : (t.soil ?? 1) === 2 ? TILE.fertile : TILE.green
 export function terrain(s) {
   const size = N + 1,
-    count = size * size,
-    pos = new Float32Array(count * 3),
-    col = new Float32Array(count * 3),
-    idx = new Uint32Array(N * N * 6),
-    winter = s.season % 4 === 3,
-    // Base colour of each tile in linear space, sampled per vertex for feathered blending.
-    tc = new Float32Array(N * N * 3),
-    c = new T.Color(),
-    foam = new T.Color(TILE.foam)
-  for (let i = 0; i < N * N; i++) {
-    const t = s.tiles[i]
-    if (!t.h) c.setHex(TILE.deep)
-    else if (winter) c.setHex(t.soil === 2 ? 0xd7e0e4 : TILE.snow)
-    else if (t.h < 0.3) c.setHex(TILE.sand)
-    else if (t.h > 0.4) c.setHex(TILE.rock)
-    else if ((t.soil ?? 1) === 0) c.setHex(TILE.dry)
-    else if ((t.soil ?? 1) === 2) c.setHex(TILE.fertile[noise2(X(i) * 0.2, Z(i) * 0.2) > 0.5 ? 0 : 1])
-    else c.setHex(TILE.green[Math.min(4, Math.floor(fbm(X(i) * 0.13, Z(i) * 0.13) * 5))])
-    tc[i * 3] = c.r
-    tc[i * 3 + 1] = c.g
-    tc[i * 3 + 2] = c.b
-  }
-  let p = 0,
-    q = 0
+    corners = size * size,
+    hy = new Float32Array(corners),
+    nx = new Float32Array(corners),
+    ny = new Float32Array(corners),
+    nz = new Float32Array(corners),
+    winter = s.season % 4 === 3
+  // Smoothed ground heights at tile corners, and matching smooth normals so only colour changes at tile edges.
+  for (let vz = 0; vz <= N; vz++) for (let vx = 0; vx <= N; vx++) hy[vz * size + vx] = cornerY(s, vx, vz)
   for (let vz = 0; vz <= N; vz++)
     for (let vx = 0; vx <= N; vx++) {
-      let y = 0,
-        r = 0,
-        g = 0,
-        b = 0,
-        land = 0,
-        n = 0
-      for (let dz = -1; dz <= 0; dz++)
-        for (let dx = -1; dx <= 0; dx++) {
-          const tx = vx + dx,
-            tz = vz + dz
-          n++
-          if (tx < 0 || tz < 0 || tx >= N || tz >= N) {
-            r += 0.026
-            g += 0.13
-            b += 0.16
-            y += WATER_Y
-            continue
-          }
-          const ti = tx + N * tz
-          if (s.tiles[ti].h) land++
-          y += tileH(s, tx, tz)
-          r += tc[ti * 3]
-          g += tc[ti * 3 + 1]
-          b += tc[ti * 3 + 2]
-        }
-      y /= n
-      r /= n
-      g /= n
-      b /= n
-      // Only a whisper of value noise keeps large fields from looking flat; foam feathers the waterline.
-      const lt = 0.97 + fbm(vx * 0.21, vz * 0.21) * 0.06,
-        tint = (noise2(vx * 0.55, vz * 0.55) - 0.5) * 0.025
-      r *= lt * (1 + tint)
-      g *= lt
-      b *= lt * (1 - tint)
-      if (land > 0 && land < n && y < 0.17) {
-        const f = Math.min(0.82, ((0.17 - y) / 0.26) * 0.86)
-        r += (foam.r - r) * f
-        g += (foam.g - g) * f
-        b += (foam.b - b) * f
-      }
-      pos[p++] = vx - 0.5
-      pos[p++] = y
-      pos[p++] = vz - 0.5
-      col[q++] = r
-      col[q++] = g
-      col[q++] = b
+      const xm = Math.max(0, vx - 1),
+        xp = Math.min(N, vx + 1),
+        zm = Math.max(0, vz - 1),
+        zp = Math.min(N, vz + 1),
+        dx = (hy[vz * size + xp] - hy[vz * size + xm]) / (xp - xm),
+        dz = (hy[zp * size + vx] - hy[zm * size + vx]) / (zp - zm),
+        len = Math.hypot(dx, 1, dz),
+        vi = vz * size + vx
+      nx[vi] = -dx / len
+      ny[vi] = 1 / len
+      nz[vi] = -dz / len
     }
-  let k = 0
+  // Each tile is its own quad with all four vertices in that tile's exact colour: sharp steps between tiles.
+  const pos = new Float32Array(N * N * 4 * 3),
+    nor = new Float32Array(N * N * 4 * 3),
+    col = new Float32Array(N * N * 4 * 3),
+    idx = new Uint32Array(N * N * 6),
+    c = new T.Color()
   for (let z = 0; z < N; z++)
     for (let x = 0; x < N; x++) {
-      const a = z * size + x,
-        b2 = a + 1,
-        cc = a + size,
-        d = cc + 1
-      idx[k++] = a
-      idx[k++] = cc
-      idx[k++] = b2
-      idx[k++] = b2
-      idx[k++] = cc
-      idx[k++] = d
+      const ti = x + N * z,
+        q = ti * 4
+      c.setHex(tileHex(s.tiles[ti], winter))
+      for (let k = 0; k < 4; k++) {
+        const vx = x + (k & 1),
+          vz = z + (k >> 1),
+          vi = vz * size + vx,
+          p = (q + k) * 3
+        pos[p] = vx - 0.5
+        pos[p + 1] = hy[vi]
+        pos[p + 2] = vz - 0.5
+        nor[p] = nx[vi]
+        nor[p + 1] = ny[vi]
+        nor[p + 2] = nz[vi]
+        col[p] = c.r
+        col[p + 1] = c.g
+        col[p + 2] = c.b
+      }
+      const i6 = ti * 6
+      idx[i6] = q
+      idx[i6 + 1] = q + 2
+      idx[i6 + 2] = q + 1
+      idx[i6 + 3] = q + 1
+      idx[i6 + 4] = q + 2
+      idx[i6 + 5] = q + 3
     }
   const geo = new T.BufferGeometry()
   geo.setAttribute('position', new T.BufferAttribute(pos, 3))
+  geo.setAttribute('normal', new T.BufferAttribute(nor, 3))
   geo.setAttribute('color', new T.BufferAttribute(col, 3))
   geo.setIndex(new T.BufferAttribute(idx, 1))
-  geo.computeVertexNormals()
   const ground = new T.Mesh(geo, terrainMaterial)
   ground.receiveShadow = true
   ground.userData.ownGeometry = true
