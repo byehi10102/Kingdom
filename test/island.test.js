@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { world, N, X, Z, neighbors } from '../src/world.js'
+import { world, worldDetails, N, X, Z, neighbors } from '../src/world.js'
+import { settlement } from '../src/town.js'
 
 const seeds = [1, 7, 42, 71, 128, 2024, 31337, 5]
 
@@ -36,12 +37,13 @@ test('heightfield islands have varied shapes, terrain tiers and cliffs', () => {
 })
 
 test('rivers run to the sea and lakes sit inland; both hold fish', () => {
-  let lakes = 0
+  let lakeTotal = 0
   for (const seed of seeds) {
-    const w = world(seed, 1)
-    assert(w.rivers.length >= 1, `seed ${seed} has at least one river`)
-    assert(Array.isArray(w.lakes), `seed ${seed} reports its lakes`)
-    for (const path of w.rivers) {
+    const { world: w, rivers, lakes } = worldDetails(seed, 1)
+    assert.deepEqual(w, world(seed, 1), 'worldDetails builds the same world as world')
+    assert(rivers.length >= 1, `seed ${seed} has at least one river`)
+    assert(Array.isArray(lakes), `seed ${seed} reports its lakes`)
+    for (const path of rivers) {
       assert(path.length >= 6, 'a river is a real stream, not a puddle')
       assert(
         path.every((i) => w.tiles[i].h === 0),
@@ -52,7 +54,7 @@ test('rivers run to the sea and lakes sit inland; both hold fish', () => {
         'every river has a fish shoal',
       )
     }
-    for (const body of w.lakes) {
+    for (const body of lakes) {
       assert(
         body.every((i) => w.tiles[i].h === 0),
         'lake tiles are water tiles',
@@ -65,10 +67,18 @@ test('rivers run to the sea and lakes sit inland; both hold fish', () => {
         body.some((i) => w.tiles[i].kind === 'shoal' && w.tiles[i].left > 0),
         'every lake has a fish shoal',
       )
-      lakes++
+      lakeTotal++
     }
+
   }
-  assert(lakes > 0, 'some seeds have inland lakes')
+  assert(lakeTotal > 0, 'some seeds have inland lakes')
+})
+
+test('river and lake lists are test-only and stay out of the game state', () => {
+  assert(!('rivers' in world(71, 1)) && !('lakes' in world(71, 1)), 'world() returns no river or lake lists')
+  const s = settlement(71)
+  const saved = JSON.parse(JSON.stringify(s))
+  assert(!('rivers' in saved) && !('lakes' in saved), 'a new settlement holds no river or lake lists')
 })
 
 test('home island is irregular, its starter plateau is level and every big island has a Keep clearing', () => {
