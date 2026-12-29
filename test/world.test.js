@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { world, cells, index, ground, neighbors, N, X, Z } from '../src/world.js'
+import { world, cells, index, ground, neighbors, N, X, Z, BIG_ISLAND } from '../src/world.js'
 import { game, found } from '../src/game.js'
 import { invalid, revealMap, place, passable } from '../src/town.js'
 const landIslands = (s) => {
@@ -28,15 +28,15 @@ test('seed, coast, occupied and off-map plots', () => {
   assert(!ground(s, cells(index(N - 1, 31), 2)))
   assert(ground(s, [0], true))
 })
-test('archipelago is large: several big islands plus a bunch of small ones, each settleable', () => {
+test('archipelago is large: a few big landmasses plus small islands, each settleable', () => {
   assert.equal(N, 192)
   for (const seed of [1, 61, 71, 128]) {
     const s = game(seed, 'Paxlon', 1, true),
       islands = landIslands(s)
-    const big = islands.filter((a) => a.length > 1000),
-      small = islands.filter((a) => a.length > 30 && a.length <= 1000)
-    assert(big.length >= 3 && big.length <= 5, `expected 3-5 big islands, got ${big.length} for seed ${seed}`)
-    assert(small.length >= 6, `expected a bunch of small islands, got ${small.length} for seed ${seed}`)
+    const big = islands.filter((a) => a.length >= BIG_ISLAND),
+      small = islands.filter((a) => a.length > 30 && a.length < BIG_ISLAND)
+    assert(big.length >= 2 && big.length <= 4, `expected 2-4 large islands, got ${big.length} for seed ${seed}`)
+    assert(small.length >= 2 && small.length <= 4, `expected 2-4 small islands, got ${small.length} for seed ${seed}`)
     for (const a of islands.filter((a) => a.length > 30)) {
       assert(a.some((i) => !invalid(s, 'keep', i)), 'island needs a valid Keep site')
       assert(a.some((i) => s.tiles[i].kind === 'tree'), 'island needs trees')
@@ -100,7 +100,7 @@ test('every world and every island is different: counts, shapes, positions and l
 test('after choosing an island, Greyhaven claims another large island and fog hides the rest', () => {
   for (const seed of [1, 71, 128]) {
     const targets = game(seed, 'Summon', 1, true).isles.filter((c) => c.r >= 18)
-    assert(targets.length >= 3)
+    assert(targets.length >= 2, 'Greyhaven can always claim a large island other than the player\'s')
     for (const c of targets) {
       const s = game(seed, 'Summon', 1, true)
       let best = -1,

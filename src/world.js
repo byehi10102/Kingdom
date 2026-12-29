@@ -31,14 +31,23 @@ const SMALL_ISLAND = 30, // landmasses this size or smaller get no Keep pad
   SAND_H = 0.18,
   HIGHLAND_H = 0.44,
   CLIFF_H = 0.56,
-  HOME_MIN_SIZE = 1000, // the home landmass must reach this many tiles
+  HOME_MIN_SIZE = 2828, // the home landmass must reach r >= 30 (area pi * 30^2) so it stays the main island
   HOME_MIN_FLAT = 190, // level buildable tiles on the home plateau
   KEEP_OPEN_TARGET = 86, // keep opening cliff bands until this many tiles are reachable ...
   KEEP_WALK_BIG = 85, // ... and a large island must end up with at least this many
   KEEP_WALK_SMALL = 55, // small islets only need a walkable clearing and shore
-  BIG_MIN = 3,
-  BIG_MAX = 5,
-  SMALL_MIN = 6,
+  BIG_MIN = 2, // the home island plus at least one medium island
+  BIG_MAX = 4, // home plus at most three medium islands
+  SMALL_MIN = 2,
+  SMALL_MAX = 4,
+  LAND_MIN = 0.3, // share of the map covered by land
+  LAND_MAX = 0.45,
+  TREE_MIN = 0.25, // share of land covered by trees at the default land character
+  TREE_MAX = 0.45,
+  ROCK_MIN = 300, // stone outcrop tiles on the map
+  ROCK_MAX = 600,
+  ORE_MIN = 150, // iron outcrop tiles on the map
+  ORE_MAX = 350,
   SHOAL_MIN = 20
 const DIRS4 = [
     [1, 0],
@@ -50,7 +59,8 @@ const DIRS4 = [
 
 // ---------------------------------------------------------------------------------------------------------
 // Seeded 2D value noise and fBm. Nothing here keeps state after construction, so the same seed always builds
-// the same world. fBm uses lacunarity 2, gain 0.5 and rolled per-octave weights, and returns roughly [-1, 1].
+// the same world. fBm uses lacunarity 2, rolled per-octave weights and returns roughly [-1, 1]. The main
+// height noise passes a high gain (0.55-0.6) so small octaves still shape coasts at 1-4 tile scale.
 // ---------------------------------------------------------------------------------------------------------
 function hash2(ix, iz, seed) {
   let h = Math.imul(ix, 0x27d4eb2d) ^ Math.imul(iz, 0x165667b1) ^ seed
@@ -76,13 +86,13 @@ function valueNoise(seed) {
     return (top + (bot - top) * uz) * 2 - 1
   }
 }
-function makeFbm(roll, baseFreq, octaves) {
+function makeFbm(roll, baseFreq, octaves, gain = 0.5) {
   const ns = [],
     wts = []
   let norm = 0
   for (let o = 0; o < octaves; o++) {
     ns.push(valueNoise(Math.floor(roll() * 2147483647)))
-    const w = Math.pow(0.5, o) * (0.85 + roll() * 0.3)
+    const w = Math.pow(gain, o) * (0.9 + roll() * 0.2)
     wts.push(w)
     norm += w
   }
@@ -102,9 +112,10 @@ const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v)
 
 // The home hamlet plateau: a rounded oval that always stays dry, level and buildable (centre ~ (32, 31.5)).
 const HOME = { cx: 32, cz: 31.5, rx: 10.6, rz: 8.8 }
+const HOME_FALLOFF = 1.32 // the plateau eases out over this ellipse factor
 const inHome = (x, z) => ((x - HOME.cx) / HOME.rx) ** 2 + ((z - HOME.cz) / HOME.rz) ** 2 <= 1
-// Skinny rim just outside the plateau keeps coasts gentle and avoids cliffs right behind the first farms.
-const nearHome = (x, z) => ((x - HOME.cx) / (HOME.rx + 2.4)) ** 2 + ((z - HOME.cz) / (HOME.rz + 2.4)) ** 2 <= 1
+// Soft rim around the plateau: no cliffs right behind the first farms.
+const nearHome = (x, z) => ((x - HOME.cx) / (HOME.rx * HOME_FALLOFF)) ** 2 + ((z - HOME.cz) / (HOME.rz * HOME_FALLOFF)) ** 2 <= 1
 
 // Fixed starter resources beside the established hamlet, on the home plateau.
 const HOME_MARKS = [
@@ -140,28 +151,29 @@ function rollCharacter(s) {
     rnd = (a, b) => a + roll() * (b - a),
     pickInt = (lo, hi) => lo + Math.floor(roll() * (hi - lo + 1))
   // Octave weights come from makeFbm; here the warp, sea level, noise strength and island count distribution
-  // roll too, so a "continent + skerries" seed never looks like an archipelago.
+  // roll too, so a "large home + few neighbours" seed never looks like an even scatter of dots.
   // Warm up the LCG so neighbouring seeds do not start with near-identical rolls.
   for (let i = 0; i < 6; i++) roll()
   const style = roll(),
-    extraBig = style < 0.3 ? 2 : style < 0.68 ? 3 : 4,
-    seaLevel = 0.4 * rnd(0.9, 1.1),
-    noiseAmp = rnd(0.42, 0.6),
-    warpAmp = rnd(2.4, 4.4),
-    bumpAmp = rnd(1.45, 1.68),
-    mainFreq = rnd(0.036, 0.048),
+    mediumCount = style < 0.14 ? 1 : style < 0.58 ? 2 : 3,
+    smallCount = mediumCount === 1 ? 4 : pickInt(SMALL_MIN, SMALL_MAX),
+    seaLevel = mediumCount === 1 ? rnd(0.13, 0.18) : rnd(0.15, 0.21),
+    noiseAmp = rnd(0.95, 1.3),
+    warpAmp = rnd(6, 10),
+    bumpAmp = rnd(0.98, 1.08),
+    mainFreq = rnd(0.028, 0.034),
+    forestFreq = rnd(0.014, 0.022),
     moistFreq = rnd(0.028, 0.04),
     clumpFreq = rnd(0.07, 0.1),
-    oreFreq = rnd(0.08, 0.12),
-    fbmMain = makeFbm(roll, mainFreq, 5),
+    fbmMain = makeFbm(roll, mainFreq, 6, rnd(0.55, 0.6)),
+    fbmForest = makeFbm(roll, forestFreq, 3),
     fbmMoist = makeFbm(roll, moistFreq, 3),
     fbmClump = makeFbm(roll, clumpFreq, 2),
-    fbmOre = makeFbm(roll, oreFreq, 2),
     nWarpA = valueNoise(Math.floor(roll() * 2147483647)),
     nWarpB = valueNoise(Math.floor(roll() * 2147483647)),
     nMeander = valueNoise(Math.floor(roll() * 2147483647)),
-    highT = rnd(0.48, 0.54),
-    cliffT = highT + rnd(0.1, 0.15),
+    highT = rnd(0.42, 0.48),
+    cliffT = highT + rnd(0.18, 0.24),
     slopeT = rnd(0.055, 0.08),
     sandT = 0.05
   return {
@@ -169,15 +181,16 @@ function rollCharacter(s) {
     rnd,
     pickInt,
     style,
-    extraBig,
+    mediumCount,
+    smallCount,
     seaLevel,
     noiseAmp,
     warpAmp,
     bumpAmp,
     fbmMain,
+    fbmForest,
     fbmMoist,
     fbmClump,
-    fbmOre,
     nWarpA,
     nWarpB,
     nMeander,
@@ -189,167 +202,194 @@ function rollCharacter(s) {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Step 2: plan the island groups as soft bumps max(0, 1 - (d/r)^2)^1.5. Big islands get overlapping
-// sub-centres (a random walk from the main centre) for lobes, necks and peninsulas, cut-in sea inlets for
-// bays, and hollow basins that become inland lakes.
+// Step 2: plan the few landmasses as soft, elongated bumps max(0, 1 - (d/r)^2)^1.5 with a random rotation.
+// A home island (r 36-42, elongated) gets 2-3 large lobes, coastal sea bays and inland lake basins. Then 1-3
+// medium islands (r 24-30) and 2-4 small islands (r 10.5-14) sit in clusters with narrow straits, followed
+// by a few tiny skerries. Land may run off the map edges, as on hand-drawn maps.
 // ---------------------------------------------------------------------------------------------------------
-const addBump = (g, x, z, r, a) => {
-  g.bumps.push({ x, z, r, a })
+// One anisotropic bump: rx/rz are the scaled radii and (c, s) rotates the local axes by a random angle.
+const makeBump = (P, x, z, r, a, elongated = true, rot = null) => {
+  const ang = rot == null ? P.roll() * Math.PI * 2 : rot + P.rnd(-0.25, 0.25)
+  const sx = elongated ? P.rnd(1.25, 1.58) : P.rnd(0.86, 1.14),
+    sz = elongated ? P.rnd(0.76, 0.95) : P.rnd(0.86, 1.14)
+  return { x, z, r, a, rx: r * sx, rz: r * sz, c: Math.cos(ang), s: Math.sin(ang) }
 }
 
-const clearOfOthers = (groups, self, x, z, r, k = 1.02, extra = 0.8) =>
-  groups.every((o) => o === self || o.bumps.every((b) => Math.hypot(x - b.x, z - b.z) >= k * (r + b.r) + extra))
+// Distance from a bump centre to its ellipse edge along (dx, dz).
+const bumpReach = (b, dx, dz) => {
+  const len = Math.hypot(dx, dz) || 1
+  const lx = (dx * b.c + dz * b.s) / b.rx,
+    lz = (-dx * b.s + dz * b.c) / b.rz
+  const m = Math.hypot(lx, lz)
+  return m > 1e-9 ? len / m : Math.max(b.rx, b.rz)
+}
+const positiveBumps = (g) => g.bumps.filter((b) => b.a > 0)
+// True when no land bump of g comes closer than gap to any land bump of o.
+const separated = (g, o, gap) => {
+  for (const b of positiveBumps(g))
+    for (const q of positiveBumps(o)) {
+      const dx = q.x - b.x,
+        dz = q.z - b.z
+      if (Math.hypot(dx, dz) < bumpReach(b, dx, dz) + bumpReach(q, dx, dz) + gap) return false
+    }
+  return true
+}
 
-function planIslandGroup(P, groups, x, z, r, lobesMin, lobesMax, inlets) {
-  const { roll, rnd, pickInt, bumpAmp } = P
-  const g = { bumps: [] }
-  addBump(g, x, z, r, bumpAmp)
-  const ang0 = roll() * 6.283
+// Overlapping lobes for peninsulas and necks: 0.5-0.8 r in size, 0.55-0.96 r steps, each one elongated too.
+function addLobes(P, g, x, z, r, count, others, gapMin, gapMax) {
+  const { roll, rnd, bumpAmp } = P
+  const ang0 = roll() * Math.PI * 2
   let px = x,
     pz = z
-  const n = pickInt(lobesMin, lobesMax)
-  for (let i = 0; i < n; i++) {
-    const sr = rnd(0.3, 0.46) * r * (i === 0 ? 1 : rnd(0.74, 1)),
-      step = (i === 0 ? rnd(0.5, 0.84) : rnd(0.34, 0.58)) * r
-    for (let t = 0; t < 3; t++) {
-      const ang = ang0 + (t * Math.PI * 2) / 3 + rnd(-0.9, 0.9) + i * rnd(0.25, 0.5),
+  for (let i = 0; i < count; i++) {
+    const sr = rnd(0.5, 0.8) * r * (i === 0 ? 1 : rnd(0.78, 1)),
+      step = (i === 0 ? rnd(0.58, 0.96) : rnd(0.42, 0.78)) * r
+    for (let t = 0; t < 6; t++) {
+      const ang = ang0 + i * 2.15 + (t ? (t % 2 ? 1 : -1) * Math.ceil(t / 2) * 1.15 : 0) + rnd(-0.45, 0.45),
         nx = px + Math.cos(ang) * step,
         nz = pz + Math.sin(ang) * step
-      if (nx < sr * 0.5 || nz < sr * 0.5 || nx > N - 1 - sr * 0.5 || nz > N - 1 - sr * 0.5) continue
-      if (!clearOfOthers(groups, g, nx, nz, sr, 1.02, 1.2)) continue
-      addBump(g, nx, nz, sr, bumpAmp * rnd(0.82, 1))
-      px = nx
-      pz = nz
-      break
-    }
-  }
-  for (let i = 0; i < inlets; i++) {
-    const ang = roll() * 6.283,
-      dist = rnd(0.74, 0.98) * r,
-      ir = rnd(0.2, 0.3) * r,
-      nx = clamp(x + Math.cos(ang) * dist, ir + 1, N - 2 - ir),
-      nz = clamp(z + Math.sin(ang) * dist, ir + 1, N - 2 - ir)
-    // Never let an inlet eat the island's heart.
-    if (Math.hypot(nx - x, nz - z) - ir * 1.15 > r * 0.36) addBump(g, nx, nz, ir, -bumpAmp * rnd(0.42, 0.6))
-  }
-  // Inland lake basins: hollows in the same heightfield, so lakes are real dips below sea level.
-  for (let i = 0, lakes = r > 15 ? pickInt(1, 3) : 0; i < lakes; i++) {
-    for (let t = 0; t < 8; t++) {
-      const ang = roll() * 6.283,
-        dist = rnd(0.24, 0.56) * r,
-        ir = rnd(0.15, 0.24) * r,
-        nx = x + Math.cos(ang) * dist,
-        nz = z + Math.sin(ang) * dist
-      if (nx < ir + 1 || nz < ir + 1 || nx > N - 2 - ir || nz > N - 2 - ir) continue
-      addBump(g, nx, nz, ir, -bumpAmp * rnd(0.62, 0.86))
-      break
-    }
-  }
-  return g
-}
-
-// Home island: main bump + plateau bed + 1-2 lobes + 1-2 bays + a lake or two, never a plain circle.
-function planHomeIsland(P, groups) {
-  const { roll, rnd, pickInt, bumpAmp } = P
-  const hx = 31,
-    hz = 32,
-    hr = rnd(26.5, 29.5)
-  const g = { bumps: [], home: true }
-  groups.push(g)
-  addBump(g, hx, hz, hr, bumpAmp)
-  addBump(g, HOME.cx, HOME.cz, rnd(16.5, 18.5), bumpAmp * 0.62)
-  const ang0 = roll() * 6.283
-  let px = hx,
-    pz = hz
-  const lobes = 1 + (roll() < 0.7 ? 1 : 0)
-  for (let i = 0; i < lobes; i++) {
-    const sr = rnd(0.3, 0.46) * hr,
-      step = (i === 0 ? rnd(0.5, 0.78) : rnd(0.36, 0.56)) * hr
-    for (let t = 0; t < 3; t++) {
-      const ang = ang0 + (t * Math.PI * 2) / 3 + (i ? rnd(0.7, 1.3) : 0),
-        nx = clamp(px + Math.cos(ang) * step, sr * 0.5, N - 1 - sr * 0.5),
-        nz = clamp(pz + Math.sin(ang) * step, sr * 0.5, N - 1 - sr * 0.5)
-      addBump(g, nx, nz, sr, bumpAmp * rnd(0.82, 1))
-      px = nx
-      pz = nz
-      break
-    }
-  }
-  const inlets = 1 + (roll() < 0.55 ? 1 : 0)
-  for (let i = 0; i < inlets; i++) {
-    for (let t = 0; t < 6; t++) {
-      const ang = roll() * 6.283,
-        dist = rnd(0.82, 1.0) * hr,
-        ir = rnd(0.2, 0.3) * hr,
-        nx = hx + Math.cos(ang) * dist,
-        nz = hz + Math.sin(ang) * dist
-      if (dist - ir * 1.15 <= Math.max(HOME.rx, HOME.rz) + 4) continue
-      if (nx < 1 || nz < 1 || nx > N - 2 || nz > N - 2) continue
-      addBump(g, nx, nz, ir, -bumpAmp * rnd(0.42, 0.6))
-      break
-    }
-  }
-  // A lake or two well away from the hamlet plateau.
-  for (let i = 0, n = roll() < 0.55 ? pickInt(1, 2) : 0; i < n; i++) {
-    for (let t = 0; t < 8; t++) {
-      const ang = roll() * 6.283,
-        dist = rnd(0.42, 0.62) * hr,
-        ir = rnd(0.12, 0.2) * hr,
-        nx = hx + Math.cos(ang) * dist,
-        nz = hz + Math.sin(ang) * dist
-      if (dist - ir * 1.3 < Math.max(HOME.rx, HOME.rz) + 4.5) continue
-      if (nx < ir + 1 || nz < ir + 1 || nx > N - 2 - ir || nz > N - 2 - ir) continue
-      addBump(g, nx, nz, ir, -bumpAmp * rnd(0.62, 0.84))
-      break
-    }
-  }
-}
-
-// 2-4 more large islands, 6-11 medium islets that can each hold a Keep, and a few tiny scenery skerries.
-// Islands are packed close together with narrow straits allowed. Returns null when too few islets fit.
-function planArchipelago(P) {
-  const { rnd, pickInt, style, extraBig } = P
-  const groups = []
-  planHomeIsland(P, groups)
-  for (let k = 0; k < extraBig; k++) {
-    let g = null
-    for (let shrink = 0; shrink < 5 && !g; shrink++) {
-      const r = clamp((k === 0 ? rnd(23, 29.5) : rnd(21, 28) * (style > 0.68 ? 0.9 : 1)) - shrink * 1.8, 17, 30)
-      for (let t = 0; t < 500 && !g; t++) {
-        const x = rnd(r * 0.58, N - 1 - r * 0.58),
-          z = rnd(r * 0.58, N - 1 - r * 0.58),
-          gap = rnd(0.4, 2.4)
-        if (clearOfOthers(groups, null, x, z, r, 0.96, gap)) g = planIslandGroup(P, groups, x, z, r, 3, 5, pickInt(0, 2))
+      if (nx < -sr * 0.2 || nz < -sr * 0.2 || nx > N - 1 + sr * 0.2 || nz > N - 1 + sr * 0.2) continue
+      const cand = makeBump(P, nx, nz, sr, bumpAmp * rnd(0.82, 1.0), true)
+      const gap = rnd(gapMin, gapMax)
+      if (others.every((o) => separated({ bumps: [cand] }, o, gap))) {
+        g.bumps.push(cand)
+        px = nx
+        pz = nz
+        break
       }
     }
+  }
+}
+
+// Coastal bays: deep negative bumps (0.72-1.0 bumpAmp) placed on the main bump's edge. They cut real bays
+// into the coast instead of only nibbling the outline.
+function addInlets(P, g, x, z, r, main, count, isHome, others) {
+  for (let i = 0; i < count; i++) {
+    for (let t = 0; t < 14; t++) {
+      const ang = P.roll() * Math.PI * 2,
+        cos = Math.cos(ang),
+        sin = Math.sin(ang),
+        edge = bumpReach(main, cos, sin),
+        dist = P.rnd(0.78, 1.02) * edge,
+        ir = P.rnd(0.22, 0.38) * r,
+        nx = x + cos * dist,
+        nz = z + sin * dist
+      if (nx < 1 || nz < 1 || nx > N - 2 || nz > N - 2) continue
+      if (isHome && Math.hypot(nx - HOME.cx, nz - HOME.cz) < Math.max(HOME.rx, HOME.rz) + 4 + ir * 1.1) continue
+      if (others && others.some((o) => o.bumps.some((b) => b.a > 0 && Math.hypot(nx - b.x, nz - b.z) < bumpReach(b, nx - b.x, nz - b.z) + ir * 1.05))) continue
+      g.bumps.push(makeBump(P, nx, nz, ir, -P.bumpAmp * P.rnd(0.72, 1.0), false))
+      break
+    }
+  }
+}
+
+// Inland lake basins: deep hollows (0.85-1.1 bumpAmp) that hold water away from the sea.
+function addLakes(P, g, x, z, r, main, count, isHome) {
+  for (let i = 0; i < count; i++) {
+    for (let t = 0; t < 10; t++) {
+      const ang = P.roll() * Math.PI * 2,
+        cos = Math.cos(ang),
+        sin = Math.sin(ang),
+        edge = bumpReach(main, cos, sin),
+        dist = P.rnd(0.28, 0.62) * edge,
+        ir = P.rnd(0.14, 0.26) * r,
+        nx = x + cos * dist,
+        nz = z + sin * dist
+      if (nx < ir + 2 || nz < ir + 2 || nx > N - 3 - ir || nz > N - 3 - ir) continue
+      if (isHome && Math.hypot(nx - HOME.cx, nz - HOME.cz) < Math.max(HOME.rx, HOME.rz) + 4.5 + ir * 1.2) continue
+      g.bumps.push(makeBump(P, nx, nz, ir, -P.bumpAmp * P.rnd(0.85, 1.1), false))
+      break
+    }
+  }
+}
+
+// Home island: elongated main bump pointing through the hamlet plateau, 2-3 big lobes, 2-3 bays and 1-3 lakes.
+// The main centre rolls inside a 10-tile square, so the home coast is never a fixed disc.
+function planHomeIsland(P, groups) {
+  const { rnd, pickInt, bumpAmp } = P
+  const one = P.mediumCount === 1,
+    hr = one ? 42 : P.mediumCount === 3 ? rnd(38, 42) : rnd(40, 42),
+    hx = (one ? 38 : 34) + rnd(0, one ? 10 : 14),
+    hz = (one ? 38 : 34) + rnd(0, one ? 10 : 14)
+  const g = { bumps: [], home: true }
+  groups.push(g)
+  const main = makeBump(P, hx, hz, hr, bumpAmp, true, Math.atan2(HOME.cz - hz, HOME.cx - hx))
+  g.bumps.push(main)
+  addLobes(P, g, hx, hz, hr, one ? pickInt(7, 8) : pickInt(3, 4), [], 0, 0)
+  addInlets(P, g, hx, hz, hr, main, pickInt(2, 3), true, null)
+  addLakes(P, g, hx, hz, hr, main, pickInt(1, 3), true)
+}
+
+// Place one island group: a cluster near other land with a narrow strait, or an open spot near the map edge.
+// Returns null when no position fits after many tries.
+function planIsland(P, groups, r, opts) {
+  const { roll, rnd, pickInt } = P
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const gap = rnd(opts.gapMin, opts.gapMax)
+    let x, z
+    if (groups.length && roll() < opts.cluster) {
+      const anchor = groups[pickInt(0, groups.length - 1)].bumps[0]
+      const ang = roll() * Math.PI * 2,
+        cos = Math.cos(ang),
+        sin = Math.sin(ang),
+        dist = bumpReach(anchor, cos, sin) + r * 1.12 + gap
+      x = anchor.x + cos * dist
+      z = anchor.z + sin * dist
+    } else {
+      const b = r * 0.45
+      x = rnd(b, N - 1 - b)
+      z = rnd(b, N - 1 - b)
+    }
+    const margin = r * 0.45
+    if (x < margin || x > N - 1 - margin || z < margin || z > N - 1 - margin) continue
+    const main = makeBump(P, x, z, r, P.bumpAmp, true)
+    if (!groups.every((o) => separated({ bumps: [main] }, o, gap))) continue
+    const g = { bumps: [main] }
+    addLobes(P, g, x, z, r, pickInt(opts.lobes[0], opts.lobes[1]), groups, opts.gapMin + 0.5, opts.gapMax)
+    addInlets(P, g, x, z, r, main, pickInt(opts.inlets[0], opts.inlets[1]), false, groups)
+    addLakes(P, g, x, z, r, main, pickInt(opts.lakes[0], opts.lakes[1]), false)
+    return g
+  }
+  return null
+}
+
+function planArchipelago(P) {
+  const { roll, rnd, pickInt, mediumCount, smallCount } = P
+  const groups = []
+  planHomeIsland(P, groups)
+  for (let k = 0; k < mediumCount; k++) {
+    // Fewer medium islands roll larger, so every layout reaches the same land-share target.
+    const r = mediumCount === 1 ? rnd(29.5, 30) : mediumCount === 2 ? rnd(28.5, 30) : rnd(26, 29)
+    const g = planIsland(P, groups, r, { cluster: 0.45, gapMin: 2, gapMax: 9, lobes: mediumCount === 1 ? [3, 5] : [2, 4], inlets: [1, 3], lakes: [1, 2] })
     if (!g) return null
     groups.push(g)
   }
-  const smallTarget = pickInt(6, 9) + (style > 0.6 ? 2 : 0)
-  let smallPlaced = 0
-  for (let k = 0; k < smallTarget; k++) {
-    const r = rnd(10.4, 13.4),
-      gap = rnd(0.8, 3.6)
-    let g = null
-    for (let t = 0; t < 500 && !g; t++) {
-      const x = rnd(r * 0.72, N - 1 - r * 0.72),
-        z = rnd(r * 0.72, N - 1 - r * 0.72)
-      if (clearOfOthers(groups, null, x, z, r, 0.98, gap)) g = planIslandGroup(P, groups, x, z, r, 1, 3, 0)
-    }
-    if (g) {
-      groups.push(g)
-      smallPlaced++
-    }
+  for (let k = 0; k < smallCount; k++) {
+    const r = mediumCount === 1 ? rnd(13.5, 14) : mediumCount === 2 ? rnd(11.5, 13.5) : rnd(10.5, 13)
+    const g = planIsland(P, groups, r, { cluster: 0.72, gapMin: 1.5, gapMax: 7, lobes: [1, 3], inlets: [0, 1], lakes: [0, 1] })
+    if (!g) return null
+    groups.push(g)
   }
-  if (smallPlaced < Math.max(SMALL_MIN, smallTarget - 1)) return null
-  const tinyCount = pickInt(3, 9)
-  for (let k = 0; k < tinyCount; k++) {
-    const r = rnd(1.3, 2.5)
-    for (let t = 0; t < 120; t++) {
-      const x = rnd(r + 2, N - 3 - r),
-        z = rnd(r + 2, N - 3 - r)
-      if (clearOfOthers(groups, null, x, z, r, 1.0, rnd(2, 6))) {
-        groups.push({ bumps: [{ x, z, r, a: 1 }], tiny: true })
+  for (let k = 0, skerries = pickInt(2, 5); k < skerries; k++) {
+    const r = rnd(1.8, 3)
+    for (let t = 0; t < 150; t++) {
+      let x, z
+      if (roll() < 0.7) {
+        const anchor = groups[pickInt(0, groups.length - 1)].bumps[0]
+        const ang = roll() * Math.PI * 2,
+          cos = Math.cos(ang),
+          sin = Math.sin(ang),
+          dist = bumpReach(anchor, cos, sin) + r + rnd(1, 5)
+        x = anchor.x + cos * dist
+        z = anchor.z + sin * dist
+      } else {
+        x = rnd(2, N - 3)
+        z = rnd(2, N - 3)
+      }
+      if (x < 1 || z < 1 || x > N - 2 || z > N - 2) continue
+      const b = makeBump(P, x, z, r, P.bumpAmp * rnd(1.45, 1.75), false)
+      if (groups.every((o) => separated({ bumps: [b] }, o, 0.5))) {
+        groups.push({ bumps: [b], tiny: true })
         break
       }
     }
@@ -370,10 +410,11 @@ function shapeHeightfield(w, groups) {
     cellBumps = Array.from({ length: CG * CG }, () => [])
   const reach = warpAmp * 1.15 + 1
   bumps.forEach((b, bi) => {
-    const x0 = Math.max(0, Math.floor((b.x - b.r - reach) / CELL)),
-      x1 = Math.min(CG - 1, Math.floor((b.x + b.r + reach) / CELL)),
-      z0 = Math.max(0, Math.floor((b.z - b.r - reach) / CELL)),
-      z1 = Math.min(CG - 1, Math.floor((b.z + b.r + reach) / CELL))
+    const br = Math.max(b.rx, b.rz)
+    const x0 = Math.max(0, Math.floor((b.x - br - reach) / CELL)),
+      x1 = Math.min(CG - 1, Math.floor((b.x + br + reach) / CELL)),
+      z0 = Math.max(0, Math.floor((b.z - br - reach) / CELL)),
+      z1 = Math.min(CG - 1, Math.floor((b.z + br + reach) / CELL))
     for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) cellBumps[cx + CG * cz].push(bi)
   })
   const H = new Float32Array(N * N)
@@ -385,15 +426,20 @@ function shapeHeightfield(w, groups) {
       let m = 0
       for (let k = 0; k < cand.length; k++) {
         const b = bumps[cand[k]],
-          dx = (wx - b.x) / b.r,
-          dz = (wz - b.z) / b.r,
-          q = dx * dx + dz * dz
+          dx = wx - b.x,
+          dz = wz - b.z,
+          lx = (dx * b.c + dz * b.s) / b.rx,
+          lz = (-dx * b.s + dz * b.c) / b.rz,
+          q = lx * lx + lz * lz
         if (q < 1) {
           const f = 1 - q
           m += b.a * f * Math.sqrt(f)
         }
       }
-      H[x + N * z] = m + noiseAmp * fbmMain(x, z) - seaLevel
+      // Gate the noise by the island mask so open sea stays open water while coasts (m near sea level)
+      // still get the full fractal noise and wobble at every scale.
+      const gate = clamp((m - seaLevel * 0.35) / (seaLevel * 0.65), 0, 1)
+      H[x + N * z] = m + noiseAmp * fbmMain(x, z) * gate - seaLevel
     }
   // Elevation is compressed with e = 1 - 1/(1 + 0.75 H) so overlapping bumps read as hills without spiking.
   const elev = new Float32Array(N * N)
@@ -433,16 +479,18 @@ function paintTerrain(w) {
       }
       tiles.push({ kind, h: th, soil: 0, left: 0, b: 0 })
     }
+  // Flatten only the hamlet plateau and soften its rim: the coast keeps all of its noise and bays.
   for (let z = 0; z < N; z++)
     for (let x = 0; x < N; x++) {
-      const i = x + N * z
-      if (inHome(x, z)) {
+      const i = x + N * z,
+        hd = Math.hypot((x - HOME.cx) / HOME.rx, (z - HOME.cz) / HOME.rz)
+      if (hd <= 1) {
         const t = tiles[i]
         t.kind = 'grass'
         t.h = FLAT_H
         t.left = 0
         H[i] = Math.max(H[i], 0.34)
-      } else if (nearHome(x, z) && tiles[i].h > 0 && tiles[i].kind !== 'cliff') {
+      } else if (hd <= HOME_FALLOFF && tiles[i].h > 0 && tiles[i].kind === 'cliff') {
         const t = tiles[i]
         t.kind = 'grass'
         t.h = FLAT_H
@@ -597,6 +645,28 @@ function labelLand(tiles) {
   return { compOf, comps }
 }
 
+// Drop one- to four-tile land specks left by noise at the edge of the heightfield, so the map reads as a
+// few real landmasses plus the rolled skerries. Returns true when any tile was cleared.
+function pruneSpecks(w) {
+  const { tiles, H, elev } = w
+  const { comps } = labelLand(tiles)
+  let changed = false
+  for (const c of comps) {
+    if (c.size > 4) continue
+    for (const i of c.list) {
+      const t = tiles[i]
+      t.kind = 'water'
+      t.h = 0
+      t.left = 0
+      t.soil = 0
+      H[i] = 0
+      elev[i] = 0
+      changed = true
+    }
+  }
+  return changed
+}
+
 // Turn a tile into level grass; dry land keeps its height at FLAT_H and water is filled up to just below it.
 function flattenTile(tiles, H, j) {
   if (j < 0) return
@@ -710,54 +780,181 @@ function markWaterNear(tiles) {
   return waterNear
 }
 
-// Per-island tree cover rolled from the seed so each island has its own character, plus the ore threshold.
+// Per-island tree cover rolled from the seed so each island has its own character.
 function rollCover(w) {
   const { P, comps, homeId } = w
   const { rnd } = P
   const coverOf = new Float32Array(comps.length)
   for (const c of comps) {
-    if (c.id === homeId) coverOf[c.id] = rnd(0.26, 0.4)
-    else if (c.size >= BIG_ISLAND) coverOf[c.id] = rnd(-0.22, 0.2)
-    else if (c.size > SMALL_ISLAND) coverOf[c.id] = rnd(-0.2, 0.28)
-    else coverOf[c.id] = rnd(0.05, 0.4)
+    if (c.id === homeId) coverOf[c.id] = rnd(0.34, 0.4)
+    else if (c.size >= BIG_ISLAND) coverOf[c.id] = rnd(0.3, 0.39)
+    else if (c.size > SMALL_ISLAND) coverOf[c.id] = rnd(0.24, 0.33)
+    else coverOf[c.id] = rnd(0.15, 0.28)
   }
-  return { coverOf, oreThresh: rnd(0.24, 0.4) }
+  return { coverOf }
 }
 
-// Moisture for every land tile; forest clumps, ore pockets and rock scatter on eligible grass tiles.
-function scatterFlora(w, { coverOf, oreThresh }, waterNear) {
-  const { P, tiles, elev, padNear, compOf, woods } = w
-  const { roll, fbmMoist, fbmClump, fbmOre, highT } = P
-  const moist = new Float32Array(N * N)
+// Stone and iron outcrops: 2-6 stone clusters (radius 2-5, density 0.5-0.9) and 1-3 iron clusters per
+// settleable island, biased to high ground and coastal edges. Clusters are irregular noise blobs, not discs.
+function scatterOutcrops(w) {
+  const { P, tiles, elev, compOf, comps, padNear } = w
+  const { roll, rnd, pickInt, highT } = P
+  // Distance to any water: used to bias outcrops toward island edges.
+  const dist = new Int16Array(N * N).fill(-1),
+    queue = []
+  for (let i = 0; i < N * N; i++)
+    if (!tiles[i].h) {
+      dist[i] = 0
+      queue.push(i)
+    }
+  for (let n = 0; n < queue.length; n++) {
+    const j = queue[n]
+    for (const q of neighbors(j))
+      if (dist[q] < 0) {
+        dist[q] = dist[j] + 1
+        queue.push(q)
+      }
+  }
+  const lists = comps.map(() => [])
+  for (let i = 0; i < N * N; i++) if (tiles[i].h && compOf[i] >= 0) lists[compOf[i]].push(i)
+  for (const c of comps) {
+    if (c.size <= SMALL_ISLAND) continue
+    const big = c.size >= BIG_ISLAND,
+      crad = Math.sqrt(c.size / Math.PI),
+      maxR = Math.min(5, Math.max(2.8, crad * 0.3)),
+      stoneN = big ? pickInt(4, 6) : pickInt(3, 6),
+      oreN = pickInt(2, 3)
+    for (const [kind, count, rmin, rmax] of [
+      ['rock', stoneN, 2.8, maxR],
+      ['ore', oreN, 2.8, Math.min(5, maxR)],
+    ]) {
+      for (let k = 0; k < count; k++) {
+        const rad = rnd(rmin, Math.max(rmin, rmax)),
+          density = rnd(0.62, 0.9)
+        // Weighted pick of a cluster centre: high ground and coastal edges win, with some luck.
+        let cx = -1,
+          cz = -1,
+          best = -1e9
+        for (const i of lists[c.id]) {
+          const x = X(i),
+            z = Z(i),
+            t = tiles[i]
+          if (t.kind !== 'grass' || !t.h || inHome(x, z) || nearHome(x, z) || padNear[i]) continue
+          const high = clamp((elev[i] - highT * 0.55) * 3, 0, 1),
+            edge = clamp(1 - dist[i] / 5, 0, 1),
+            score = high * 0.5 + edge * 0.25 + roll() * 0.9
+          if (score > best) {
+            best = score
+            cx = x
+            cz = z
+          }
+        }
+        if (cx < 0) continue
+        const R = Math.ceil(rad + 1)
+        for (let dz = -R; dz <= R; dz++)
+          for (let dx = -R; dx <= R; dx++) {
+            const x = cx + dx,
+              z = cz + dz,
+              j = index(x, z)
+            if (j < 0 || compOf[j] !== c.id || !tiles[j].h) continue
+            const t = tiles[j]
+            if (t.kind !== 'grass' || inHome(x, z) || nearHome(x, z) || padNear[j]) continue
+            const d = Math.hypot(dx, dz),
+              jitter = (hash2(x, z, 401 + (kind === 'ore' ? 17 : 0)) - 0.5) * 0.5
+            if (d / rad + jitter > 1) continue
+            if (hash2(x, z, 733 + (kind === 'ore' ? 29 : 0)) < density * (1 - 0.2 * (d / rad))) {
+              t.kind = kind
+              t.left = 240
+            }
+          }
+      }
+    }
+  }
+}
+
+// Moisture and forest cover. Each island's best forest score tiles (low-frequency forest districts + clumps
+// + moisture) become trees, up to its rolled cover share, so forests read as dense wooded regions with
+// clearings instead of one small grove.
+function scatterFlora(w, { coverOf }, waterNear) {
+  const { P, tiles, compOf, comps, woods, padNear } = w
+  const { fbmMoist, fbmForest, fbmClump } = P
+  const moist = new Float32Array(N * N),
+    score = new Float32Array(N * N),
+    byComp = comps.map(() => [])
   for (let z = 0; z < N; z++)
     for (let x = 0; x < N; x++) {
-      const i = x + N * z
-      if (!tiles[i].h) continue
-      moist[i] = fbmMoist(x, z) + (waterNear[i] ? 0.24 : 0)
-      const t = tiles[i]
+      const i = x + N * z,
+        t = tiles[i]
+      if (!t.h) continue
+      const m = fbmMoist(x, z) + (waterNear[i] ? 0.38 : 0)
+      moist[i] = m
       if (t.kind !== 'grass' || inHome(x, z) || padNear[i]) continue
-      // Forest: clumpy moisture field against the island's own cover threshold.
-      const f = fbmClump(x, z) * 0.62 + moist[i] * 0.38,
-        p = clamp((f - coverOf[compOf[i]]) * 2.4, 0, 0.9) * woods
-      if (roll() < p) {
-        t.kind = 'tree'
-        t.left = 12
-        continue
-      }
-      // Rocks on high ground and ore in noise pockets; a light scatter everywhere on grass.
-      const high = clamp((elev[i] - highT * 0.66) * 4, 0, 1)
-      if (high > 0 || roll() < 0.05) {
-        const oreF = fbmOre(x, z)
-        if (elev[i] > highT * 0.74 && oreF > oreThresh && roll() < 0.32 * (0.5 + high)) {
-          t.kind = 'ore'
-          t.left = 240
-        } else if (roll() < 0.006 + 0.05 * high * (0.5 + 0.5 * clamp(oreF + 0.4, 0, 1))) {
-          t.kind = 'rock'
-          t.left = 240
+      if (compOf[i] < 0) continue
+      score[i] = fbmForest(x, z) * 0.55 + fbmClump(x, z) * 0.32 + m * 0.35 + (hash2(x, z, 777) - 0.5) * 0.16
+      byComp[compOf[i]].push(i)
+    }
+  for (const c of comps) {
+    const list = byComp[c.id]
+    if (!list.length) continue
+    list.sort((a, b) => score[b] - score[a] || a - b)
+    const share = clamp(coverOf[c.id] * (woods ?? 1), 0, 0.95),
+      k = Math.min(list.length, Math.round(share * c.size))
+    for (let n = 0; n < k; n++) {
+      const t = tiles[list[n]]
+      t.kind = 'tree'
+      t.left = 12
+    }
+  }
+  return moist
+}
+
+// Keep the home island walkable: after forests and outcrops are placed, clear the shortest path through
+// trees, rocks or cliffs to any open ground cut off from the plateau. This keeps every home building site
+// reachable on foot without flattening the island or thinning its woods beyond the few path tiles.
+function openHomeWalkways(w) {
+  const { tiles, compOf, homeId } = w
+  if (homeId < 0) return
+  const openTile = (t) => t.kind === 'grass' || t.kind === 'sand',
+    blockedTile = (t) => t.h > 0 && !openTile(t),
+    start = index(HOME.cx | 0, HOME.cz | 0)
+  for (let round = 0; round < 80; round++) {
+    const seen = new Uint8Array(N * N),
+      q = [start]
+    seen[start] = 1
+    for (let n = 0; n < q.length; n++)
+      for (const j of neighbors(q[n])) if (!seen[j] && compOf[j] === homeId && openTile(tiles[j])) (seen[j] = 1), q.push(j)
+    const prev = new Map(),
+      bq = []
+    for (const i of q)
+      for (const j of neighbors(i))
+        if (!seen[j] && compOf[j] === homeId && blockedTile(tiles[j]) && !prev.has(j)) {
+          prev.set(j, -1)
+          bq.push(j)
+        }
+    let hitFrom = -1
+    for (let n = 0; n < bq.length && hitFrom < 0; n++) {
+      const j = bq[n]
+      for (const k of neighbors(j)) {
+        if (compOf[k] !== homeId) continue
+        if (openTile(tiles[k]) && !seen[k]) {
+          hitFrom = j
+          break
+        }
+        if (blockedTile(tiles[k]) && !prev.has(k)) {
+          prev.set(k, j)
+          bq.push(k)
         }
       }
     }
-  return moist
+    if (hitFrom < 0) return
+    for (let j = hitFrom; j >= 0; j = prev.get(j)) {
+      const t = tiles[j]
+      if (t.h > 0 && !openTile(t)) {
+        t.kind = 'grass'
+        t.left = 0
+      }
+    }
+  }
 }
 
 // Starter deposits around each pad: 2 stone, 1 iron, 6 trees, on the nearest open ground just outside the
@@ -1035,7 +1232,23 @@ function finishWorld(w, lakes) {
     if (!checkKeepClearing(c, padded.get(c.id), tiles, final.compOf)) return null
   }
   if (bigCount < BIG_MIN || bigCount > BIG_MAX) return null
-  if (smallCount < SMALL_MIN) return null
+  if (smallCount < SMALL_MIN || smallCount > SMALL_MAX) return null
+  let land = 0,
+    trees = 0,
+    rock = 0,
+    ore = 0
+  for (let i = 0; i < N * N; i++) {
+    const t = tiles[i]
+    if (t.h) land++
+    if (t.kind === 'tree') trees++
+    else if (t.kind === 'rock') rock++
+    else if (t.kind === 'ore') ore++
+  }
+  const share = land / (N * N)
+  if (share < LAND_MIN || share > LAND_MAX) return null
+  if ((w.woods ?? 1) === 1 && (trees / land < TREE_MIN || trees / land > TREE_MAX)) return null
+  if (rock < ROCK_MIN || rock > ROCK_MAX) return null
+  if (ore < ORE_MIN || ore > ORE_MAX) return null
   const shoals = []
   for (let i = 0; i < N * N; i++) if (tiles[i].kind === 'shoal') shoals.push(i)
   if (shoals.length < SHOAL_MIN) return null
@@ -1059,6 +1272,7 @@ function build(seedIn, woods) {
   if (!groups) return null
   shapeHeightfield(w, groups)
   paintTerrain(w)
+  pruneSpecks(w)
   carveRivers(w)
   const land = labelLand(w.tiles)
   w.compOf = land.compOf
@@ -1067,7 +1281,10 @@ function build(seedIn, woods) {
   if (w.homeId < 0) return null
   if (!clearKeepPads(w)) return null
   const waterNear = markWaterNear(w.tiles)
-  const moist = scatterFlora(w, rollCover(w), waterNear)
+  const cover = rollCover(w)
+  scatterOutcrops(w)
+  const moist = scatterFlora(w, cover, waterNear)
+  openHomeWalkways(w)
   placeStarterDeposits(w)
   if (!applyHomeMarks(w.tiles)) return null
   fillResourceLeft(w.tiles)
