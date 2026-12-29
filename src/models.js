@@ -40,18 +40,28 @@ const cream = 0xeed9ac,
   waterB = 0x3d7d8c,
   waterL = 0x7fa9b0,
   flag = 0xb03a2e
-// Local [u, y, v] centres of window panes that light up at dusk (matches the house / manor / tavern models).
+// Local [u, y, v, pw, ph, side] centres of window panes that light up at dusk (matches the house / manor /
+// tavern / keep models). A pane with side = 1 sits on an x-facing wall and is turned 90° about y.
 const houseWindows = (u, v, w, d, h) => {
   const n = Math.round(w * 2),
     list = []
-  for (const j of [-1, 1])
+  for (const j of [-1, 1]) {
     for (let i = 0; i < n; i++) list.push([u + ((i + 0.5) * w) / n - w / 2, h * 0.68, v + j * (d * 0.51 + 0.022)])
+    // One small window on each gable-end side wall, filling the dark opening that house() frames there.
+    list.push([u + j * (w * 0.51 + 0.016), h * 0.62, v, 0.085, 0.16, 1])
+  }
   return list
 }
-export function windowPanes(b) {
+export function windowPanes(b, tier = 0) {
   switch (b.type) {
     case 'hovel':
-      return [[0.19, 0.4, 0.3]]
+      // Front window beside the door, a back window and one on each side wall.
+      return [
+        [0.19, 0.4, 0.3, 0.13, 0.16],
+        [-0.13, 0.4, -0.385, 0.13, 0.16],
+        [-0.4, 0.42, -0.06, 0.15, 0.16, 1],
+        [0.4, 0.42, -0.06, 0.15, 0.16, 1],
+      ]
     case 'cottage':
       return houseWindows(0, 0, 0.86, 1.8, 1.04)
     case 'tavern':
@@ -60,6 +70,7 @@ export function windowPanes(b) {
       const list = []
       for (const j of [-1, 1]) for (const u of [-0.5, 0, 0.5]) list.push([u, 0.84, j * 0.865])
       list.push([0, 0.94, 0.91])
+      for (const j of [-1, 1]) list.push([j * 0.88, 0.94, 0, 0.17, 0.18, 1])
       return list
     }
     case 'largetavern': {
@@ -68,8 +79,36 @@ export function windowPanes(b) {
       list.push([0, 0.9, 0.925])
       return list
     }
-    case 'keep':
-      return [[-0.43, 1.08, 0.45, 0.15, 0.36], [0.43, 1.08, 0.45, 0.15, 0.36]]
+    case 'keep': {
+      // The Keep proper: twin arched hall windows, hall back and side windows, curtain-wall windows, the
+      // outer slits of the four corner towers, upper windows above the front crests and rear tower windows.
+      // The towers added by later castle halls (tier 2 and 3) carry their own lit slit windows.
+      const list = [
+        [-0.43, 1.08, 0.445, 0.14, 0.36],
+        [0.43, 1.08, 0.445, 0.14, 0.36],
+        [-0.3, 1.14, -0.828, 0.16, 0.3],
+        [0.3, 1.14, -0.828, 0.16, 0.3],
+        [-0.792, 1.36, -0.2, 0.24, 0.32, 1],
+        [0.792, 1.36, -0.2, 0.24, 0.32, 1],
+        [-0.62, 0.82, 1.345, 0.13, 0.2],
+        [0.62, 0.82, 1.345, 0.13, 0.2],
+        [1.352, 0.82, -0.38, 0.13, 0.2, 1],
+        [1.352, 0.82, 0.38, 0.13, 0.2, 1],
+        [-1.352, 0.82, -0.38, 0.13, 0.2, 1],
+        [-1.352, 0.82, 0.38, 0.13, 0.2, 1],
+        [1.48, 1.08, 1.08, 0.08, 0.28, 1],
+        [-1.48, 1.08, 1.08, 0.08, 0.28, 1],
+        [1.48, 0.98, -1.08, 0.08, 0.28, 1],
+        [-1.48, 0.98, -1.08, 0.08, 0.28, 1],
+        [-1.12, 1.42, 1.436, 0.08, 0.24],
+        [1.12, 1.42, 1.436, 0.08, 0.24],
+        [-1.12, 0.98, -1.436, 0.075, 0.28],
+        [1.12, 0.98, -1.436, 0.075, 0.28],
+      ]
+      if (tier >= 2) list.push([1.088, 1.3, -0.5, 0.06, 0.3, 1])
+      if (tier >= 3) list.push([-1.078, 1.4, -0.5, 0.06, 0.3, 1])
+      return list
+    }
     default:
       return null
   }
@@ -631,6 +670,15 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
         box(dark, j * 0.43, 1.08, 0.425, 0.18, 0.42, 0.035)
         box(oak, j * 0.43, 1.09, 0.44, 0.14, 0.38, 0.025)
       }
+      // Hall back and side windows, curtain-wall windows and the upper front-tower windows; their panes
+      // light up at dusk and through the night (see windowPanes).
+      for (const j of [-1, 1]) {
+        box(dark, j * 0.3, 1.14, -0.816, 0.2, 0.34, 0.03)
+        box(dark, j * 0.778, 1.36, -0.2, 0.03, 0.36, 0.28)
+        box(dark, j * 0.62, 0.82, 1.332, 0.15, 0.24, 0.03)
+        box(dark, j * 1.12, 1.42, 1.424, 0.085, 0.28, 0.03)
+      }
+      for (const j of [-1, 1]) for (const v of [-0.38, 0.38]) box(dark, j * 1.342, 0.82, v, 0.03, 0.24, 0.15)
       // front gate and steps
       box(stoneM, 0, 0.95, 1.16, 0.46, 0.2, 0.38)
       box(dark, 0, 0.62, 1.22, 0.46, 0.86, 0.08)
@@ -1042,6 +1090,10 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
       box(oak, -0.13, 0.27, 0.29, 0.18, 0.36, 0.03)
       box(dark, 0.19, 0.4, 0.27, 0.12, 0.14, 0.04)
       box(gold, 0.19, 0.4, 0.295, 0.07, 0.07, 0.02)
+      // Back and side window openings; their panes glow at night (see windowPanes).
+      box(dark, -0.13, 0.4, -0.373, 0.14, 0.17, 0.03)
+      box(dark, -0.392, 0.42, -0.06, 0.03, 0.17, 0.15)
+      box(dark, 0.392, 0.42, -0.06, 0.03, 0.17, 0.15)
       break
     case 'cottage': {
       // Two-storey half-timbered cottage: plaster panels, brown beams, steep terracotta roof and brick chimneys.
@@ -1071,6 +1123,7 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
           box(gold, u, 0.85, j * 0.865, 0.11, 0.12, 0.02)
         }
         for (const v of [-0.42, 0.42]) box(timber, j * 0.87, 0.9, v, 0.055, 0.7, 0.075, 0, j * 0.55)
+        box(dark, j * 0.862, 0.94, 0, 0.03, 0.2, 0.18)
       }
       for (const j of [-1, 1]) {
         box(timber, 0, 0.42, j * 0.84, 1.7, 0.07, 0.055)
@@ -3312,16 +3365,6 @@ export function scenery(v) {
         add(stone, 0x9d2716, x, 2.75, z, 0.66, 0.66, 1.6)
         for (const u of [-1, 1])
           add(cube, red, x + u * 0.58, 2.88, z, 1.28, 0.08, 0.8, 0, u * Math.sin(time * 7) * 0.59)
-      } else if (k === 'wolf') {
-        // Grey wolf: low body, raised head with ears, bushy tail and four short legs; faces its travel direction.
-        const a = i !== j ? Math.atan2(X(j) - X(i), Z(j) - Z(i)) : 0
-        add(cube, 0x70767d, x, y + 0.17, z, 0.16, 0.15, 0.34, a)
-        add(cube, 0x8a9199, x + Math.sin(a) * 0.2, y + 0.24, z + Math.cos(a) * 0.2, 0.13, 0.13, 0.16, a)
-        add(cube, 0x5b6067, x - Math.sin(a) * 0.24, y + 0.2, z - Math.cos(a) * 0.24, 0.07, 0.07, 0.2, a, 0.45)
-        for (const side of [-1, 1]) {
-          add(cube, 0x4f545a, x + Math.cos(a) * side * 0.07 + Math.sin(a) * 0.11, y + 0.095, z - Math.sin(a) * side * 0.07 + Math.cos(a) * 0.11, 0.05, 0.05, 0.05, a)
-          add(cube, 0x5f656c, x + Math.sin(a) * 0.24 + Math.cos(a) * side * 0.045, y + 0.32, z + Math.cos(a) * 0.24 - Math.sin(a) * side * 0.045, 0.04, 0.07, 0.04)
-        }
       } else {
         const working = ['Building', 'Felling tree', 'Clearing rock', 'Working', 'Firing', 'In combat'].includes(p.status)
         const carrying = ['Hauling', 'Delivering'].includes(p.status)
@@ -3682,11 +3725,13 @@ export function scenery(v) {
         add(cube, 0xcdeef0, bx - dirx * 0.46, 0.03, bz - dirz * 0.46, 0.16, 0.018, 0.42, ang)
       }
     }
-    // Warm window lights: a few panes glow by day and most come on at dusk and through the night.
-    const litShare = 0.16 + night * 0.7
+    // Warm window lights: a few panes glow by day and every window of an occupied house and of the finished
+    // Keep comes on at dusk and stays lit through the night.
+    const litShare = Math.min(1, 0.14 + night * 0.9),
+      keepTierNow = Math.min(3, list.filter((x) => ['throne', 'bigtreasure', 'chamber', 'greathall'].includes(x.type) && !x.work).length)
     for (const b of list) {
       if (b.work) continue
-      const panes = windowPanes(b)
+      const panes = windowPanes(b, b.type === 'keep' ? keepTierNow : 0)
       if (!panes) continue
       const homey = b.type === 'hovel' || b.type === 'cottage' || b.type === 'manor'
       if (homey ? !b.residents : b.type !== 'keep' && !b.staff) continue
@@ -3699,18 +3744,32 @@ export function scenery(v) {
       for (let k = 0; k < panes.length; k++) {
         const frac = ((Math.imul(b.id * 37 + k * 101, 2654435761) >>> 0) % 1000) / 1000
         if (frac > litShare) continue
-        const [u, y, v, pw = 0.125, ph = 0.165] = panes[k]
-        addGlow(cube, frac < 0.55 ? 0xffc46b : 0xffb04f, bx + u * ca + v * sa, gy + y, bz + v * ca - u * sa, pw, ph, 0.03, a)
+        const [u, y, v, pw = 0.125, ph = 0.165, side = 0] = panes[k]
+        // Side-wall panes are turned 90° so the thin glow slab lies flush against the x-facing wall.
+        addGlow(
+          cube,
+          frac < 0.55 ? 0xffc46b : 0xffb04f,
+          bx + u * ca + v * sa,
+          gy + y,
+          bz + v * ca - u * sa,
+          side ? 0.035 : pw,
+          ph,
+          side ? pw : 0.035,
+          side ? a + Math.PI / 2 : a,
+        )
       }
     }
     actors = v.replace(actors, finish())
-    // Late-afternoon sun by default; the day cycle dims and cools to a dark warm dusk, then brightens again.
+    // Late-afternoon sun by default; the day cycle dims and cools to a moonlit dusk, then brightens again.
+    // The night floor stays high enough (cool sky light plus a slightly higher exposure) that dark stone and
+    // timber buildings remain readable instead of sinking into the ground.
     const rain = s.weather === 'Storm' ? 0.52 : s.weather === 'Rain' ? 0.78 : 1,
-      lift = 0.42 + day * 0.58
+      lift = 0.55 + day * 0.45
     v.sun.intensity = 2.6 * lift * rain
-    v.sky.intensity = 0.72 * (0.68 + day * 0.32) * (rain < 1 ? 1.08 : 1)
-    v.sky.color.setRGB(0.58 + 0.22 * day, 0.66 + 0.2 * day, 0.78 + 0.14 * day)
-    v.sun.color.setHex(day < 0.45 ? 0xffcf99 : 0xffe3b3)
+    v.sky.intensity = 0.72 * (0.82 + day * 0.18) * (rain < 1 ? 1.08 : 1)
+    v.sky.color.setRGB(0.62 + 0.18 * day, 0.7 + 0.16 * day, 0.86 + 0.06 * day)
+    v.sun.color.setHex(day < 0.45 ? 0xffd9ad : 0xffe3b3)
+    if (v.renderer) v.renderer.toneMappingExposure = 1.14 + (1 - day) * 0.1
     if (v.sea.material.uniforms?.uTime) v.sea.material.uniforms.uTime.value = time
     v.sea.position.y = -0.02 + 0.008 * Math.sin(time)
   }

@@ -45,7 +45,6 @@ export const foes = {
   raider: { hp: 34, speed: 1.05, hit: 6, period: 1.6 },
   ogre: { hp: 145, speed: 0.63, hit: 24, period: 2.5 },
   drake: { hp: 104, speed: 1.4, hit: 10, period: 2.8 },
-  wolf: { hp: 24, speed: 1.15, hit: 5, period: 1.5 },
 }
 export const goods = ['wood', 'stone', ...food, 'pigs', 'coal', 'iron', 'tools', 'gold']
 export const groups = ['Village', 'Food', 'Industry', 'Civic', 'Defense', 'Castle', 'Town', 'Advanced', 'Maritime', 'Dragon', 'Parks']
@@ -74,8 +73,8 @@ function more(type, name, group, size, cost, work, extra = {}) {
 
 /* ── Castle and capital ─────────────────────────────────────────── */
 add('keep', 'Keep', 0, 33, 0, 0, rules.keepWork || 24, {
-  beds: 0, store: 200, hp: 480,
-  info: 'Home and court. Starts with five peasants, 15 wood and 35 food. Gains towers as castle buildings are added.',
+  beds: 0, store: 500, hp: 480,
+  info: 'Home, court and general store (500 of every resource). Starts with five peasants, 15 wood and 35 food. Gains towers as castle buildings are added.',
 })
 add('road', 'Road', 0, 11, 1, 0, 1, { pass: true, info: 'Peasants walk much faster on roads. Buildings do not need a road nearby.' })
 more('stoneroad', 'Stone Road', 'Town', 11, { stone: 5, gold: 5 }, 2, { pass: true, fastRoad: true, info: 'Paved road. Peasants travel 50% faster than on a dirt road.' })
@@ -106,8 +105,8 @@ more('greathall', 'Great Hall', 'Castle', 23, { wood: 35, stone: 150 }, 18, { jo
 more('diplomacy', 'Hall of Diplomacy', 'Castle', 23, { wood: 40, stone: 65, gold: 50 }, 16, { jobs: 1, joy: 2, radius: 8, approx: true, note: 'Exact cost and footprint unpublished; based on a Great Hall plot.', hp: 310, info: 'Trains envoys. Improves relations with Greyhaven while staffed.' })
 
 /* ── Food and farming ───────────────────────────────────────────── */
-add('farm', 'Farm', 1, 11, 3, 0, 6, { jobs: 1, out: { grain: 1 }, grass: true, info: 'Grows wheat: about 4 grain a year, +1 on fertile soil (+2 on very fertile), +3 beside a staffed Windmill, +1 when irrigated or beside a Well, +1 from a master farmer (3 years on the job) — up to 11. Fallow in winter; farms within 2 tiles of water can flood in heavy rain.' })
-add('orchard', 'Orchard', 1, 22, 15, 0, 8, { jobs: 1, out: { fruit: 1 }, grass: true, info: 'Apple orchard on a 2×2 plot: 18 fruit a year, +1 per fertile tile (+2 very fertile), +4 when irrigated or beside a Well, +4 from a master orchardist (3 years on the job) — up to 34. Never floods. Fallow in winter.' })
+add('farm', 'Farm', 1, 11, 3, 0, 6, { jobs: 1, out: { grain: 1 }, grass: true, pass: true, info: 'Grows wheat: about 4 grain a year, +1 on fertile soil (+2 on very fertile), +3 beside a staffed Windmill, +1 when irrigated or beside a Well, +1 from a master farmer (3 years on the job) — up to 11. Fallow in winter; farms within 2 tiles of water can flood in heavy rain. Villagers can walk across farms.' })
+add('orchard', 'Orchard', 1, 22, 15, 0, 8, { jobs: 1, out: { fruit: 1 }, grass: true, pass: true, info: 'Apple orchard on a 2×2 plot: 18 fruit a year, +1 per fertile tile (+2 very fertile), +4 when irrigated or beside a Well, +4 from a master orchardist (3 years on the job) — up to 34. Never floods. Fallow in winter. Villagers can walk across orchards.' })
 add('fishery', 'Fishing Hut', 1, 11, 40, 20, 9, { jobs: 1, gold: 5, out: { fish: 1 }, cycle: 60, shore: true, source: 'shoal', radius: 10, store: 20, accepts: ['fish'], info: 'Houses a fishing boat that sails to a fish shoal within 10 tiles, circles it and returns with 1 fish per trip: about 12 fish a year per worker (24 with two). Stores 20 fish. Shelters in storms; overfishing a shoal depletes it until it recovers.' })
 add('granary', 'Small Granary', 1, 12, 14, 4, 6, { jobs: 1, store: 200, accepts: ['grain', 'bread'], info: 'Stores 200 grain and bread and protects it from winter exposure.' })
 more('biggranary', 'Granary', 'Food', 22, { wood: 50, stone: 30 }, 12, { jobs: 2, store: 450, accepts: ['grain', 'bread'], hp: 210, info: 'Large grain store: 450 grain and bread protected through winter.' })
@@ -128,8 +127,8 @@ more('bigreservoir', 'Large Reservoir', 'Food', 22, { wood: 10, stone: 40, gold:
 add('nursery', 'Forester', 2, 11, 15, 5, 7, { jobs: 1, cycle: 14, radius: 4, info: 'Plants and replants trees for a renewable wood supply. One per grove.' })
 add('logger', 'Woodcutter', 2, 11, 4, 0, 5, { jobs: 1, source: 'tree', out: { wood: 4 }, cycle: 7, radius: 7, info: 'Kingdoms extra: repeatedly fells nearby trees. Pair with a Forester.' })
 add('cut', 'Fell tree', 2, 11, 0, 0, 4, { info: 'Mark a tree for cutting. A worker brings the timber back.' })
-add('quarry', 'Quarry', 2, 11, 15, 0, 7, { jobs: 1, source: 'rock', out: { stone: 4 }, cycle: 9, radius: 5, store: 45, accepts: ['stone'], info: 'Produces stone beside a pale rock deposit. Stores 45 stone.' })
-more('bigquarry', 'Large Quarry', 'Industry', 33, { wood: 35, stone: 20, gold: 30 }, 16, { jobs: 2, source: 'rock', out: { stone: 12 }, cycle: 9, radius: 7, store: 180, accepts: ['stone'], approx: true, note: 'Cost/workers approximate. Footprint and placement from 2023 notes.', hp: 190, info: 'Large quarry producing more stone than three small Quarries.' })
+add('quarry', 'Quarry', 2, 11, 15, 0, 7, { jobs: 1, source: 'rock', out: { stone: 4 }, cycle: 9, radius: 5, store: 45, accepts: ['stone'], adjBonus: { per: 1, max: 3 }, info: 'Produces 4 stone per batch beside one pale rock deposit. Each extra stone tile touching the Quarry adds +1 stone per batch (up to +3). Stores 45 stone.' })
+more('bigquarry', 'Large Quarry', 'Industry', 33, { wood: 35, stone: 20, gold: 30 }, 16, { jobs: 2, source: 'rock', out: { stone: 12 }, cycle: 9, radius: 7, store: 180, accepts: ['stone'], adjBonus: { per: 2, max: 6 }, approx: true, note: 'Cost/workers approximate. Footprint and placement from 2023 notes.', hp: 190, info: 'Large quarry producing more stone than three small Quarries. Each extra stone tile touching it adds +2 stone per batch (up to +6).' })
 add('mine', 'Iron Mine', 2, 11, 25, 5, 8, { jobs: 1, gold: 25, source: 'ore', out: { iron: 3 }, cycle: 10, radius: 5, store: 27, accepts: ['iron'], info: 'Mines iron beside rust-coloured ore. Stores 27 iron.' })
 more('bigmine', 'Large Iron Mine', 'Industry', 33, { wood: 35, stone: 20, gold: 45 }, 16, { jobs: 2, source: 'ore', out: { iron: 9 }, cycle: 10, radius: 7, store: 120, accepts: ['iron'], approx: true, note: 'Cost/workers approximate. Footprint and placement from 2023 notes.', hp: 190, info: 'Large mine producing more iron than three small Iron Mines.' })
 add('kiln', 'Charcoal Maker', 2, 11, 15, 0, 6, { jobs: 1, input: { wood: 2 }, out: { coal: 4 }, cycle: 6, store: 45, accepts: ['wood', 'coal'], requires: 'nursery', info: 'Turns wood into charcoal for heating, baking and smithing. Needs a Forester; smoke lowers nearby morale.' })

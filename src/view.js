@@ -715,7 +715,9 @@ export function view(canvas) {
   scene.background = new T.Color(FOG)
   scene.fog = new T.Fog(FOG, 55, 140)
   // Low warm late-afternoon sun plus a cool sky / warm earth bounce — enough ambient to read, not to wash out.
-  const sky = new T.HemisphereLight(0xbdd3e6, 0x8a7a5c, 0.72),
+  // The sky colour is cool and slightly brighter so the night cycle (see scenery in models.js) keeps roofs
+  // and dark walls visible under moonlight.
+  const sky = new T.HemisphereLight(0xc4d6ee, 0x8c806a, 0.8),
     sun = new T.DirectionalLight(0xffe3b3, 2.6)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)

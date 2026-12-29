@@ -62,27 +62,6 @@ function invade(s, e, dt) {
   }
   const d = foes[e.kind]
   e.cool -= dt
-  if (e.kind === 'wolf') {
-    // Wolves roam around their forest den and bite villagers who come too close.
-    const prey = s.people.find((p) => p.hp > 0 && distance(e.i, p.i) < 1.5)
-    if (prey && e.cool <= 0) {
-      prey.hp -= d.hit
-      e.cool = d.period
-      return
-    }
-    if (!e.path?.length) {
-      const around = neighbors(e.i).filter((j) => passable(s, j) && distance(j, e.den) <= 4)
-      if (around.length) e.path = [around[Math.floor(random(s) * around.length)]]
-    }
-    if (e.path?.length) {
-      e.step += dt * 0.55 * d.speed
-      if (e.step >= 1) {
-        e.i = e.path.shift()
-        e.step -= 1
-      }
-    }
-    return
-  }
   const fly = e.kind === 'drake'
   const victim = s.people.find((p) => distance(e.i, p.i) < 1.2 && p.hp > 0)
   if (victim && !fly && e.cool <= 0) {
@@ -195,7 +174,7 @@ export function combat(s, dt) {
       }
     }
   for (const e of s.enemies) if (e.hp > 0) invade(s, e, dt)
-  const hadInvaders = s.enemies.some((e) => e.kind !== 'wolf')
+  const hadInvaders = s.enemies.length > 0
   s.enemies = s.enemies.filter((e) => e.hp > 0)
-  if (hadInvaders && !s.enemies.some((e) => e.kind !== 'wolf')) log(s, 'The coast is clear. The defenders held!')
+  if (hadInvaders && !s.enemies.length) log(s, 'The coast is clear. The defenders held!')
 }

@@ -37,7 +37,7 @@ test('residents demand a Tavern after 50 and a Church or Library after 70', () =
   council(s)
   assert(s.wants.tavern && !s.wants.faith)
   const before = s.joy
-  const t = place(s, 'tavern', index(34, 31), 0, true)
+  const t = place(s, 'tavern', index(s.home.x + 3, s.home.z), 0, true)
   t.active = true
   t.ale = s.time + 42
   council(s)
@@ -48,7 +48,7 @@ test('residents demand a Tavern after 50 and a Church or Library after 70', () =
   council(s)
   assert(s.wants.faith)
   const low = s.joy
-  const c = place(s, 'chapel', index(33, 35), 0, true)
+  const c = place(s, 'chapel', index(s.home.x + 2, s.home.z + 4), 0, true)
   c.active = true
   council(s)
   assert(!s.wants.faith)

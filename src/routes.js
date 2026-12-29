@@ -47,6 +47,28 @@ export function route(s, from, goals, enemy = false) {
   }
   return null
 }
+// Move a resident off a tile that cannot be walked on (a building put over them, a pier or bridge removed,
+// a plot change). Searches outwards for the nearest open tile and clears the old path.
+export function stepOut(s, p) {
+  if (passable(s, p.i)) return false
+  const seen = new Set([p.i]),
+    q = [p.i]
+  for (let n = 0; n < q.length && n < 500; n++)
+    for (const j of edges[q[n]]) {
+      if (seen.has(j)) continue
+      if (passable(s, j)) {
+        p.i = j
+        p.dest = null
+        p.path = null
+        p.step = 0
+        p.retry = 0
+        return true
+      }
+      seen.add(j)
+      q.push(j)
+    }
+  return false
+}
 export function walk(s, p, goals, key, dt) {
   if (p.dest !== key || p.rev !== s.revision) {
     p.dest = key
@@ -60,23 +82,7 @@ export function walk(s, p, goals, key, dt) {
   }
   if (!p.path) {
     // A walker left inside a building that was built over them steps out to the nearest open tile.
-    if (!passable(s, p.i)) {
-      const seen = new Set([p.i]),
-        q = [p.i]
-      for (let n = 0; n < q.length && n < 64; n++)
-        for (const j of edges[q[n]]) {
-          if (seen.has(j)) continue
-          if (passable(s, j)) {
-            p.i = j
-            p.dest = null
-            p.path = null
-            p.step = 0
-            return false
-          }
-          seen.add(j)
-          q.push(j)
-        }
-    }
+    if (stepOut(s, p)) return false
     p.retry = s.time + 1
     p.status = 'No path'
     return false
