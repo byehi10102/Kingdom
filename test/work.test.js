@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { index, distance } from '../src/world.js'
 import { settlement, all, stock, capacity, stores, count, passable, place, invalid, build } from '../src/town.js'
-import { harvest, labor } from '../src/work.js'
-import { assign, start } from '../src/people.js'
+import { harvest, labor, yearEnd } from '../src/work.js'
+import { assign, start, adjustCrew } from '../src/people.js'
 import { game, tick } from '../src/game.js'
 
 test('logger walks, extracts finite timber, holds cargo when full and delivers', () => {
@@ -111,6 +111,46 @@ test('trees in a solid clump can be marked and felled from the nearest open tile
   assert.equal(standing, 0, 'every tree in the clump was felled')
 })
 
+test('farms and orchards pay a big bonus harvest at the end of each year', () => {
+  const s = game(71, 'Paxlon')
+  for (const p of s.people) p.meal = 99999
+  // Put workers on every Food building so all farms, the mill and the orchard are staffed.
+  s.quotas = { Food: 6 }
+  assign(s)
+  const farms = all(s).filter((b) => b.type === 'farm'),
+    orchard = all(s).find((b) => b.type === 'orchard')
+  assert(farms.every((b) => b.staff === 1))
+  assert.equal(orchard.staff, 2)
+  // Keep room for the bonus harvest: the Keep is nearly full, so add a Produce Storage for fruit.
+  const spot = s.tiles.findIndex((t, i) => t.kind === 'grass' && !t.b && i > 4000)
+  assert(spot >= 0)
+  place(s, 'produce', spot, 0, true)
+  const keep = all(s).find((b) => b.type === 'keep')
+  keep.stock.wood = 0
+  keep.stock.stone = 0
+  keep.stock.gold = 0
+  keep.stock.tools = 0
+  const grain0 = stock(s).grain,
+    fruit0 = stock(s).fruit,
+    wantGrain = farms.reduce((n, b) => n + harvest(s, b) * 8, 0),
+    wantFruit = harvest(s, orchard) * 6
+  assert(wantGrain > 0 && wantFruit > 0)
+  // One tick before the end of the fourth season (Winter) ends the year and pays the bonus.
+  s.time = 4 * 180 - 0.25
+  tick(s)
+  assert.equal(s.last.made.grain, wantGrain, 'staffed farms pay 8 normal harvests at year end')
+  assert.equal(stock(s).grain, grain0 + wantGrain, 'the grain bonus reaches the stores')
+  assert.equal(stock(s).fruit, fruit0 + wantFruit, 'the orchard pays 6 normal harvests at year end')
+  assert(s.log.some((l) => /Year’s end harvest/.test(l.text)))
+  // No bonus at other season changes; calling yearEnd directly returns the totals, paused farms pay nothing.
+  s.time = 180 - 0.25
+  tick(s)
+  assert.equal(s.last.made.grain || 0, 0, 'summer start alone pays no bonus')
+  const bonus = yearEnd(s)
+  assert.deepEqual(bonus, { grain: wantGrain, fruit: wantFruit })
+  for (const b of all(s)) if (b.type === 'farm' || b.type === 'orchard') b.paused = true
+  assert.deepEqual(yearEnd(s), {})
+})
 test('swineherd feeds pigs from grain and the butcher turns pigs + tools into meat', () => {
   const s = game(71, 'Paxlon')
   const keep = all(s).find((b) => b.type === 'keep')
@@ -124,7 +164,10 @@ test('swineherd feeds pigs from grain and the butcher turns pigs + tools into me
   assert(sty && butcher)
   build(s, sty, 100)
   build(s, butcher, 100)
-  assign(s)
+  // Every workplace can be staffed; put enough Food workers on the new Swineherd and Butcher.
+  assert(adjustCrew(s, sty, 1))
+  assert(adjustCrew(s, butcher, 1))
+  assert(sty.staff >= 1 && butcher.staff >= 1, 'Swineherd and Butcher get workers')
   let meat = false, pigs = false
   for (let i = 0; i < 300 * 4 && !meat; i++) {
     tick(s)

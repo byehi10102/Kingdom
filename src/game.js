@@ -21,6 +21,7 @@ import { rules, book, modeName, foes } from './catalog.js'
 import { combat, raid } from './combat.js'
 import { council } from './council.js'
 import { route } from './routes.js'
+import { yearEnd } from './work.js'
 
 export function game(seed, mode = 'Summon', woods, pioneer = false) {
   const s = start(seed, mode, woods, pioneer)
@@ -292,6 +293,8 @@ export function tick(s) {
       s.winterLoss = lost
       if (lost) log(s, `${lost} grain and fruit spoiled in general stores.`)
     }
+    // End of the year: staffed farms and orchards pay their big yearly bonus harvest.
+    if (season > 0 && season % 4 === 0) yearEnd(s)
     log(s, `${label} begins.`)
   }
   population(s, rules.tick)

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { game, tick } from '../src/game.js'
 import { place, all, stock, invalid, build, passable } from '../src/town.js'
-import { assign } from '../src/people.js'
+import { assign, adjustCrew } from '../src/people.js'
 
 const fishIn = (s) => stock(s).fish + s.people.reduce((n, p) => n + (p.cargo.fish || 0), 0)
 
@@ -18,6 +18,9 @@ test('fishing huts send a boat to a shoal, catch fish, shelter in storms and sho
   const site = place(s, 'fishery', spot, 0, false)
   build(s, site, 100)
   s.weather = 'Clear'
+  // The new hut has no worker from auto-staffing yet; + on the hut moves a worker into it.
+  assert(adjustCrew(s, site, 1))
+  assert((site.staff || 0) >= 1)
   assign(s)
   const hut = all(s).find((b) => b.type === 'fishery')
   let caught = false

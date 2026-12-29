@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { start, population } from '../src/people.js'
-import { council } from '../src/council.js'
+import { start, population, assign, adjustCrew, adjustSector, sectorInfo } from '../src/people.js'
+import { council, foodReport } from '../src/council.js'
 import { place, stock, discard, all } from '../src/town.js'
 import { index } from '../src/world.js'
 test('service radius, taxation, treatment and daily accounting', () => {
@@ -43,6 +43,43 @@ test('council records the breakdown of happiness and health modifiers', () => {
   council(s)
   assert.equal(s.joyWhy.tax, -20, 'taxes are listed as a happiness modifier')
   assert(s.healthWhy.clean > 0, 'residents covered by the village well are counted as having clean water')
+})
+test('food report explains low food and recommends a fix without changing job counts', () => {
+  const s = start()
+  for (const p of s.people) p.meal = 99999
+  for (const b of all(s)) b.stock = {}
+  s.quotas = { Food: 0 }
+  assign(s)
+  const r = foodReport(s)
+  assert(!r.healthy)
+  assert(r.reasons.some((t) => /no workers/i.test(t)), 'unmanned food buildings are named as the reason')
+  assert(r.advice.some((t) => /Job Priority/.test(t)), 'the advice points at Job Priority (J)')
+  // The report is advice only: every field keeps the counts the player set.
+  assert.equal(sectorInfo(s).find((x) => x.key === 'Food').staff, 0)
+  assert(s.emergency.food, 'low food still raises a warning')
+  // With Food workers but empty stores, the report shows how few meals are stored.
+  s.quotas = { Food: 6 }
+  assign(s)
+  const kept = sectorInfo(s).find((x) => x.key === 'Food').staff
+  assert(kept > 0)
+  for (const b of all(s)) b.stock = {}
+  for (const p of s.people) p.meal = s.time - 5
+  assign(s)
+  const r2 = foodReport(s)
+  assert(r2.reasons.some((t) => /meals? are stored/i.test(t)))
+  assert(r2.advice.some((t) => /Farm, Orchard or Fishing Hut/.test(t)))
+  assert.equal(sectorInfo(s).find((x) => x.key === 'Food').staff, kept, 'assign never overrides the manual Food count')
+})
+test('food report stays healthy in winter when the stores are full', () => {
+  const s = start()
+  s.time = 3 * 180 + 10
+  for (const b of all(s)) b.stock = { grain: 60, bread: 60, fruit: 10 }
+  for (const p of s.people) p.meal = s.time + 50
+  const r = foodReport(s)
+  assert.equal(r.healthy, true)
+  assert.equal(r.low, false)
+  assert.match(r.reasons[0], /looks healthy/)
+  assert(r.reasons.some((t) => /winter/i.test(t)), 'winter is still listed as a note')
 })
 test('first harvest uses granary while shared storage remains available', () => {
   const s = start()

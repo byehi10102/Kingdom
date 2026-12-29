@@ -30,7 +30,6 @@ export const rules = {
   raidNotice: 45,
   bucket: 10,
   fireCrew: 4,
-  builderSlots: 3,
   keepWork: 24,
 }
 export const food = ['bread', 'meat', 'fillets', 'fish', 'fruit', 'grain']
@@ -99,8 +98,8 @@ more('greathall', 'Great Hall', 'Castle', 23, { wood: 35, stone: 150 }, 18, { jo
 more('diplomacy', 'Hall of Diplomacy', 'Castle', 23, { wood: 40, stone: 65, gold: 50 }, 16, { jobs: 1, joy: 2, radius: 8, approx: true, note: 'Exact cost and footprint unpublished; based on a Great Hall plot.', hp: 310, info: 'Trains envoys. Improves relations with Greyhaven while staffed.' })
 
 /* ── Food and farming ───────────────────────────────────────────── */
-add('farm', 'Farm', 1, 11, 3, 0, 6, { jobs: 1, out: { grain: 4 }, cycle: 10, grass: true, info: 'Grows wheat. Fertile soil adds yield; a staffed Windmill adds +3.' })
-add('orchard', 'Orchard', 1, 22, 15, 0, 8, { jobs: 1, out: { fruit: 18 }, cycle: 20, grass: true, info: 'Apple orchard. Never floods. Richer soil increases yields.' })
+add('farm', 'Farm', 1, 11, 3, 0, 6, { jobs: 1, out: { grain: 4 }, cycle: 10, grass: true, yearBonus: 8, info: 'Grows wheat. Fertile soil adds yield; a staffed Windmill adds +3. At the end of each year a staffed farm brings in a big bonus harvest.' })
+add('orchard', 'Orchard', 1, 22, 15, 0, 8, { jobs: 1, out: { fruit: 18 }, cycle: 20, grass: true, yearBonus: 6, info: 'Apple orchard. Never floods. Richer soil increases yields. A staffed orchard brings in a big fruit bonus at the end of each year.' })
 add('fishery', 'Fishing Hut', 1, 11, 40, 20, 9, { jobs: 1, gold: 5, out: { fish: 5 }, cycle: 12, shore: true, source: 'shoal', radius: 10, store: 20, accepts: ['fish'], info: 'Houses a fishing boat that sails to a fish shoal within 10 tiles, circles it and returns with 5 fish per trip. Stores 20 fish. Shelters in storms; overfishing a shoal depletes it until it recovers.' })
 add('granary', 'Small Granary', 1, 12, 14, 4, 6, { jobs: 1, store: 200, accepts: ['grain'], info: 'Stores 200 wheat and protects it from winter spoilage.' })
 more('biggranary', 'Granary', 'Food', 22, { wood: 50, stone: 30 }, 12, { jobs: 2, store: 450, accepts: ['grain'], hp: 210, info: 'Large wheat store: 450 grain protected through winter.' })
@@ -273,6 +272,7 @@ export function describe(d) {
     d.forest && `Needs a grove: at least ${d.forest} trees within ${d.forestRadius} tiles.`,
     d.cycle && d.cycle > 1 &&
       `${amounts(d.input)}${d.input ? ' → ' : ''}${amounts(d.out) || (d.type === 'nursery' ? '1 tree' : 'work')} / ${d.cycle}s`,
+    d.yearBonus && `Year-end bonus: ${d.yearBonus}× a normal harvest every year`,
     d.joy && `${d.joy > 0 ? '+' : ''}${d.joy} morale within ${d.radius} tiles`,
     d.range && `${d.damage} damage / ${d.reload}s · range ${d.range}`,
     d.shore && 'Build beside water.',

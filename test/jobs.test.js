@@ -1,76 +1,83 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { game } from '../src/game.js'
+import { game, tick } from '../src/game.js'
 import { all, invalid, place, build } from '../src/town.js'
-import { assign, crewMax, crewTarget, adjustCrew, adjustSector, autofillJobs, sectorInfo } from '../src/people.js'
+import { assign, crewMax, crewTarget, adjustCrew, adjustSector, autofillJobs, sectorInfo, workforce } from '../src/people.js'
 
 const field = (s, key) => sectorInfo(s).find((r) => r.key === key)
+const idle = (s) => s.people.filter((p) => !p.job && !p.baby).length
 
-test('field + / − controls set workers per field; workplaces keep their own crew targets', () => {
+test('field + / − set workers per field; adding while everyone works moves a worker from another job', () => {
   const s = game(71, 'Paxlon')
-  const quarry = all(s).find((b) => b.type === 'quarry')
+  const quarry = all(s).find((b) => b.type === 'quarry'),
+    farm = all(s).find((b) => b.type === 'farm'),
+    orchard = all(s).find((b) => b.type === 'orchard')
+  assert.equal(workforce(s), 10)
   assert.equal(crewMax(quarry), 4)
   assert.equal(crewTarget(quarry), 4)
-  assert.equal(quarry.staff, 1)
-  assert.equal(s.people.filter((p) => !p.job && !p.baby).length, 0, 'nobody idle while jobs are open')
-  // + on an understaffed workplace asks its field for another worker.
-  assert(adjustCrew(s, quarry, 1))
-  assert.equal(quarry.staff, 2)
-  assert(adjustCrew(s, quarry, 1))
-  assert.equal(quarry.staff, 3)
-  assert(adjustCrew(s, quarry, -1))
-  assert.equal(crewTarget(quarry), 3)
-  assert.equal(quarry.staff, 3)
+  assert.equal(idle(s), 0, 'auto-staffing gives every idle worker an open job')
+  const total = () => sectorInfo(s).reduce((n, r) => n + r.staff, 0)
+  assert.equal(total(), 10)
+  // Food has open workplaces but only a fair share of the 10 workers; + takes one from another job.
+  const foodBefore = field(s, 'Food').staff,
+    othersBefore = total() - foodBefore
+  assert(foodBefore < field(s, 'Food').cap)
+  assert(adjustSector(s, 'Food', 1))
+  assert.equal(field(s, 'Food').staff, foodBefore + 1)
+  assert.equal(total(), 10, 'everyone still works: the extra Food worker came from another job')
+  assert.equal(total() - field(s, 'Food').staff, othersBefore - 1)
+  assert.equal(idle(s), 0)
+  assert(adjustSector(s, 'Food', -1))
+  assert.equal(field(s, 'Food').staff, foodBefore)
+  assert.equal(total(), 10, 'the freed worker fills an open job in another field')
+  // Raising Food to its capacity and past it.
+  const cap = field(s, 'Food').cap
+  while (field(s, 'Food').staff < cap) assert(adjustSector(s, 'Food', 1))
+  assert.equal(field(s, 'Food').staff, cap)
+  assert(!adjustSector(s, 'Food', 1), 'cannot add beyond the field capacity')
+  autofillJobs(s)
+  assert.deepEqual(s.quotas, {})
+  assert.equal(idle(s), 0)
+  // + on one workplace: the orchard is unmanned at first; each + moves a worker into it.
+  assert.equal(orchard.staff, 0)
+  assert(adjustCrew(s, orchard, 1))
+  assert.equal(orchard.staff, 1)
+  assert(adjustCrew(s, orchard, 1))
+  assert.equal(orchard.staff, 2)
+  assert(!adjustCrew(s, orchard, 1), 'orchard is full at its job limit of 2')
+  assert(adjustCrew(s, orchard, -1))
+  assert.equal(crewTarget(orchard), 1)
+  assert.equal(orchard.staff, 1)
   while (crewTarget(quarry) > 0) adjustCrew(s, quarry, -1)
   assert.equal(crewTarget(quarry), 0)
   assert.equal(quarry.staff, 0)
   assert(!adjustCrew(s, quarry, -1))
-  adjustCrew(s, quarry, 1)
+  assert(adjustCrew(s, quarry, 1))
   assert.equal(quarry.staff, 1)
   autofillJobs(s)
   assert.equal(quarry.limit, undefined)
   assert.equal(crewTarget(quarry), 4)
-  assert.deepEqual(s.quotas, {})
-  const idle = () => s.people.filter((p) => !p.job && !p.baby).length
-  // Field + / − moves workers between trades (more workers = higher priority) instead of reordering a list.
-  const before = field(s, 'Food').staff
-  assert(adjustSector(s, 'Food', -1))
-  assert.equal(field(s, 'Food').staff, before - 1)
-  assert.equal(idle(), 0, 'the freed worker moves to another open field')
-  assert(adjustSector(s, 'Food', 1))
-  assert.equal(field(s, 'Food').staff, before)
-  // Taking many workers lets one field outrank the rest.
-  const foodCap = field(s, 'Food').cap
-  while (field(s, 'Food').staff < foodCap) assert(adjustSector(s, 'Food', 1))
-  assert.equal(field(s, 'Food').staff, foodCap)
-  assert(!adjustSector(s, 'Food', 1), 'cannot add beyond the field capacity')
-  autofillJobs(s)
-  assert.deepEqual(s.quotas, {})
-  const farm = all(s).find((b) => b.type === 'farm')
   assert.equal(crewMax(farm), 1)
-  assert(!adjustCrew(s, farm, 1)) // already fully staffed at its maximum, so no phantom extra worker
+  assert.equal(farm.staff, 1)
+  assert(!adjustCrew(s, farm, 1), 'the farm is fully staffed at its job limit')
 })
 
-test('emergency: a starving town staffs every Food workplace first, even past a manual quota', () => {
+test('food and health warnings never override the player’s job counts', () => {
   const s = game(71, 'Paxlon')
   for (const b of all(s)) if (b.stock) b.stock = {}
   s.quotas = { Food: 0 }
   for (const p of s.people) p.meal = s.time - 5
   assign(s)
-  const food = field(s, 'Food')
-  assert(food.cap > 0)
-  assert.equal(food.staff, food.cap, 'Food pulls workers from other fields during a food emergency')
-  assert(s.emergency.food)
-  // When the larder is full and nobody is overdue, the manual quota applies again.
-  all(s).find((b) => b.type === 'keep').stock = { grain: 999, bread: 999 }
+  assert(s.emergency.food, 'low food sets a warning flag')
+  assert.equal(field(s, 'Food').staff, 0, 'the manual Food count of 0 is respected')
+  assert(s.log.some((l) => /food is running low/i.test(l.text)), 'the player gets a warning in the chronicle')
+  // Restoring food clears the warning; the manual count still applies.
+  all(s).find((b) => b.type === 'keep').stock = { grain: 999, bread: 999, wood: 500, stone: 500, gold: 500 }
   for (const p of s.people) p.meal = s.time + 30
   assign(s)
   assert(!s.emergency.food)
   assert.equal(field(s, 'Food').staff, 0)
-})
-
-test('emergency: when residents are sick, a finished Clinic is staffed first', () => {
-  const s = game(71, 'Paxlon')
+  // Illness: a finished clinic sets the health warning but does not pull workers into Civic.
   const spot = s.tiles.findIndex((_, i) => !invalid(s, 'clinic', i))
   assert(spot >= 0)
   const clinic = place(s, 'clinic', spot)
@@ -78,8 +85,100 @@ test('emergency: when residents are sick, a finished Clinic is staffed first', (
   s.quotas = { Civic: 0 }
   s.people[0].sick = true
   assign(s)
-  assert.equal(clinic.staff, 2)
+  assert.equal(clinic.staff, 0, 'the manual Civic count is respected')
   assert(s.emergency.health)
+})
+
+test('every job can be assigned (even without inputs) and construction has no crew cap', () => {
+  const s = game(71, 'Paxlon')
+  const keep = all(s).find((b) => b.type === 'keep')
+  Object.assign(keep.stock, { wood: keep.stock.wood + 200, stone: keep.stock.stone + 200, gold: keep.stock.gold + 200 })
+  // A bakery with no grain and no charcoal can still be staffed.
+  const spot = s.tiles.findIndex((_, i) => !invalid(s, 'bakery', i))
+  assert(spot >= 0)
+  const bakery = place(s, 'bakery', spot)
+  assert(bakery)
+  build(s, bakery, 100)
+  for (const b of all(s)) {
+    delete b.stock.grain
+    delete b.stock.coal
+  }
+  assign(s)
+  assert.equal(bakery.staff, 0)
+  assert(adjustCrew(s, bakery, 1), 'the job is not locked when inputs are missing')
+  assert.equal(bakery.staff, 1)
+  assert(adjustCrew(s, bakery, 1))
+  assert.equal(bakery.staff, 2, 'the bakery has 2 job slots')
+  assert(!adjustCrew(s, bakery, 1), 'the job limit still caps the bakery')
+  // A felled-tree order is also always staffable.
+  const tree = s.tiles.findIndex((t, i) => !invalid(s, 'cut', i))
+  assert(tree >= 0)
+  const cut = place(s, 'cut', tree)
+  assert(adjustCrew(s, cut, 1))
+  assert.equal(cut.staff, 1)
+  // Construction: no builder cap — every remaining worker can build at once, spread over the site.
+  const site = place(s, 'cottage', s.tiles.findIndex((_, i) => !invalid(s, 'cottage', i)))
+  assert(site)
+  assert.equal(crewMax(site), Infinity)
+  s.quotas = { Construction: workforce(s) }
+  assign(s)
+  const builders = all(s).filter((b) => b.work && b.type !== 'cut')
+  assert.equal(builders.reduce((n, b) => n + b.staff, 0), workforce(s), 'every worker can build at once')
+  assert(site.staff > 3, 'a construction site takes more than three builders')
+  assert(adjustCrew(s, site, -1))
+  assert.equal(crewTarget(site), site.staff)
+  autofillJobs(s)
+  assert.equal(crewTarget(site), Infinity)
+})
+
+test('construction + moves a builder even from a boosted site; a refused + changes nothing; leaving builders return their load', () => {
+  const s = game(71, 'Paxlon')
+  const keep = all(s).find((b) => b.type === 'keep')
+  Object.assign(keep.stock, { wood: 999, stone: 999, gold: 999 })
+  const spot = (st, type) => st.tiles.findIndex((_, i) => !invalid(st, type, i))
+  const a = place(s, 'cottage', spot(s, 'cottage')), b = place(s, 'cottage', spot(s, 'cottage'))
+  assert(a && b)
+  s.quotas = { Timber: 0, Food: 0, Defense: 0, Industry: 0, Civic: 0, Construction: workforce(s) }
+  assign(s)
+  const w = s.people.filter((p) => !p.baby).length
+  assert.equal(a.staff + b.staff, w, 'all workers build')
+  assert(a.staff > 0 && b.staff > 0)
+  const a0 = a.staff, b0 = b.staff
+  assert(adjustCrew(s, a, 1), 'can add a builder to site A')
+  assert.equal(a.staff, a0 + 1)
+  assert.equal(b.staff, b0 - 1)
+  const a1 = a.staff, b1 = b.staff
+  assert(adjustCrew(s, b, 1), 'site B can still take a builder from boosted site A')
+  assert.equal(b.staff, b1 + 1)
+  assert.equal(a.staff, a1 - 1)
+  // A single site with every worker already on it refuses + and keeps its boost unchanged.
+  const t = game(71, 'Paxlon')
+  Object.assign(all(t).find((x) => x.type === 'keep').stock, { wood: 999, stone: 999, gold: 999 })
+  const only = place(t, 'cottage', spot(t, 'cottage'))
+  t.quotas = { Timber: 0, Food: 0, Defense: 0, Industry: 0, Civic: 0, Construction: workforce(t) }
+  assign(t)
+  assert.equal(only.staff, workforce(t))
+  const boost0 = only.boost
+  assert(!adjustCrew(t, only, 1), 'no worker is free to move')
+  assert.equal(only.boost, boost0, 'a refused + does not change the workplace')
+  // A builder who reserved a load returns it to the site when the crew leaves.
+  const u = game(71, 'Paxlon')
+  Object.assign(all(u).find((x) => x.type === 'keep').stock, { wood: 999, stone: 999, gold: 999 })
+  const site = place(u, 'cottage', spot(u, 'cottage'))
+  let carried = false
+  for (let n = 0; n < 240 && !carried; n++) {
+    tick(u)
+    carried = u.people.some((p) => p.job === site.id && p.haul)
+  }
+  assert(carried, 'a builder picked up a reserved load')
+  const woodOf = () =>
+    site.loads.filter((l) => l.k === 'wood').reduce((n, l) => n + l.n, 0) +
+    u.people.filter((p) => p.job === site.id && p.haul?.k === 'wood').reduce((n, p) => n + p.haul.n, 0)
+  const held = woodOf()
+  u.quotas = { Timber: 0, Food: 0, Defense: 0, Industry: 0, Civic: 0, Construction: 0 }
+  assign(u)
+  assert.equal(u.people.filter((p) => p.job === site.id).length, 0)
+  assert.equal(woodOf(), held, 'reserved wood goes back on the site load list')
 })
 
 test('quarries and mines need an adjacent deposit; woodcutters and foresters need a grove', () => {

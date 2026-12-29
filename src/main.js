@@ -8,7 +8,7 @@ import { game, tick, restore, diplomacy, found, merchant } from './game.js'
 import { book, rules, amounts } from './catalog.js'
 import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach, all, ready } from './town.js'
 import { assign, recruit, adjustSector, adjustCrew, autofillJobs } from './people.js'
-import { celebrate } from './council.js'
+import { celebrate, council } from './council.js'
 import { index, X, Z, N, mid, distance } from './world.js'
 import { setup, renderUI, slot, renderMarkers, setThumbnailer, townIssue } from './ui.js'
 const $ = (id) => document.getElementById(id),
@@ -174,10 +174,8 @@ function fixTownIssue() {
     return
   }
   if (issue === 'Food running low') {
-    close()
-    u.group = 'Food'
-    dirty = true
-    notice('Open a Food building — farm, fishing hut or storage — to feed everyone.')
+    show('food')
+    notice('Food is running low — see the reasons and what to do.')
     return
   }
   if (issue === 'Check storage access') {
@@ -281,6 +279,7 @@ function action(cmd) {
     case 'ledger':
     case 'council':
     case 'jobs':
+    case 'food':
     case 'log':
     case 'diplomacy':
       show(u.panel === a ? '' : a)
@@ -425,7 +424,11 @@ function action(cmd) {
       break
     case 'tax':
       if (!hasTreasury(s)) notice('Build a Treasure Room before collecting taxes.')
-      else s.tax = Math.min(rules.taxMax || 60, Math.max(0, s.tax + Number(val)))
+      else {
+        s.tax = Math.min(rules.taxMax || 60, Math.max(0, s.tax + Number(val)))
+        // Taxes lower happiness by 1 per 1%: recompute mood right away so the effect is visible.
+        council(s)
+      }
       break
     case 'festival':
       notice(
@@ -439,18 +442,18 @@ function action(cmd) {
       break
     case 'sector': {
       if (!adjustSector(s, extra, val === '+' ? 1 : -1))
-        notice(val === '+' ? 'That field has no free workplace slots.' : 'No worker in that field to remove.')
+        notice(val === '+' ? 'No more workers can be added to that job.' : 'No worker in that job to remove.')
       break
     }
     case 'crew': {
       const workplace = s.buildings[+extra]
       if (!workplace || !adjustCrew(s, workplace, val === '+' ? 1 : -1))
-        notice(val === '+' ? 'Already at maximum crew.' : 'That workplace has no assigned worker.')
+        notice(val === '+' ? 'That job is full — or nobody is free to move.' : 'That workplace has no worker to remove.')
       break
     }
     case 'autofill':
       autofillJobs(s)
-      notice('Auto-balanced every field and workplace.')
+      notice('Auto-staffed every job and cleared manual counts.')
       break
     case 'trade':
       notice(merchant(s, val) ? 'Trade complete.' : 'Check supplies, storage and dock staff.')
