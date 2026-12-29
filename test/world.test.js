@@ -138,5 +138,14 @@ test('after choosing an island, Greyhaven claims another large island and fog hi
       assert.equal(revealMap(s)[s.rival.i], 1, 'the Exploration Ship reveals the enemy island')
     }
   }
-  assert.equal(world().tiles.some((t) => t.kind === 'cliff'), false, 'no unusable cliff stones')
+  // Cliffs are real terrain now: steep or high ground turns to rock, and no cliff tile can be built on.
+  let cliffCount = 0
+  for (const seed of [1, 71, 128]) {
+    const w = world(seed, 1)
+    const cliff = w.tiles.findIndex((t) => t.kind === 'cliff')
+    assert(cliff >= 0, `seed ${seed} has cliff coasts or high rocky ground`)
+    assert(invalid(game(seed, 'Summon', 1, true), 'hovel', cliff), 'cliff tiles cannot be built on')
+    cliffCount += w.tiles.filter((t) => t.kind === 'cliff').length
+  }
+  assert(cliffCount > 0)
 })

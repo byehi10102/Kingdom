@@ -28,18 +28,20 @@ test('farms and orchards need no entrance, and no entrance has to be kept for th
     keep = all(s).find((b) => b.type === 'keep')
   s.peak = 500
   Object.assign(keep.stock, { wood: 5000, stone: 5000, gold: 5000, tools: 500 })
-  // A clear 3x3 plot on the home plateau (17..19, 24..26) and every tile around it.
+  // A clear 3x3 plot (17..19, 24..26) and every tile around it. A 7x7 patch is levelled to grass first so the
+  // test never depends on what terrain or woods the rolled world put on this corner of the home island.
   const p = index(17, 24),
     area = cells(p, 3, 3),
-    ring = [...new Set(area.flatMap(neighbors))].filter((j) => j >= 0 && !area.includes(j))
-  for (const j of [...area, ...ring]) {
+    ring = [...new Set(area.flatMap(neighbors))].filter((j) => j >= 0 && !area.includes(j)),
+    patch = cells(index(15, 22), 7, 7)
+  for (const j of patch) {
     const id = s.tiles[j].b
     if (id) {
       delete s.buildings[id]
       s.tiles[j].b = 0
     }
   }
-  for (const j of [...area, ...ring]) Object.assign(s.tiles[j], { kind: 'grass', h: 0.32, soil: 1, left: 0, b: 0 })
+  for (const j of patch) Object.assign(s.tiles[j], { kind: 'grass', h: 0.32, soil: 1, left: 0, b: 0 })
   // Ring the plot with moats: the farm has no open entrance at all, yet it can still be placed.
   for (const j of ring) assert(place(s, 'moat', j, 0, true))
   assert.equal(invalid(s, 'farm', p), '', 'a farm plot needs no open entrance')

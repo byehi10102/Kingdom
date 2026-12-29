@@ -144,12 +144,15 @@ test('swineherd feeds pigs from grain and the butcher turns pigs + tools into me
   const keep = all(s).find((b) => b.type === 'keep')
   Object.assign(keep.stock, { wood: keep.stock.wood + 200, stone: keep.stock.stone + 100, gold: keep.stock.gold + 150, grain: 60, tools: 10, bread: 120 })
   for (const p of s.people) p.meal = 99999
-  const stySpot = s.tiles.findIndex((_, i) => !invalid(s, 'sty', i)),
-    butcherSpot = s.tiles.findIndex((_, i) => !invalid(s, 'butcher', i))
-  assert(stySpot >= 0 && butcherSpot >= 0, 'Swineherd and Butcher are buildable')
-  const sty = place(s, 'sty', stySpot),
-    butcher = place(s, 'butcher', butcherSpot)
-  assert(sty && butcher)
+  const stySpot = s.tiles.findIndex((_, i) => !invalid(s, 'sty', i))
+  assert(stySpot >= 0, 'Swineherd is buildable')
+  const sty = place(s, 'sty', stySpot)
+  assert(sty)
+  // Pick the Butcher plot after the Swineherd stands, so its footprint never overlaps the new building.
+  const butcherSpot = s.tiles.findIndex((_, i) => !invalid(s, 'butcher', i))
+  assert(butcherSpot >= 0, 'Butcher is buildable')
+  const butcher = place(s, 'butcher', butcherSpot)
+  assert(butcher)
   build(s, sty, 100)
   build(s, butcher, 100)
   // Every workplace can be staffed; put enough Food workers on the new Swineherd and Butcher.

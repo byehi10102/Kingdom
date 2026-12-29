@@ -784,6 +784,16 @@ export function population(s, dt) {
     for (const p of dead) log(s, `${p.name} died.`)
   }
   s.people = s.people.filter((p) => p.hp > 0)
+  // A felled tree removes its work order at once, and a finished building site releases its builders. Drop
+  // such stale jobs in the same tick and reassign at once, so the Job Priority "Working" count never dips
+  // while a worker still holds a job that no longer exists or no longer takes workers.
+  let orphan = false
+  for (const p of s.people)
+    if (p.job && !(s.buildings[p.job] && crewMax(s.buildings[p.job]) > 0)) {
+      p.job = 0
+      orphan = true
+    }
+  if (orphan) assign(s)
   if (!s.people.length) {
     s.lost = 'The last household is gone.'
     return
