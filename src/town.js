@@ -138,20 +138,32 @@ export function touchesSource(s, area, source) {
       }
   return false
 }
-// True when the tile shares a landmass with the Keep or an Outpost (settlement rights follow the island).
-export function colony(s, i) {
-  const seen = new Set([i]),
-    q = [i]
-  for (let n = 0; n < q.length; n++) {
-    const b = s.buildings[s.tiles[q[n]].b]
-    if (b && ['keep', 'outpost'].includes(b.type)) return true
+// Land tiles that share an island with the Keep or an Outpost (settlement rights follow the island).
+// Cached per revision: placement previews check every tile each frame, so a flood fill per tile is too slow.
+const colonyCache = new WeakMap()
+function colonySet(s) {
+  const c = colonyCache.get(s)
+  if (c && c.rev === s.revision) return c.set
+  const set = new Set(),
+    q = []
+  for (const b of all(s))
+    if (['keep', 'outpost'].includes(b.type))
+      for (const a of b.area)
+        if (!set.has(a)) {
+          set.add(a)
+          q.push(a)
+        }
+  for (let n = 0; n < q.length; n++)
     for (const k of neighbors(q[n])) {
-      if (seen.has(k) || !s.tiles[k].h) continue
-      seen.add(k)
+      if (set.has(k) || !s.tiles[k]?.h) continue
+      set.add(k)
       q.push(k)
     }
-  }
-  return false
+  colonyCache.set(s, { rev: s.revision, set })
+  return set
+}
+export function colony(s, i) {
+  return colonySet(s).has(i)
 }
 export function forestCount(s, area, r) {
   const found = new Set()
@@ -175,23 +187,8 @@ export function invalid(s, type, i, rot = 0) {
   if (type === 'cut') {
     if (s.tiles[i]?.kind !== 'tree' || s.tiles[i].b) return 'Choose an unmarked tree'
     // Trees boxed in by other trees can still be felled — the cutter works from the nearest open tile.
-    // The tree must be on the same landmass as the Keep, an Outpost or a road (no marking trees on other islands).
-    const seen = new Set([i]),
-      q = [i]
-    for (let n = 0; n < q.length; n++) {
-      const b = s.buildings[s.tiles[q[n]].b]
-      if (
-        b &&
-        ['road', 'stoneroad', 'bridge', 'stonebridge', 'drawbridge', 'pier', 'gate', 'woodgate', 'keep', 'outpost'].includes(b.type)
-      )
-        return ''
-      for (const k of neighbors(q[n])) {
-        if (seen.has(k) || !s.tiles[k].h) continue
-        seen.add(k)
-        q.push(k)
-      }
-    }
-    return 'Mark trees on the same island as your Keep or an Outpost'
+    // The tree must be on the same landmass as the Keep or an Outpost (no marking trees on other islands).
+    return colony(s, i) ? '' : 'Mark trees on the same island as your Keep or an Outpost'
   }
   if (type === 'remove') {
     if (!['rock', 'ore'].includes(s.tiles[i]?.kind) || s.tiles[i].b) return 'Choose a rock or ore deposit'

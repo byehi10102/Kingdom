@@ -1,7 +1,7 @@
 import { book, rules } from './catalog.js'
-import { all, ready, deposit, stock, log, spend, hasTreasury, irrigation } from './town.js'
+import { all, ready, deposit, stock, log, spend, hasTreasury, irrigation, soil, stores, capacity, count } from './town.js'
 import { distance, random, neighbors } from './world.js'
-import { meals, enlisted, variety, resident } from './people.js'
+import { meals, enlisted, variety, resident, crewMax } from './people.js'
 // Settlement titles follow the original game's progression: Quiet Hamlet, Small Village, Burgeoning Town,
 // Bustling City, then the larger kingdom titles. Upper thresholds are Tidehold's pacing.
 export const tiers = [
@@ -58,6 +58,64 @@ export function neighborhood(s, b, list = all(s)) {
   )
   const warm = b.heated > s.time
   return { street, neighbor, smoke, warm, bonus: 4 * street + 4 * neighbor + 5 * warm - 6 * smoke }
+}
+// Why food is low and what to do about it. Advice only: it never changes jobs, quotas or production.
+export function foodReport(s) {
+  const t = stock(s),
+    eater = s.people.filter((p) => !p.baby).length,
+    have = meals(t),
+    list = all(s),
+    cooked = ['farm', 'orchard', 'fishery', 'bakery', 'sty', 'butcher', 'fishmonger'],
+    places = list.filter((b) => cooked.includes(b.type)),
+    active = places.filter((b) => ready(b) && !b.paused),
+    staffed = active.filter((b) => !crewMax(b) || b.staff > 0),
+    reasons = [],
+    advice = [],
+    low = eater > 0 && have < Math.max(2, eater * 1.5),
+    winter = Math.floor(s.time / rules.season) % 4 === 3,
+    idle = s.people.filter((p) => !p.job && !enlisted(p) && !p.baby).length
+  const add = (r, a) => {
+    if (r && !reasons.includes(r)) reasons.push(r)
+    if (a && !advice.includes(a)) advice.push(a)
+  }
+  if (!places.length)
+    add('No food buildings stand yet.', 'Build a Farm on dark green soil, an Orchard, or a Fishing Hut on the shore within 10 tiles of a shoal.')
+  const paused = places.filter((b) => b.paused)
+  if (paused.length) add(`${paused.length} food building${paused.length === 1 ? ' is' : 's are'} paused.`, 'Select the paused food building and press Resume work.')
+  const unmanned = active.filter((b) => crewMax(b) > 0 && !b.staff)
+  if (unmanned.length)
+    add(
+      `${unmanned.length} food building${unmanned.length === 1 ? ' has' : 's have'} no workers (${unmanned.slice(0, 3).map((b) => book[b.type].name).join(', ')}${unmanned.length > 3 ? '…' : ''}).`,
+      `Open Job Priority (J) and press + on Food to put workers into those buildings.${idle ? ` ${idle} worker${idle === 1 ? ' is' : 's are'} idle.` : ''}`,
+    )
+  if (places.length && !staffed.length) add('No food building is producing right now.', 'Put workers on Food in Job Priority (J) — jobs are never locked.')
+  if (winter) add('It is winter: farms and orchards are fallow until spring.', 'Before next winter, keep grain in a Granary and fruit in Produce Storage so it does not spoil, and bake bread from stored grain.')
+  const farms = active.filter((b) => b.type === 'farm'),
+    dry = farms.filter((b) => b.area.some((i) => !soil(s, i)))
+  if (dry.length) add(`${dry.length} farm${dry.length === 1 ? ' sits' : 's sit'} on barren soil and cannot grow.`, 'Dig a Well within 5 tiles of those farms, or build a Reservoir or Noria nearby.')
+  else if (s.weather === 'Drought' && farms.some((b) => !b.watered)) add('Drought is wilting farms with no Well or irrigation.', 'Build a Well within 5 tiles of your farms or a Reservoir nearby.')
+  const missing = (type, keys) => active.filter((b) => b.type === type && b.staff && keys.some((k) => !(t[k] > 0) && !s.people.some((p) => p.job === b.id && (p.cargo[k] || 0) > 0)))
+  const bakeGrain = missing('bakery', ['grain']),
+    bakeCoal = missing('bakery', ['coal'])
+  if (bakeGrain.length) add('Bakers have no grain to bake.', 'Harvest more wheat: add Food workers to farms, or keep grain instead of selling it.')
+  if (bakeCoal.length) add('Bakers have no charcoal for their ovens.', 'Build a Charcoal Maker and give Industry workers; charcoal comes from wood.')
+  if (missing('sty', ['grain']).length) add('Swineherds have no grain to feed pigs.', 'Grow more wheat and add Food workers to the Swineherd.')
+  if (missing('butcher', ['pigs']).length) add('Butchers have no pigs to cut.', 'Staff a Swineherd and give it grain to raise pigs.')
+  if (missing('butcher', ['tools']).length || missing('fishmonger', ['tools']).length) add('Butchers or Fishmongers have no tools.', 'Forge tools in a Blacksmith (iron + charcoal) and add Industry workers.')
+  if (missing('fishmonger', ['fish']).length) add('Fishmongers have no fish to prepare.', 'Add workers to Fishing Huts on the shore beside a shoal.')
+  const huts = active.filter((b) => b.type === 'fishery' && b.staff)
+  if (huts.some((b) => b.sourceRev === s.revision && b.source == null)) add('A Fishing Hut has no fish shoal within 10 tiles, or its shoal is empty.', 'Build beside a shoal (look for little fish in the shallows) or wait for the shoal to recover.')
+  else if (huts.some((b) => b.source != null && s.tiles[b.source]?.kind === 'shoal' && s.tiles[b.source].left <= 0)) add('Nearby fish shoals are overfished.', 'Wait for shoals to recover, build another Fishing Hut at a different shoal, or add Swineherds for meat.')
+  const room = stores(s).reduce((n, b) => n + capacity(b) - count(b.stock), 0)
+  if (room <= 0) add('Every store is full, so new harvests have nowhere to go.', 'Build a Granary, Produce Storage, Storehouse or Stockpile.')
+  if (eater > 0 && have < eater) {
+    add(`Only ${have} meal${have === 1 ? '' : 's'} are stored for ${eater} residents — less than one meal each.`, 'Open Food buildings and add a Farm, Orchard or Fishing Hut; a Baker turns wheat into 5 bread per batch.')
+  } else if (eater > 0 && have < eater * 1.5) add(`Stored meals are low: ${have} for ${eater} residents.`, 'Add another food building before the stores run empty.')
+  // The report is only a low-food alarm when stored meals really are short; winter or one unmanned
+  // building with a full larder stay informational notes.
+  const healthy = !low && !s.people.some((p) => !p.baby && s.time > p.meal + 2)
+  if (healthy) reasons.unshift(`Food supply looks healthy: ${have} meals for ${eater} residents.`)
+  return { have, eater, reasons, advice, low, healthy }
 }
 export function council(s) {
   const list = all(s),

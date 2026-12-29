@@ -127,10 +127,12 @@ try {
   await page.keyboard.press('j'); await expectText('#side', 'Workplaces')
   const minusBtn = page.locator('#side [data-act^="crew:-:"]:not([disabled])').first()
   const crewAct = await minusBtn.getAttribute('data-act'), crewId = +crewAct.split(':')[2]
+  // Construction has no crew cap: all five settlers build, − takes the crew to 4 and + puts it back to 5.
+  assert.equal(await page.evaluate(() => window.__tidehold.state.people.filter((p) => p.job).length), 5)
   await minusBtn.click(); await page.waitForTimeout(120)
-  assert.equal(await page.evaluate((id) => window.__tidehold.state.buildings[id].limit, crewId), 2)
+  assert.equal(await page.evaluate((id) => window.__tidehold.state.buildings[id].limit, crewId), 4)
   await page.locator(`#side [data-act="crew:+:${crewId}"]`).click(); await page.waitForTimeout(120)
-  assert.equal(await page.evaluate((id) => window.__tidehold.state.buildings[id].limit, crewId), 3)
+  assert.equal(await page.evaluate((id) => window.__tidehold.state.buildings[id].limit, crewId), 5)
   await click('autofill'); await page.waitForTimeout(100)
   assert((await page.evaluate((id) => window.__tidehold.state.buildings[id].limit ?? null, crewId)) === null)
   await click('close')

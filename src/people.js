@@ -60,68 +60,224 @@ export const occupation = (b) =>
     : b.work
       ? 'Construction'
       : book[b.type].sector || (['logger', 'nursery'].includes(b.type) ? 'Timber' : 'Civic')
-export function builderSlots(b) {
-  return Math.min(rules.builderSlots || 3, Math.max(1, Math.ceil((b.area?.length || 1) / 1.5)))
-}
-// Maximum crew a workplace can accept. Construction sites use builder slots; finished buildings use their job count.
+// People who can take a job: grown residents who are not guards or archers.
+export const workforce = (s) => s.people.filter((p) => !enlisted(p) && !p.baby).length
+// Maximum crew a workplace accepts. Only buildings that come with jobs have a cap; construction has none.
 export function crewMax(b) {
-  return b.work ? builderSlots(b) : book[b.type]?.jobs || 0
+  return b.work ? Infinity : book[b.type]?.jobs || 0
 }
-// Player-controlled target. Undefined means "fill up to the maximum".
+// Player-controlled target. Undefined means "as many as the workplace accepts" (no cap on construction sites).
 export function crewTarget(b) {
   const max = crewMax(b)
-  return Math.min(max, Math.max(0, b.limit ?? max))
+  return b.limit == null ? max : Math.min(max, Math.max(0, b.limit))
 }
-// Field (trade) totals for the Job Priority panel.
+// Field (trade) totals for the Job Priority panel. Every non-paused workplace counts, with or without supplies.
 export function sectorInfo(s) {
-  const list = all(s).filter((b) => !b.paused && crewMax(b) > 0 && !(b.dryUntil > s.time))
-  const keys = [...new Set([...priorities, ...list.map(occupation)])]
+  const list = all(s).filter((b) => !b.paused && crewMax(b) > 0),
+    total = workforce(s),
+    keys = [...new Set([...priorities, ...list.map(occupation)])]
   return keys
     .map((key) => {
-      const sites = list.filter((b) => occupation(b) === key)
+      const sites = list.filter((b) => occupation(b) === key),
+        unlimited = sites.some((b) => crewTarget(b) === Infinity),
+        cap = unlimited ? total : sites.reduce((n, b) => n + crewTarget(b), 0)
       return {
         key,
         sites,
         staff: sites.reduce((n, b) => n + (b.staff || 0), 0),
-        cap: sites.reduce((n, b) => n + crewMax(b), 0),
+        cap: Math.max(cap, sites.reduce((n, b) => n + (b.staff || 0), 0)),
+        unlimited,
       }
     })
-    .filter((r) => r.cap > 0)
+    .filter((r) => r.sites.length)
 }
-// + / − on a field adds or removes one worker for that whole trade; larger worker counts outrank smaller fields.
+// A workplace with nothing to do right now: no reachable deposit/shoal, missing inputs, or nowhere to put
+// its output. Auto-staffing skips it for a short while so workers are not wasted; the player can still
+// assign it by hand at any time (manual counts never check this).
+export function drySite(s, b) {
+  if (b.work) return false
+  if (b.dryUntil > s.time) return true
+  const d = book[b.type]
+  let idle = false
+  if (d.source && b.sourceRev === s.revision && b.source == null) {
+    // No reachable deposit or shoal: look again after a short rest.
+    b.sourceRev = undefined
+    idle = true
+  } else if (d.input) {
+    const storeList = stores(s)
+    for (const k in d.input)
+      if (
+        !storeList.some((v) => (v.stock[k] || 0) > 0) &&
+        !s.people.some((p) => p.job === b.id && (p.cargo[k] || 0) > 0)
+      ) {
+        idle = true
+        break
+      }
+  }
+  if (!idle && d.out && !d.grass) {
+    const storeList = stores(s)
+    idle = !Object.keys(d.out).some((k) => storeList.some((v) => accepts(v, k) && count(v.stock) < capacity(v)))
+  }
+  if (idle) b.dryUntil = s.time + 12
+  return idle
+}
+// Automatic fields fill in this order (builders last, so real trades fill first).
+const autoRank = (key) => (key === 'Construction' ? priorities.length : priorities.indexOf(key) < 0 ? priorities.length : priorities.indexOf(key))
+// When a worker is taken to add one to another job, take from these fields first.
+const stealRank = (key) => {
+  const order = ['Civic', 'Industry', 'Defense', 'Food', 'Timber', 'Construction']
+  const i = order.indexOf(key)
+  return i < 0 ? order.length : i
+}
+// Workers each field would get right now: manual counts are exact (clamped to capacity); the other fields
+// share the leftover workers fairly, one at a time, so no trade is starved. Never more than the workforce.
+export function fieldBudgets(s, drySet = null) {
+  const rows = sectorInfo(s),
+    total = workforce(s),
+    quotas = s.quotas || {},
+    out = {}
+  // Auto fields only count workplaces that can work now; manual fields count every job slot.
+  const caps = new Map(
+    rows.map((r) => [
+      r.key,
+      r.unlimited || quotas[r.key] != null
+        ? r.cap
+        : r.sites.reduce((n, b) => n + ((drySet ? drySet.has(b.id) : drySite(s, b)) ? 0 : crewTarget(b)), 0),
+    ]),
+  )
+  let explicit = 0
+  for (const r of rows)
+    if (quotas[r.key] != null) {
+      out[r.key] = Math.max(0, Math.min(r.cap, Math.floor(quotas[r.key])))
+      explicit += out[r.key]
+    }
+  let left = Math.max(0, total - explicit)
+  const auto = rows.filter((r) => quotas[r.key] == null).sort((a, b) => autoRank(a.key) - autoRank(b.key))
+  while (left > 0) {
+    let gave = false
+    for (const r of auto) {
+      if (left <= 0) break
+      if ((out[r.key] || 0) >= caps.get(r.key)) continue
+      out[r.key] = (out[r.key] || 0) + 1
+      left--
+      gave = true
+    }
+    if (!gave) break
+  }
+  for (const r of rows) out[r.key] ??= 0
+  return out
+}
+// Add workers to a field by setting its manual count. When every worker is already employed, the extra
+// workers come out of other fields' manual counts; automatic fields give up their leftover share instead.
+function raiseField(s, key, n = 1) {
+  const rows = sectorInfo(s),
+    row = rows.find((r) => r.key === key),
+    total = workforce(s)
+  if (!row || total <= 0) return false
+  const cur = fieldBudgets(s),
+    now = cur[key] || 0,
+    next = Math.min(row.cap, total, now + n)
+  if (next <= now) return false
+  s.quotas ??= {}
+  s.quotas[key] = next
+  let explicit = 0
+  for (const r of rows)
+    if (s.quotas[r.key] != null) explicit += Math.max(0, Math.min(r.cap, Math.floor(s.quotas[r.key])))
+  let excess = explicit - total
+  const donors = rows
+    .filter((r) => r.key !== key && s.quotas[r.key] > 0)
+    .sort((a, b) => stealRank(b.key) - stealRank(a.key) || s.quotas[b.key] - s.quotas[a.key])
+  for (const d of donors) {
+    while (excess > 0 && s.quotas[d.key] > 0) {
+      s.quotas[d.key]--
+      excess--
+    }
+    if (excess <= 0) break
+  }
+  return true
+}
+// + / − on a field sets how many people work that trade. + while everyone is working moves one person
+// from another job instead of being refused.
 export function adjustSector(s, key, delta) {
   const row = sectorInfo(s).find((r) => r.key === key)
   if (!row) return false
-  if (delta > 0 && row.staff >= row.cap) return false
-  if (delta < 0 && row.staff <= 0) return false
+  if (delta > 0) {
+    if (!raiseField(s, key, delta)) return false
+    assign(s)
+    return true
+  }
+  const cur = fieldBudgets(s)[key] || 0
+  if (cur <= 0 || row.staff <= 0) return false
   s.quotas ??= {}
-  const base = s.quotas[key] ?? row.staff
-  s.quotas[key] = Math.min(row.cap, Math.max(0, base + delta))
+  s.quotas[key] = Math.max(0, cur + delta)
   assign(s)
   return true
 }
-// + / − on one workplace changes its crew target; + on a full-target but short-staffed workplace asks its field for another worker.
+// + / − on one workplace. + is refused only when the building has no more job slots or nobody is free
+// anywhere; otherwise it adds a worker there (moving one out of another job if everyone is working).
+// A builder who leaves a site (new job, lowered crew, auto-balance) puts the load they reserved back on
+// the site's list, so reserved materials are never lost in mid-air.
+function releaseHaul(s, p) {
+  if (!p.haul) return
+  const site = s.buildings[p.haul.site]
+  if (site && site.work) {
+    site.loads ??= []
+    const same = site.loads.find((l) => l.k === p.haul.k && l.from === p.haul.from)
+    if (same) same.n += p.haul.n
+    else site.loads.unshift({ from: p.haul.from, k: p.haul.k, n: p.haul.n })
+  }
+  p.haul = null
+}
 export function adjustCrew(s, b, delta) {
   if (!b || !crewMax(b)) return false
-  const max = crewMax(b),
-    target = crewTarget(b)
+  const key = occupation(b),
+    max = crewMax(b),
+    target = crewTarget(b),
+    total = workforce(s)
   if (delta > 0) {
-    if (target >= max && b.staff >= max) return false
-    if (target < max) b.limit = target + 1
-    else {
-      const key = occupation(b),
-        cur = all(s)
-          .filter((v) => occupation(v) === key)
-          .reduce((n, v) => n + (v.staff || 0), 0)
-      s.quotas ??= {}
-      s.quotas[key] = Math.max(s.quotas[key] ?? cur, cur) + 1
+    if (total <= 0) return false
+    const before = b.staff,
+      limit0 = b.limit,
+      boost0 = b.boost
+    if (target !== Infinity) {
+      if (target >= max && b.staff >= max) return false
+      if (target < max) b.limit = target + 1
     }
     b.boost = (b.boost || 0) + 1
-  } else {
-    if (target <= 0) return false
-    b.limit = target - 1
-    b.boost = 0
+    const cur = fieldBudgets(s)
+    if ((cur[key] || 0) < total) {
+      // Ask the field for one more worker; assign() then gives it to this boosted workplace first.
+      raiseField(s, key)
+      assign(s)
+    } else {
+      // Everyone already works in this field: move one worker from another workplace of the same field.
+      const donor = all(s)
+        .filter((o) => o !== b && occupation(o) === key && !o.paused && o.staff > 0 && crewTarget(o) > 0)
+        .sort((x, y) => (x.boost || 0) - (y.boost || 0) || y.staff - x.staff || y.id - x.id)[0]
+      const p = donor && s.people.find((q) => q.job === donor.id && !enlisted(q) && !q.baby)
+      if (p) {
+        releaseHaul(s, p)
+        p.job = b.id
+        p.dest = null
+        p.store = 0
+        p.insideHome = false
+        assign(s)
+      } else {
+        b.limit = limit0
+        b.boost = boost0
+        return false
+      }
+    }
+    if (b.staff <= before) {
+      b.limit = limit0
+      b.boost = boost0
+      return false
+    }
+    return true
   }
+  if (target <= 0) return false
+  b.limit = target === Infinity ? Math.max(0, b.staff - 1) : target - 1
+  b.boost = 0
   assign(s)
   return true
 }
@@ -135,14 +291,12 @@ export function autofillJobs(s) {
 }
 export function assign(s) {
   const list = all(s),
-    homes = list.filter((b) => ready(b) && book[b.type].beds),
-    vacancies = {}
+    homes = list.filter((b) => ready(b) && book[b.type].beds)
   for (const b of list) {
     b.staff = 0
     b.residents = 0
-    vacancies[b.id] = b.paused ? 0 : crewTarget(b)
   }
-  // Walkable tiles connected to the Keep: people only take homes/workplaces they can actually reach.
+  // Homes must be reachable from the Keep so people can walk home.
   const keep = s.buildings[s.tiles[s.capital].b],
     reach = new Set()
   if (keep) {
@@ -161,10 +315,7 @@ export function assign(s) {
   for (const p of s.people) {
     const h = s.buildings[p.home]
     if (h && okHome.has(h.id) && h.residents < book[h.type].beds * h.level) h.residents++
-    else {
-      p.home = 0
-      p.idleBucket = null
-    }
+    else p.home = 0
     if (enlisted(p) && s.buildings[enlisted(p)]) {
       p.job = 0
       continue
@@ -187,135 +338,98 @@ export function assign(s) {
     }
   // Babies stay with their families and do not take jobs until they grow up.
   const workers = s.people.filter((p) => !enlisted(p) && !p.baby)
-  // Workplaces with nothing to work on (no reachable deposit/shoal, missing input, or no room to store their
-  // output) release their workers for a while instead of leaving them standing idle on the job.
-  const storeList = stores(s)
-  const dry = (b) => {
-    if (b.work) return false
-    if (b.dryUntil > s.time) return true
-    const d = book[b.type]
-    let idle = false
-    if (d.source && b.sourceRev === s.revision && b.source == null) {
-      // No deposit or shoal in reach: release the crew and look again in a little while.
-      b.sourceRev = undefined
-      idle = true
-    } else if (d.input) {
-      for (const k in d.input)
-        if (
-          !storeList.some((v) => (v.stock[k] || 0) > 0) &&
-          !s.people.some((p) => p.job === b.id && (p.cargo[k] || 0) > 0)
-        ) {
-          idle = true
-          break
-        }
-    }
-    if (!idle && d.out && !d.grass)
-      idle = !Object.keys(d.out).some((k) => storeList.some((v) => accepts(v, k) && count(v.stock) < capacity(v)))
-    if (idle) b.dryUntil = s.time + 12
-    return idle
+  // Every non-paused workplace with a job slot can be staffed; missing supplies never block a job for the
+  // player. Auto-staffing only skips workplaces that are dry right now so it does not waste workers.
+  const quotas = s.quotas || {},
+    drySet = new Set()
+  for (const b of list) if (!b.work && quotas[occupation(b)] == null && drySite(s, b)) drySet.add(b.id)
+  const avail = new Map()
+  for (const b of list) {
+    const target = crewTarget(b)
+    avail.set(b.id, b.paused || target <= 0 || drySet.has(b.id) ? 0 : target === Infinity ? workers.length : target)
   }
-  // Group reachable workplaces by field (trade) and compute each field's worker budget for this pass.
   const groups = new Map()
   for (const b of list)
-    if (vacancies[b.id]) {
-      if (!reachable(b) || dry(b)) {
-        vacancies[b.id] = 0
-        continue
-      }
+    if (avail.get(b.id) > 0) {
       const key = occupation(b)
       if (!groups.has(key)) groups.set(key, [])
       groups.get(key).push(b)
     }
-  for (const bs of groups.values()) bs.sort((a, b) => (b.boost || 0) - (a.boost || 0) || a.id - b.id)
-  const caps = new Map([...groups].map(([key, bs]) => [key, bs.reduce((n, b) => n + vacancies[b.id], 0)]))
-  const quotas = s.quotas || {}
-  // Emergency priority: when food is short or people are starving, Food gets every worker it can and is
-  // filled before every other field (ignoring manual quotas); when people are sick and a Clinic/Hospital
-  // stands ready, Civic is boosted the same way. Otherwise fields are filled largest-requested first.
-  const pantry = meals(stock(s)),
-    starving =
-      (caps.get('Food') || 0) > 0 &&
-      (pantry < Math.max(2, s.people.length * 1.5) || s.people.some((p) => !p.baby && s.time > p.meal + 2)),
-    care = list.some((b) => ready(b) && ['clinic', 'hospital'].includes(b.type)),
-    sick = care && s.people.some((p) => p.sick)
-  const emergency = (key) => (starving && key === 'Food' ? 3 : 0) + (sick && key === 'Civic' ? 2 : 0)
-  s.emergency = { food: starving, health: sick }
-  const budget = (key) => {
-    const cap = caps.get(key) || 0
-    if ((starving && key === 'Food') || (sick && key === 'Civic')) return cap
-    return Math.max(0, Math.min(cap, quotas[key] == null ? cap : Math.floor(quotas[key])))
-  }
-  const keys = [...groups.keys()].sort((a, b) => {
-    const ea = emergency(a),
-      eb = emergency(b)
-    if (ea !== eb) return eb - ea
-    const qa = quotas[a] == null ? -1 : quotas[a],
-      qb = quotas[b] == null ? -1 : quotas[b]
-    return qa !== qb ? qb - qa : priorities.indexOf(a) - priorities.indexOf(b)
-  })
-  // Allocate field by field in priority order. Each field first keeps its own incumbents (so deliveries are not
-  // reset), then pulls idle workers before workers from lower-priority fields.
+  const fieldKeys = [...priorities, ...groups.keys()].filter((k, i, arr) => arr.indexOf(k) === i && groups.has(k))
+  const budgets = fieldBudgets(s, drySet),
+    need = new Map(fieldKeys.map((k) => [k, budgets[k] || 0]))
   const taken = new Set()
   const moveTo = (p, b) => {
     const old = s.buildings[p.job]
     if (old && old.id !== b.id) {
-      if (old.loads?.[0]?.worker === p.id) {
-        old.loads[0].worker = null
-        old.loads[0].carried = 0
-      }
+      releaseHaul(s, p)
       p.store = 0
       p.dest = null
       p.returning = !!count(p.cargo)
     }
-    vacancies[b.id]--
+    p.insideHome = false
+    avail.set(b.id, avail.get(b.id) - 1)
     b.staff++
     p.job = b.id
     p.builder = !!b.work
     p.dest = null
     taken.add(p)
   }
-  for (const key of keys) {
+  // 1) Incumbents stay in their field while it still has room for them.
+  for (const key of fieldKeys) {
+    if (need.get(key) <= 0) continue
     const bs = groups.get(key)
-    let need = budget(key)
-    // 1) Incumbents of this field stay put.
     for (const p of workers) {
-      if (need <= 0) break
+      if (need.get(key) <= 0) break
       if (taken.has(p)) continue
       const j = prevJob.get(p)
-      if (!j || occupation(j) !== key || vacancies[j.id] <= 0 || p.builder !== !!j.work) continue
-      vacancies[j.id]--
+      if (!j || occupation(j) !== key || !bs.includes(j) || avail.get(j.id) <= 0 || p.builder !== !!j.work) continue
+      avail.set(j.id, avail.get(j.id) - 1)
       j.staff++
       p.job = j.id
       p.builder = !!j.work
       taken.add(p)
-      need--
+      need.set(key, need.get(key) - 1)
     }
-    // 2) Idle workers first, then workers pulled out of lower-priority fields.
-    for (const idleOnly of [true, false]) {
-      for (const p of workers) {
-        if (need <= 0) break
-        if (taken.has(p)) continue
-        if (idleOnly && prevJob.get(p)) continue
-        const b = bs.find((b) => vacancies[b.id] > 0)
+  }
+  // 2) Fill every field's remaining workers: idle people first, then workers freed by fields that shrank.
+  // Within a field, workers spread over all its workplaces: boosted sites first, then the fewest staff.
+  for (const idleOnly of [true, false]) {
+    for (const key of fieldKeys) {
+      const bs = groups.get(key)
+      while (need.get(key) > 0) {
+        const p = workers.find((q) => !taken.has(q) && (idleOnly ? !prevJob.get(q) : true))
+        if (!p) break
+        const b = bs
+          .filter((x) => avail.get(x.id) > 0)
+          .sort((x, y) => (y.boost || 0) - (x.boost || 0) || x.staff - y.staff || x.id - y.id)[0]
         if (!b) break
         moveTo(p, b)
-        need--
+        need.set(key, need.get(key) - 1)
       }
     }
   }
   // Anyone still holding an old job that was not kept becomes Idle.
   for (const p of workers)
     if (!taken.has(p) && p.job) {
-      const old = s.buildings[p.job]
-      if (old?.loads?.[0]?.worker === p.id) {
-        old.loads[0].worker = null
-        old.loads[0].carried = 0
-      }
+      releaseHaul(s, p)
       p.store = 0
       p.dest = null
       p.returning = !!count(p.cargo)
+      p.insideHome = false
       p.job = 0
     }
+  // Warnings only — they never override the player's job counts.
+  const pantry = meals(stock(s)),
+    eaters = s.people.filter((p) => !p.baby).length,
+    starving =
+      pantry < Math.max(2, eaters * 1.5) || s.people.some((p) => !p.baby && s.time > p.meal + 2),
+    care = list.some((b) => ready(b) && ['clinic', 'hospital'].includes(b.type)),
+    sick = care && s.people.some((p) => p.sick)
+  const wasLow = s.emergency?.food
+  s.emergency = { food: starving, health: sick }
+  if (starving && !wasLow)
+    log(s, 'Warning: food is running low. Open the Food supply report for the reason and a recommendation.')
 }
 function eat(s, p, dt) {
   const options = nearest(
@@ -424,6 +538,8 @@ export function population(s, dt) {
     if (p.hp <= 0 || p.guard || p.archer) continue
     const home = s.buildings[p.home],
       job = s.buildings[p.job]
+    // Only idle, jobless villagers stay hidden inside their home; anyone with a job or errand goes outside.
+    if (p.job || p.baby) p.insideHome = false
     // Starvation wears people down slowly (about five minutes from full health) so a food emergency can be fixed.
     if (!p.baby && s.time > p.meal + 12) p.hp -= dt * 0.32
     // Firefighting: up to a few villagers per blaze drop what they are doing and fetch water.
@@ -446,12 +562,14 @@ export function population(s, dt) {
       }
       const fire = burning.find((b) => b.id === p.fireJob)
       if (fire) {
+        p.insideHome = false
         firefight(s, p, fire, dt)
         continue
       }
     }
     const threatened = !book[job?.type]?.range && s.enemies.some((e) => distance(e.i, p.i) < 4)
     if (threatened || burning.some((b) => distance(b.i, p.i) < 2)) {
+      p.insideHome = false
       p.status = 'Fleeing'
       walk(s, p, entrances(s, keep), 'refuge', dt)
       continue
@@ -470,8 +588,12 @@ export function population(s, dt) {
       }
     }
     // Head for food a little before the meal is due so hungry bubbles only mean there is really no meal.
-    if (s.time >= p.meal - 8 && eat(s, p, dt)) continue
+    if (s.time >= p.meal - 8) {
+      p.insideHome = false
+      if (eat(s, p, dt)) continue
+    }
     if ((s.time + p.id * 2) % rules.day < 9 && home) {
+      p.insideHome = false
       p.status = 'Resting'
       walk(s, p, entrances(s, home), `home${home.id}`, dt)
       continue
@@ -483,25 +605,24 @@ export function population(s, dt) {
       const dest = home || keep
       walk(s, p, entrances(s, dest), `idle${dest.id}`, dt)
     } else {
-      // Villagers without a job are Idle: they wander around the Keep and their home instead of standing still.
-      p.status = 'Idle'
-      const bucket = Math.floor((s.time + p.id * 3) / 6)
-      if (p.idleBucket !== bucket) {
-        p.idleBucket = bucket
-        const centre = home || keep,
-          cx = X(centre.i),
-          cz = Z(centre.i)
-        p.idleSpot = null
-        for (let k = 0; k < 6 && p.idleSpot == null; k++) {
-          const h = Math.imul(p.id * 7919 + bucket * 104729 + k * 15485863, 2654435761) >>> 0
-          const dx = ((h & 0xffff) % 17) - 8,
-            dz = (((h >>> 16) & 0xffff) % 17) - 8
-          const j = index(cx + dx, cz + dz)
-          if (j >= 0 && passable(s, j) && route(s, p.i, [j])) p.idleSpot = j
+      // Idle villagers with a home stay inside it (hidden and not walking, so big towns stay fast).
+      p.status = s.time >= p.meal - 8 ? 'Hungry' : 'Idle'
+      if (home) {
+        if (!p.insideHome) {
+          p.insideHome = true
+          const doors = entrances(s, home)
+          if (doors.length) {
+            p.i = doors[(p.id + Math.floor(s.time / 7)) % doors.length]
+            p.path = null
+            p.dest = null
+            p.step = 0
+          }
         }
+        continue
       }
-      if (p.idleSpot != null) walk(s, p, [p.idleSpot], `stroll${p.idleSpot}`, dt)
-      else if (entrances(s, keep).length) walk(s, p, entrances(s, keep), 'idlekeep', dt)
+      // Homeless idle villagers wait by the Keep doors instead of wandering the whole map.
+      p.insideHome = false
+      if (entrances(s, keep).length) walk(s, p, entrances(s, keep), 'idlekeep', dt)
     }
   }
   const dead = s.people.filter((p) => p.hp <= 0)
@@ -579,6 +700,7 @@ export function recruit(s, b) {
   if (!p || !spend(s, rules.recruit)) return false
   p[field] = b.id
   p.status = field === 'archer' ? 'Archer' : 'Guard'
+  p.insideHome = false
   p.cool = 0
   return true
 }

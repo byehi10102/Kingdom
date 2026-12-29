@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { game, tick, found } from '../src/game.js'
 import { place, all, remove, build, invalid, soil, stock } from '../src/town.js'
-import { beds, population, assign, resident } from '../src/people.js'
+import { beds, population, assign, resident, adjustCrew, recruit } from '../src/people.js'
 import { council } from '../src/council.js'
 import { rules } from '../src/catalog.js'
 import { index, neighbors } from '../src/world.js'
@@ -117,7 +117,7 @@ test('villagers eat stored harvest and only turn hungry when food is missing', (
   assert(!s.people.some((p) => p.status === 'Hungry'), 'no hungry villagers while food is stored')
 })
 
-test('villagers with nothing to do are Idle and wander by the Keep', () => {
+test('villagers with nothing to do are Idle and wait by the Keep', () => {
   const s = game(71, 'Paxlon', 1, true)
   let best = -1, bd = 1e9
   for (let i = 0; i < s.tiles.length; i++) {
@@ -130,4 +130,50 @@ test('villagers with nothing to do are Idle and wander by the Keep', () => {
   assert(s.people.length >= 5)
   assert(s.people.every((p) => p.job === 0), 'no workplaces yet')
   assert(s.people.some((p) => p.status === 'Idle'), 'jobless settlers are listed as Idle')
+})
+
+test('idle villagers with a home rest inside it instead of walking around', () => {
+  const s = game(71, 'Paxlon')
+  for (const p of s.people) p.meal = 99999
+  s.quotas = { Timber: 0, Food: 0, Defense: 0, Industry: 0 }
+  assign(s)
+  assert(s.people.every((p) => p.job === 0), 'all workers are idle')
+  for (let i = 0; i < 16 * 4; i++) tick(s)
+  const resting = s.people.filter((p) => !p.job && !p.baby && p.home)
+  assert(resting.length >= 8)
+  const idleNow = () => resting.filter((p) => p.status === 'Idle')
+  assert(idleNow().length >= 4, 'several jobless residents are Idle')
+  assert(idleNow().every((p) => p.insideHome), 'idle residents stay inside their house')
+  const before = idleNow().map((p) => [p, p.i])
+  for (let i = 0; i < 4 * 4; i++) tick(s)
+  for (const [p, i] of before)
+    if (p.status === 'Idle') assert(p.insideHome && p.i === i, 'idle residents do not wander the map')
+  assert(before.filter(([p]) => p.status === 'Idle').length >= 4)
+  // They come back out for food and for a new job.
+  resting[0].meal = s.time - 1
+  tick(s)
+  assert.equal(resting[0].insideHome, false, 'an idle resident leaves the house for a meal')
+  const quarry = all(s).find((b) => b.type === 'quarry')
+  assert(adjustCrew(s, quarry, 1))
+  const worker = s.people.find((p) => p.job === quarry.id)
+  assert(worker && worker.insideHome === false, 'a newly employed resident goes out to work')
+  // Recruiting an idle resident into the guard also brings them back out of the house.
+  const keep = all(s).find((b) => b.type === 'keep')
+  Object.assign(keep.stock, { gold: (keep.stock.gold || 0) + 100, tools: (keep.stock.tools || 0) + 10 })
+  const spot = s.tiles.findIndex((t) => t.kind === 'grass' && !t.b)
+  const barracks = place(s, 'barracks', spot, 0, true)
+  const idleAtHome = s.people.find((p) => !p.job && !p.baby && p.home && p.insideHome && p !== worker)
+  assert(idleAtHome)
+  assert(recruit(s, barracks))
+  const guard = s.people.find((p) => p.guard === barracks.id)
+  assert(guard && guard.insideHome === false, 'a recruited guard leaves home and is drawn')
+  tick(s)
+  assert.equal(guard.insideHome, false)
+  // An idle resident with no food shows as Hungry instead of Idle.
+  s.people.push({ id: 9001, name: 'Test', i: s.people[0].i, hp: 100, home: guard.home || s.people[0].home, job: 0, meal: s.time - 5, cargo: {}, status: 'Idle', sick: false, insideHome: true })
+  for (const b of all(s)) b.stock = {}
+  tick(s)
+  const hungry = s.people.find((p) => p.id === 9001)
+  assert.equal(hungry.status, 'Hungry')
+  assert.equal(hungry.insideHome, true, 'a hungry idle resident still waits inside')
 })

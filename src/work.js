@@ -14,6 +14,7 @@ import {
   ready,
   soil,
   remove,
+  deposit,
   log,
 } from './town.js'
 import { walk, entrances, nearest, route } from './routes.js'
@@ -59,35 +60,31 @@ export function harvest(s, b) {
     )
   return (Math.round(Object.values(book[b.type].out)[0] * richness) + (mill ? book.mill.bonus : 0)) * b.level
 }
+// Construction has no crew cap: every builder can fetch and carry their own batch of materials, so the
+// more builders a site has, the faster the loads arrive and the faster it rises.
 function construct(s, p, b, dt) {
-  const load = b.loads?.[0]
-  if (load) {
-    // One builder owns a load at a time; the others walk to the site and visibly wait.
-    if (load.worker && load.worker !== p.id) {
-      const owner = s.people.find((v) => v.id === load.worker)
-      if (owner && owner.job === b.id) {
-        p.status = 'Waiting for materials'
-        walk(s, p, entrances(s, b), `wait${b.id}`, dt)
-        return
-      }
-      load.worker = null
-      load.carried = 0
-    }
-    load.worker = p.id
-    if (!load.carried) {
-      const store = s.buildings[load.from] || s.buildings[s.tiles[s.capital].b]
-      p.status = `Fetching ${load.k}`
-      if (!store || !walk(s, p, entrances(s, store), 'supply' + store.id, dt)) return
-      load.carried = Math.min(rules.load, load.n)
-    }
-    p.status = `Hauling ${load.carried} ${load.k}`
+  if (p.haul?.site === b.id) {
+    p.status = `Hauling ${p.haul.n} ${p.haul.k}`
     if (!walk(s, p, entrances(s, b), `unload${b.id}`, dt)) return
-    load.n -= load.carried
-    load.carried = 0
-    load.worker = null
-    if (!load.n) b.loads.shift()
+    p.haul = null
     return
   }
+  const load = b.loads?.[0]
+  if (load && load.n > 0) {
+    const store = s.buildings[load.from] || s.buildings[s.tiles[s.capital].b]
+    p.status = `Fetching ${load.k}`
+    if (!store || !walk(s, p, entrances(s, store), 'supply' + store.id + load.k, dt)) return
+    // Reserve a batch from the load when the builder reaches the store. Other builders can carry other batches.
+    if (load.n > 0) {
+      const take = Math.min(rules.load, load.n)
+      load.n -= take
+      if (!load.n) b.loads.splice(b.loads.indexOf(load), 1)
+      p.haul = { site: b.id, k: load.k, from: load.from, n: take }
+    }
+    p.dest = null
+    return
+  }
+  if (load) return // a load is still listed but empty; wait for the next tick to re-check
   if (b.type === 'remove') {
     p.status = 'Clearing rock'
     if (!walk(s, p, entrances(s, b), `clear${b.id}`, dt)) return
@@ -106,15 +103,30 @@ function construct(s, p, b, dt) {
   if (b.type === 'cut') {
     p.status = 'Felling tree'
     let goals = entrances(s, b)
-    // A tree standing inside a thick clump has no open neighbour: chop it from the nearest open tile.
-    for (let r = 2; r <= 6 && !goals.length; r++)
-      for (let dz = -r; dz <= r; dz++)
-        for (let dx = -r; dx <= r; dx++) {
-          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue
-          const j = index(X(b.i) + dx, Z(b.i) + dz)
-          if (j >= 0 && passable(s, j)) goals.push(j)
+    // Choose a reachable chopping spot once per job/revision. A tree inside a thick clump may have no
+    // reachable neighbour, so chop it from the nearest reachable open tile on a ring around the tree.
+    if (p.cutFor !== b.id || p.cutRev !== s.revision) {
+      p.cutFor = b.id
+      p.cutRev = s.revision
+      p.cutGoal = goals.find((j) => route(s, p.i, [j])) ?? null
+      if (p.cutGoal == null)
+        search: for (let r = 2; r <= 8; r++) {
+          const ring = []
+          for (let dz = -r; dz <= r; dz++)
+            for (let dx = -r; dx <= r; dx++) {
+              if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue
+              const j = index(X(b.i) + dx, Z(b.i) + dz)
+              if (j >= 0 && passable(s, j)) ring.push(j)
+            }
+          for (const j of ring)
+            if (route(s, p.i, [j])) {
+              p.cutGoal = j
+              break search
+            }
         }
-    if (!walk(s, p, goals, `build${b.id}`, dt)) return
+    }
+    if (p.cutGoal != null) goals = [p.cutGoal]
+    if (!walk(s, p, goals, `build${b.id}:${goals[0] ?? 0}`, dt)) return
   } else {
     p.status = 'Building'
     if (!walk(s, p, entrances(s, b), `build${b.id}`, dt)) return
@@ -130,6 +142,25 @@ function construct(s, p, b, dt) {
   Object.assign(t, { kind: 'grass', left: 0, stump: true })
   s.land++
   remove(s, b)
+}
+// At the end of each year (every four seasons) staffed farms and orchards bring in a big bonus harvest.
+export function yearEnd(s) {
+  const bonus = {}
+  for (const b of all(s)) {
+    const d = book[b.type]
+    if (!d?.yearBonus || !d.out || !ready(b) || b.paused || !b.staff) continue
+    const k = Object.keys(d.out)[0]
+    const base = d.grass ? harvest(s, b) : d.out[k] * b.level
+    const amount = base * d.yearBonus
+    if (amount <= 0) continue
+    const left = deposit(s, k, amount)
+    bonus[k] = (bonus[k] || 0) + amount - left
+    if (left) log(s, `No room to store ${left} ${k} from the year-end farm bonus.`)
+  }
+  s.yearBonus = bonus
+  const got = Object.entries(bonus).filter(([, n]) => n > 0)
+  if (got.length) log(s, `Year’s end harvest! Yearly farm bonus: ${got.map(([k, n]) => `${n} ${k}`).join(' and ')}.`)
+  return bonus
 }
 // Preserve paths through the grove when a sapling fills an empty tile.
 function safePlanting(s, i) {

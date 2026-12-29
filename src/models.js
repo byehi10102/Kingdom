@@ -2970,29 +2970,44 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
     const hh = Math.min(h, cut - bottom)
     add(g, k, x + u * c + v * s, H + bottom + hh / 2, z + v * c - u * s, w, hh, d, r + a, roll, pitch)
   }
-  // Open-ground works (bridges, piers, parks, felled trees) get no timber scaffold cage; farms and civic plots do,
-  // so every placement starts with a readable frame and dust while it is being built.
-  const cage = ![
-    'bridge', 'stonebridge', 'drawbridge', 'pier', 'moat', 'cut', 'remove',
-    'dragonnest', 'dragonflight', 'jousting', 'theatre', 'pond', 'glorytree', 'goblet', 'reflectingpool',
-  ].includes(t)
-  if (cage) {
+  // Roads draw their own road bed; bridges, piers, moats and felled-tree/removal orders get no frame.
+  // Flat open-ground works (farms, orchards, ponds, parks, statues) get a flat ground frame; every other
+  // building gets a timber frame copied from the finished model's own parts, so each tower and roof slope
+  // has its own little frame.
+  const noFrame = ['bridge', 'stonebridge', 'drawbridge', 'pier', 'moat', 'cut', 'remove', 'dragonflight']
+  if (!noFrame.includes(t)) {
     const masonry = [
       'keep', 'wall', 'woodwall', 'gate', 'woodgate', 'stairs', 'tower', 'ballista', 'greekfire', 'barracks', 'archery',
       'chamber', 'siege', 'throne', 'bigtreasure', 'greathall', 'diplomacy', 'well', 'smith', 'mason', 'hospital', 'clinic',
       'library', 'greatlibrary', 'chapel', 'church', 'cathedral', 'bathhouse', 'fountain', 'bigfountain', 'outpost',
       'dragonbath', 'dragondoctor', 'firebrigade',
     ].includes(t)
-    scaffold(add, b, H, x, z, W, D, a, c, s, cut, stage, masonry, maxTop)
+    const flat = ['farm', 'orchard', 'pond', 'glorytree', 'goblet', 'reflectingpool', 'theatre', 'jousting', 'dragonnest'].includes(t)
+    siteFrame(add, ops, b, t, H, x, z, W, D, a, c, s, stage, masonry, maxTop, flat)
   }
 }
 
-function scaffold(add, b, H, x, z, W, D, a, cosA, sinA, cut, stage, masonry = false, maxTop = 1) {
+// Construction frame. The surveyed pad, ladder and material piles are standard; the frame itself is built
+// from the finished building's own parts (ops). Large solid masses get a tall timber cage, cones get a
+// pointed frame and slanted roof slabs get their sloped outline — the exact shape of the building to come.
+function siteFrame(add, ops, b, t, H, x, z, W, D, a, cosA, sinA, stage, masonry, maxTop, flat) {
   const put = (g, k, u, y, v, w, h, d = w, r = 0, roll = 0, pitch = 0) =>
     add(g, k, x + u * cosA + v * sinA, H + y, z + v * cosA - u * sinA, w, h, d, r + a, roll, pitch)
   const box = (...args) => put(cube, ...args)
   const pole = (k, u, y, v, w, h) => put(round, k, u, y, v, w, h)
-  // Surveyed dirt pad, perimeter foundation, scaffold frame, ladder and material piles.
+  const at = (u, y, v) => [x + u * cosA + v * sinA, H + y, z + v * cosA - u * sinA]
+  // A timber beam between two points given in the building's own local space [u, y, v].
+  const beam = (p, q, k, th = 0.06) => {
+    const [ax, ay, az] = at(p[0], p[1], p[2]),
+      [bx, by, bz] = at(q[0], q[1], q[2])
+    const dx = bx - ax,
+      dy = by - ay,
+      dz = bz - az,
+      len = Math.hypot(dx, dy, dz)
+    if (len < 0.03) return
+    add(cube, k, (ax + bx) / 2, (ay + by) / 2, (az + bz) / 2, th, th, len, Math.atan2(dx, dz), 0, -Math.asin(Math.max(-1, Math.min(1, dy / len))))
+  }
+  // Surveyed dirt pad and prepared footing.
   box(0x7b6e5a, 0, 0.025, 0, W - 0.05, 0.045, D - 0.05)
   box(0xc6b48e, 0, 0.07, 0, W - 0.2, 0.07, D - 0.2)
   if (stage > 0.06) box(0xb5ad98, 0, 0.13, 0, W - 0.33, 0.08, D - 0.33)
@@ -3001,67 +3016,132 @@ function scaffold(add, b, H, x, z, W, D, a, cosA, sinA, cut, stage, masonry = fa
   const woodB = masonry ? 0xb3ac96 : 0x95683d
   const plank = masonry ? 0xe7e0cc : 0xab7944
   const foot = masonry ? 0xa7a08b : 0x6d4d32
-  // The frame is raised to the finished building's height straight away, so the site starts as a timber
-  // outline in the building's own shape while walls fill in from the bottom.
-  const postH = Math.min(5.4, Math.max(0.95, maxTop + 0.14))
   const brace = masonry ? 0xc4bda7 : 0xa4723f
-  if (W <= 1.25 && D <= 1.25) {
-    // Compact 1x1 site: a full-height trestle frame on the near edge plus front posts.
+  const pile = Math.min(1, Math.max(0.28, 1 - stage * 0.55))
+  // Farms and orchards: a flat ground frame — low timber kerb rails and corner stakes, never a tall cage.
+  if (flat) {
+    const hw = W / 2 - 0.07,
+      hd = D / 2 - 0.07,
+      y = 0.1
     for (const j of [-1, 1]) {
-      pole(j > 0 ? woodA : woodB, j * (W / 2 - 0.14), postH / 2, D / 2 - 0.12, 0.085, postH + 0.08)
-      pole(j > 0 ? woodA : woodB, j * (W / 2 - 0.14), postH / 2, -D / 2 + 0.12, 0.075, postH + 0.08)
-      box(foot, j * (W / 2 - 0.14), 0.14, D / 2 - 0.12, 0.15, 0.09, 0.15)
-      box(foot, j * (W / 2 - 0.14), 0.14, -D / 2 + 0.12, 0.14, 0.09, 0.14)
+      beam([-hw, y, j * hd], [hw, y, j * hd], plank, 0.07)
+      beam([j * hw, y, -hd], [j * hw, y, hd], plank, 0.07)
+      for (const q of [-1, 1]) beam([q * hw * 0.34, y, j * hd], [q * hw, y, j * hd * 0.66], woodB, 0.05)
     }
-    for (let y = 0.72; y < postH - 0.08; y += 0.68) {
-      box(plank, 0, y, D / 2 - 0.12, W - 0.16, 0.06, 0.06)
-      box(plank, 0, y, -D / 2 + 0.12, W - 0.16, 0.06, 0.06)
-      for (const j of [-1, 1]) box(plank, j * (W / 2 - 0.14), y, 0, 0.06, 0.06, D - 0.16)
-    }
-    box(brace, 0, 0.46, D / 2 - 0.12, Math.min(1.15, postH * 0.8), 0.05, 0.055, 0, 0.62)
-    box(brace, 0, 0.46, -D / 2 + 0.12, Math.min(1.15, postH * 0.8), 0.05, 0.055, 0, -0.62)
-  } else {
-    const idx = W > 1.3 ? 3 : 2,
-      idz = D > 1.3 ? 3 : 2
-    for (let ux = 0; ux < idx; ux++)
-      for (let vz = 0; vz < idz; vz++) {
-        if (ux > 0 && ux < idx - 1 && vz > 0 && vz < idz - 1) continue
-        const u = (ux / (idx - 1) - 0.5) * (W - 0.23),
-          v = (vz / (idz - 1) - 0.5) * (D - 0.23)
-        pole((ux + vz) % 2 ? woodA : woodB, u, postH / 2, v, 0.09, postH + 0.08)
-        box(foot, u, 0.15, v, 0.16, 0.1, 0.16)
+    for (const jx of [-1, 1])
+      for (const jz of [-1, 1]) {
+        box(foot, jx * hw, y + 0.04, jz * hd, 0.12, 0.1, 0.12)
+        box(jx > 0 ? woodA : woodB, jx * hw, y + 0.13, jz * hd, 0.07, 0.24, 0.07)
       }
-    for (let y = 0.72; y < postH - 0.08; y += 0.68) {
-      for (const v of [-D / 2 + 0.12, D / 2 - 0.12]) box(plank, 0, y, v, W - 0.2, 0.065, 0.065)
-      for (const u of [-W / 2 + 0.12, W / 2 - 0.12]) box(plank, u, y, 0, 0.065, 0.065, D - 0.2)
+    for (let n = 0; n < Math.round(3 * pile); n++)
+      pole(0x9b6a3e, -W / 2 + 0.22, 0.15 + Math.floor(n / 2) * 0.11, D / 2 - 0.22 + (n % 2) * 0.1, 0.1, 0.44, 0.1)
+    put(cube, 0x8f633d, W / 2 - 0.24, 0.3, -D / 2 + 0.26, 0.2, 0.28, 0.18)
+    return
+  }
+  // Collect structural masses from the finished model: solid boxes, cones and slanted roof slabs.
+  const solids = [],
+    roofs = []
+  for (const [g, k, u, y, v, w, h, d, r, roll, pitch] of ops) {
+    if (g === stone || g === round) continue
+    const slanted = Math.abs(roll || 0) > 0.05 || Math.abs(pitch || 0) > 0.05
+    if (slanted) {
+      if (h <= 0.16 && Math.max(w, d) >= 0.45 && Math.min(w, d) >= 0.3)
+        roofs.push({ u, y, v, w, d, roll: roll || 0, pitch: pitch || 0, yaw: r || 0 })
+      continue
     }
-    // Cross-bracing on the near and far faces.
-    for (const v of [-D / 2 + 0.14, D / 2 - 0.14]) {
-      const l = Math.min(W - 0.34, postH * 0.85),
-        t = Math.min(0.62, l / Math.max(0.7, postH * 0.7))
-      box(brace, 0, 0.44 + l * 0.16, v, l, 0.05, 0.055, 0, t)
-      box(brace, 0, 0.44 + l * 0.16, v, l, 0.05, 0.055, 0, -t)
+    if (Math.abs(r || 0) > 0.05 || Math.max(w, d) < 0.3 || h < 0.3) continue
+    const u0 = u - w / 2,
+      u1 = u + w / 2,
+      v0 = v - d / 2,
+      v1 = v + d / 2,
+      y0 = y - h / 2,
+      y1 = y + h / 2
+    if (y1 < 0.5) continue
+    solids.push({ cone: g === cone, u, v, u0, u1, v0, v1, y0, y1, vol: (u1 - u0) * (v1 - v0) * (y1 - y0) })
+  }
+  // Drop masses that are mostly inside a larger one (inner walls, floor slabs), so only the outer shape shows.
+  solids.sort((a, c) => c.vol - a.vol)
+  const kept = []
+  for (const m of solids) {
+    const own = m.vol
+    let inside = false
+    for (const k of kept) {
+      const ou = Math.max(0, Math.min(m.u1, k.u1) - Math.max(m.u0, k.u0)),
+        ov = Math.max(0, Math.min(m.v1, k.v1) - Math.max(m.v0, k.v0)),
+        oy = Math.max(0, Math.min(m.y1, k.y1) - Math.max(m.y0, k.y0))
+      if ((ou * ov * oy) / own >= 0.7) {
+        inside = true
+        break
+      }
+    }
+    if (!inside) kept.push(m)
+    if (kept.length >= 22) break
+  }
+  // A timber cage for each mass: corner posts to the finished height, a top ring, and a base ring when raised.
+  let count = 0
+  for (const m of kept) {
+    const c1 = count % 2 ? woodA : woodB,
+      c2 = count % 2 ? woodB : woodA,
+      yb = Math.max(0.08, m.y0),
+      yt = m.y1
+    if (m.cone) {
+      const apex = [m.u, yt, m.v],
+        cs = [[m.u0, yb, m.v0], [m.u1, yb, m.v0], [m.u1, yb, m.v1], [m.u0, yb, m.v1]]
+      for (let q = 0; q < 4; q++) {
+        beam(cs[q], apex, q % 2 ? c1 : c2, 0.055)
+        beam(cs[q], cs[(q + 1) % 4], c1, 0.05)
+      }
+    } else {
+      const cs = [[m.u0, yb, m.v0], [m.u1, yb, m.v0], [m.u1, yb, m.v1], [m.u0, yb, m.v1]]
+      const ym = yb + (yt - yb) * 0.55
+      for (let q = 0; q < 4; q++) {
+        const nq = (q + 1) % 4,
+          up = [cs[q][0], yt, cs[q][2]],
+          upN = [cs[nq][0], yt, cs[nq][2]]
+        beam(cs[q], up, q % 2 ? c1 : c2, 0.06)
+        beam(up, upN, plank, 0.055)
+        if (yt - yb > 1.5) beam([cs[q][0], ym, cs[q][2]], [cs[nq][0], ym, cs[nq][2]], c1, 0.05)
+        if (m.y0 > 0.35) beam(cs[q], cs[nq], c2, 0.05)
+      }
+    }
+    count++
+  }
+  // Roof slabs: a frame in the slab's own sloped plane, so gables, hips and spires keep their real silhouette.
+  const spin = (du, dy, dv, roll, pitch, yaw) => {
+    const x1 = du * Math.cos(roll) - dy * Math.sin(roll),
+      y1 = du * Math.sin(roll) + dy * Math.cos(roll)
+    const y2 = y1 * Math.cos(pitch) - dv * Math.sin(pitch),
+      z2 = y1 * Math.sin(pitch) + dv * Math.cos(pitch)
+    return [x1 * Math.cos(yaw) + z2 * Math.sin(yaw), y2, -x1 * Math.sin(yaw) + z2 * Math.cos(yaw)]
+  }
+  let roofCount = 0
+  for (const m of roofs) {
+    const hw = m.w / 2,
+      hd = m.d / 2
+    const cs = [[-hw, 0, -hd], [hw, 0, -hd], [hw, 0, hd], [-hw, 0, hd]].map(([du, dy, dv]) => {
+      const [ru, ry, rv] = spin(du, dy, dv, m.roll, m.pitch, m.yaw)
+      return [m.u + ru, m.y + ry, m.v + rv]
+    })
+    for (let q = 0; q < 4; q++) beam(cs[q], cs[(q + 1) % 4], q % 2 ? woodB : woodA, 0.055)
+    roofCount++
+  }
+  // Fallback for models with no large parts: a simple trestle in the footprint.
+  if (!count && !roofCount) {
+    const hw = W / 2 - 0.12,
+      hd = D / 2 - 0.12,
+      yt = Math.min(2.4, Math.max(0.8, maxTop * 0.6)),
+      cs = [[-hw, 0.08, -hd], [hw, 0.08, -hd], [hw, 0.08, hd], [-hw, 0.08, hd]]
+    for (let q = 0; q < 4; q++) {
+      const nq = (q + 1) % 4
+      beam(cs[q], [cs[q][0], yt, cs[q][2]], q % 2 ? woodB : woodA, 0.06)
+      beam([cs[q][0], yt, cs[q][2]], [cs[nq][0], yt, cs[nq][2]], plank, 0.055)
     }
   }
-  // Roof frame: ridge pole, king posts and two rafters that hint the finished silhouette.
-  if (postH > 0.9) {
-    box(brace, 0, postH + 0.24, 0, 0.07, 0.07, Math.max(0.42, D - 0.18))
-    for (const q of [-1, 1]) {
-      pole(brace, 0, postH + 0.04, q * (D / 2 - 0.22), 0.055, 0.4)
-      box(brace, q * W * 0.25, postH + 0.08, 0, W * 0.6, 0.055, 0.06, 0, -q * 0.46)
-    }
-  }
-  if (postH > 1.05) {
-    box(0x9b6e42, 0.02, postH - 0.05, -D / 2 + 0.11, W - 0.13, 0.075, 0.21)
-    box(0xbb8a52, -W * 0.18, postH - 0.17, -D / 2 + 0.23, 0.075, 0.075, Math.min(1.35, D - 0.36), 0, 0.85)
-    box(0xbb8a52, W * 0.18, postH - 0.17, D / 2 - 0.22, 0.075, 0.075, Math.min(1.35, D - 0.36), 0, -0.85)
-  }
-  // Walking ladder and side run.
+  // Walking ladder on the near edge.
   const ux = W > 1.2 ? 0.38 : 0.27
   for (const off of [-0.11, 0.11]) pole(0x8e633d, ux + off, 0.59, D / 2 - 0.17, 0.045, 1.17)
   for (let n = 0; n < 5; n++) box(0xb58048, ux, 0.17 + n * 0.2, D / 2 - 0.17, 0.28, 0.04, 0.055)
   // Materials waiting at the edge: stone blocks and planks for masonry, logs and a few blocks for timber sites.
-  const pile = Math.min(1, Math.max(0.28, 1 - stage * 0.55))
   if (masonry) {
     for (let n = 0; n < Math.round(6 * pile); n++)
       put(
@@ -3216,6 +3296,8 @@ export function scenery(v) {
       day = dayCycle ? Math.min(1, Math.max(0, 1.62 + Math.cos((time / 60 - 0.35) * Math.PI * 2) * 1.65)) : 1,
       night = dayCycle ? Math.min(1, Math.max(0, (0.58 - day) / 0.42)) : 0
     for (const p of [...s.people, ...s.enemies]) {
+      // Idle villagers with a home rest inside it: not drawn and not walking, which keeps large towns fast.
+      if (p.insideHome) continue
       const i = p.i,
         j = p.path?.[0] ?? i,
         f = Math.min(1, (p.step || 0) + (i !== j ? alpha * 1.8 : 0))
@@ -3280,9 +3362,8 @@ export function scenery(v) {
           add(cube, 0x5f422e, hx, hy, z + w * 0.2, 0.042, h * 1.87, 0.045, 0, 0.36 + swing * 0.5)
           add(cube, p.status === 'Felling tree' ? 0xc7c4b6 : rock, hx + swing * 0.06, hy + h * 0.58, z + w * 0.2, 0.17, 0.12, 0.13, 0, 0.18 + swing * 0.5)
         }
-        const load = s.buildings[p.job]?.loads?.[0]
-        if (load?.carried && load.worker === p.id)
-          add(cube, load.k === 'stone' ? rock : load.k === 'gold' ? gold : load.k === 'iron' ? 0x8e5a45 : oak, x, y + 0.59, z, carrying ? 0.43 : 0.36, 0.19, 0.23)
+        if (p.haul && p.haul.site === p.job && p.status.startsWith('Hauling'))
+          add(cube, p.haul.k === 'stone' ? rock : p.haul.k === 'gold' ? gold : p.haul.k === 'iron' ? 0x8e5a45 : oak, x, y + 0.59, z, 0.4, 0.19, 0.23)
         if (p.cargo && Object.keys(p.cargo).length) add(cube, p.cargo.wood ? oak : p.cargo.grain ? 0xd6b354 : rock, x - 0.09, y + 0.25, z - 0.09, 0.2, 0.19, 0.19)
       }
     }
