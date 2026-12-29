@@ -1,11 +1,20 @@
 import { index, random, distance, neighbors, X, Z } from './world.js'
-import { book, food, rules } from './catalog.js'
+import { book, food, rules, familyOf } from './catalog.js'
 import { all, ready, count, log, settlement, stores, record, stock, spend, passable, accepts, capacity } from './town.js'
 import { entrances, walk, nearest, route } from './routes.js'
 import { labor, deliver } from './work.js'
 
 export const beds = (s) => all(s).reduce((n, b) => n + (ready(b) ? (book[b.type].beds || 0) * b.level : 0), 0)
 export const meals = (t) => food.reduce((n, k) => n + (t[k] || 0), 0)
+// House pantries (Kingdoms and Castles model): hovel 6 grain/bread; cottage 15 grain/bread, 12 fruit, 12 meat
+// and 12 fish; manor 20 of each family. Food in a pantry is safe from winter exposure.
+export const pantryCap = (b) => Object.values(book[b.type]?.pantry || {}).reduce((n, v) => n + v, 0) * (b.level || 1)
+export const pantryTotal = (b) => Object.values(b.pantry || {}).reduce((n, v) => n + v, 0)
+export const pantryMeals = (s) => all(s).reduce((n, b) => n + (ready(b) && book[b.type]?.pantry ? pantryTotal(b) : 0), 0)
+export const foodReserve = (s) => meals(stock(s)) + pantryMeals(s)
+const familyUsed = (pantry, f) => Object.entries(pantry || {}).reduce((n, [k, v]) => n + (familyOf(k) === f ? v : 0), 0)
+const familyRoom = (home, k) =>
+  (book[home.type]?.pantry?.[familyOf(k)] ?? 0) * (home.level || 1) - familyUsed(home.pantry, familyOf(k))
 export function resident(s) {
   const id = s.next++,
     first = [
@@ -175,7 +184,7 @@ function raiseField(s, key, n = 1) {
     total = workforce(s)
   if (!row || total <= 0) return false
   const cur = fieldBudgets(s),
-    now = cur[key] || 0,
+    now = Math.max(cur[key] || 0, row.staff),
     next = Math.min(row.cap, total, now + n)
   if (next <= now) return false
   s.quotas ??= {}
@@ -336,6 +345,19 @@ export function assign(s) {
         h.residents++
       }
     }
+  // Heads of household fetch food from storage into the home pantry (hovel 1, cottage 2, manor 4; doubled
+  // when the house is upgraded, like its beds and pantry).
+  for (const p of s.people) p.head = false
+  const heads = new Map()
+  for (const p of s.people) {
+    const h = p.home && s.buildings[p.home]
+    if (!h || p.baby || enlisted(p) || !book[h.type].pantry) continue
+    const n = heads.get(h.id) || 0
+    if (n < (book[h.type].households || 1) * (h.level || 1)) {
+      heads.set(h.id, n + 1)
+      p.head = true
+    }
+  }
   // Babies stay with their families and do not take jobs until they grow up.
   const workers = s.people.filter((p) => !enlisted(p) && !p.baby)
   // Every non-paused workplace with a job slot can be staffed; missing supplies never block a job for the
@@ -368,6 +390,11 @@ export function assign(s) {
       p.returning = !!count(p.cargo)
     }
     p.insideHome = false
+    // Changing to another trade (or leaving the crops) resets mastery progress.
+    if (!book[b.type].grass || p.craft !== b.type) {
+      p.craft = book[b.type].grass ? b.type : ''
+      p.craftTime = 0
+    }
     avail.set(b.id, avail.get(b.id) - 1)
     b.staff++
     p.job = b.id
@@ -419,11 +446,12 @@ export function assign(s) {
       p.insideHome = false
       p.job = 0
     }
-  // Warnings only — they never override the player's job counts.
-  const pantry = meals(stock(s)),
+  // Warnings only — they never override the player's job counts. With 1 food per resident per year, low
+  // means less than about nine months of food on hand (stores plus home pantries) or an overdue meal.
+  const reserve = foodReserve(s),
     eaters = s.people.filter((p) => !p.baby).length,
     starving =
-      pantry < Math.max(2, eaters * 1.5) || s.people.some((p) => !p.baby && s.time > p.meal + 2),
+      reserve < Math.max(2, eaters * 0.75) || s.people.some((p) => !p.baby && s.time > p.meal + 2),
     care = list.some((b) => ready(b) && ['clinic', 'hospital'].includes(b.type)),
     sick = care && s.people.some((p) => p.sick)
   const wasLow = s.emergency?.food
@@ -431,7 +459,33 @@ export function assign(s) {
   if (starving && !wasLow)
     log(s, 'Warning: food is running low. Open the Food supply report for the reason and a recommendation.')
 }
+// Residents eat one unit of food a year, of a random type, from their own home pantry (Kingdoms and
+// Castles). Homeless residents eat straight from the nearest store instead. A resident with an empty pantry
+// goes hungry even when a store elsewhere is full: the head of household has to fetch the food home first.
 function eat(s, p, dt) {
+  const home = s.buildings[p.home]
+  if (home && ready(home) && book[home.type].pantry) {
+    home.pantry ??= {}
+    const kinds = food.filter((k) => home.pantry[k] > 0)
+    if (!kinds.length) {
+      p.status = 'Hungry'
+      return false
+    }
+    p.status = 'Going home to eat'
+    if (!walk(s, p, entrances(s, home), `meal${home.id}`, dt)) return true
+    const k = kinds[Math.floor(random(s) * kinds.length)]
+    if (!--home.pantry[k]) delete home.pantry[k]
+    record(s, k, -1)
+    if (s.yearBook) s.yearBook.eaten = (s.yearBook.eaten || 0) + 1
+    p.diet ??= {}
+    p.diet[foodGroup(k)] = s.time
+    p.lastFood = k
+    p.meal = s.time + rules.meal
+    p.starving = false
+    p.kitchen = 0
+    p.insideHome = true
+    return true
+  }
   const options = nearest(
     stores(s).filter((b) => meals(b.stock)),
     p.i,
@@ -453,11 +507,96 @@ function eat(s, p, dt) {
     p.diet[foodGroup(k)] = s.time
     b.stock[k]--
     record(s, k, -1)
+    if (s.yearBook) s.yearBook.eaten = (s.yearBook.eaten || 0) + 1
     p.lastFood = k
     p.meal = s.time + rules.meal
     p.starving = false
     p.kitchen = 0
   }
+  return true
+}
+// Food already on its way home in the arms of other heads of household of the same family.
+function incomingFood(s, p, home, fam) {
+  let n = 0
+  for (const q of s.people)
+    if (q !== p && q.fetch && q.fetch.home === home.id && q.fetch.load)
+      for (const [k, v] of Object.entries(q.fetch.load)) if (familyOf(k) === fam) n += v
+  return n
+}
+// Heads of household fetch food home from a store within 30 tiles, as in Kingdoms and Castles. A pantry
+// below half is refilled in loads of up to 8 units until it is full, so a new house fills its pantry from
+// scratch (a cottage takes 51 units over 7 trips). A store further than 30 tiles away counts as none.
+function fetchFood(s, p, home, dt) {
+  const d = book[home.type]
+  if (!d.pantry || !ready(home)) return false
+  home.pantry ??= {}
+  const cap = pantryCap(home),
+    total = pantryTotal(home)
+  if (total >= cap) {
+    home.fill = false
+    p.fetch = null
+    return false
+  }
+  if (total <= cap / 2) home.fill = true
+  let f = p.fetch
+  if (f && f.home !== home.id) f = p.fetch = null
+  if (f) {
+    if (f.stage === 'to') {
+      const store = s.buildings[f.store]
+      if (!store || !stores(s).includes(store)) {
+        p.fetch = null
+        return false
+      }
+      p.status = 'Fetching food'
+      if (!walk(s, p, entrances(s, store), `fetch${store.id}`, dt)) return true
+      f.load = {}
+      let left = rules.load
+      for (const k of food) {
+        if (left <= 0) break
+        const fam = familyOf(k),
+          already =
+            incomingFood(s, p, home, fam) +
+            Object.entries(f.load).reduce((n, [x, v]) => n + (familyOf(x) === fam ? v : 0), 0),
+          take = Math.min(left, familyRoom(home, k) - already, store.stock[k] || 0)
+        if (take > 0) {
+          store.stock[k] -= take
+          f.load[k] = take
+          left -= take
+        }
+      }
+      if (!Object.keys(f.load).length) {
+        p.fetch = null
+        return false
+      }
+      f.stage = 'home'
+      p.dest = null
+      return true
+    }
+    p.status = 'Carrying food home'
+    if (!walk(s, p, entrances(s, home), `bring${home.id}`, dt)) return true
+    for (const [k, n] of Object.entries(f.load)) {
+      // Another head of household may have brought food home meanwhile: never overfill past the pantry cap.
+      const add = Math.min(n, Math.max(0, familyRoom(home, k)))
+      if (add) home.pantry[k] = (home.pantry[k] || 0) + add
+    }
+    p.fetch = null
+    if (pantryTotal(home) >= cap) home.fill = false
+    return true
+  }
+  if (!home.fill) return false
+  const options = nearest(
+    stores(s).filter(
+      (b) =>
+        distance(b.i, home.i) <= rules.fetchRadius &&
+        food.some((k) => (b.stock[k] || 0) > 0 && familyRoom(home, k) - incomingFood(s, p, home, familyOf(k)) > 0),
+    ),
+    home.i,
+  )
+  const store = options.find((b) => route(s, p.i, entrances(s, b)))
+  if (!store) return false
+  p.fetch = { home: home.id, stage: 'to', store: store.id, load: null }
+  p.insideHome = false
+  p.status = 'Fetching food'
   return true
 }
 // A ready Well in range is the first choice for fire water; otherwise villagers run to the nearest shore.
@@ -528,6 +667,8 @@ export function population(s, dt) {
   const keep = s.buildings[s.tiles[s.capital].b],
     list = all(s)
   if (!keep) return
+  // Food on hand (stores plus home pantries) decides whether visitors stay and babies are born.
+  const reserve = foodReserve(s)
   for (const b of list) b.active = false
   if (s.time % 1 === 0) assign(s)
   const burning = list.filter((b) => b.fire > 0),
@@ -540,6 +681,15 @@ export function population(s, dt) {
       job = s.buildings[p.job]
     // Only idle, jobless villagers stay hidden inside their home; anyone with a job or errand goes outside.
     if (p.job || p.baby) p.insideHome = false
+    // Mastery: all the time a worker spends in a finished farm or orchard job counts toward master status
+    // (rules.masterAt = three years), including winter, rest and food trips.
+    if (job && !job.work && book[job.type].grass) {
+      if (p.craft !== job.type) {
+        p.craft = job.type
+        p.craftTime = 0
+      }
+      p.craftTime = (p.craftTime || 0) + dt
+    }
     // Starvation wears people down slowly (about five minutes from full health) so a food emergency can be fixed.
     if (!p.baby && s.time > p.meal + 12) p.hp -= dt * 0.32
     // Firefighting: up to a few villagers per blaze drop what they are doing and fetch water.
@@ -592,6 +742,8 @@ export function population(s, dt) {
       p.insideHome = false
       if (eat(s, p, dt)) continue
     }
+    // Heads of household keep the home pantry stocked from stores within 30 tiles.
+    if (home && p.head && fetchFood(s, p, home, dt)) continue
     if ((s.time + p.id * 2) % rules.day < 9 && home) {
       p.insideHome = false
       p.status = 'Resting'
@@ -638,13 +790,12 @@ export function population(s, dt) {
   }
   // Births: every settled household with two grown residents and a free bed may have a child.
   if (s.time % 1 === 0) {
-    const total = meals(stock(s))
     for (const h of list) {
       if (!ready(h) || !book[h.type].beds) continue
       if (s.people.filter((p) => p.home === h.id).length < 2) continue
       if (s.people.filter((p) => p.home === h.id).length >= book[h.type].beds * h.level) continue
-      // Only welcome a baby when the stores hold a real surplus (about four meals per resident).
-      if (s.joy < rules.birthJoy || total <= s.people.length * 4) continue
+      // Only welcome a baby when there is a real food surplus (about 1.5 years for everyone).
+      if (s.joy < rules.birthJoy || reserve <= s.people.length * 1.5) continue
       if (h.lastBirth != null && s.time - h.lastBirth < rules.birth) continue
       baby(s, h)
     }
@@ -654,7 +805,7 @@ export function population(s, dt) {
   if (s.time === s.festival) {
     const visitors = rules.festival.arrivals,
       settled = entrances(s, keep).length
-        ? Math.max(0, Math.min(visitors, beds(s) - s.people.length, meals(stock(s)) - s.people.length))
+        ? Math.max(0, Math.min(visitors, beds(s) - s.people.length, Math.floor(reserve - s.people.length * 1.5)))
         : 0
     for (let i = 0; i < settled; i++) resident(s)
     if (settled) assign(s)
@@ -662,7 +813,7 @@ export function population(s, dt) {
     s.visitors = { visitors, settled, reason }
     log(s, `Festival ended. ${settled} of ${visitors} visitors stayed.${reason}`)
   } else if (s.time > 0 && s.time % rules.arrival === 0) {
-    if (entrances(s, keep).length && beds(s) > s.people.length && meals(stock(s)) > s.people.length * 4) {
+    if (entrances(s, keep).length && beds(s) > s.people.length && reserve > s.people.length * 1.5) {
       const n = 2 + Math.floor(Math.max(0, s.joy) / 18) + Math.floor(random(s) * 3)
       s.guests.push({ n, until: s.time + rules.visit })
     }
@@ -675,7 +826,7 @@ export function population(s, dt) {
     }
     s.guests.splice(g, 1)
     const happy = s.joy >= rules.visitJoy,
-      room = happy ? Math.max(0, Math.min(guest.n, beds(s) - s.people.length, meals(stock(s)) - s.people.length * 3)) : 0
+      room = happy ? Math.max(0, Math.min(guest.n, beds(s) - s.people.length, Math.floor(reserve - s.people.length * 1.5))) : 0
     for (let i = 0; i < room; i++) resident(s)
     if (room) assign(s)
     const reason = room === guest.n ? '' : !happy ? ' They did not enjoy their stay.' : beds(s) <= s.people.length ? ' No spare beds.' : ' Not enough food.'
@@ -684,8 +835,10 @@ export function population(s, dt) {
   }
 }
 const foodGroup = (k) => (k === 'fruit' ? 'fruit' : ['grain', 'bread'].includes(k) ? 'staples' : 'protein')
+// With one meal a year, variety looks back over the last three meals (two years plus a minute of slack).
+export const varietyWindow = rules.meal * 2 + 60
 export const variety = (s, p) =>
-  Object.values(p.diet || {}).filter((time) => s.time - time < rules.meal * 4).length
+  Object.values(p.diet || {}).filter((time) => s.time - time < varietyWindow).length
 export function recruit(s, b) {
   if (
     !ready(b) ||
@@ -705,12 +858,31 @@ export function recruit(s, b) {
   return true
 }
 export function ration(s, p) {
-  if (p.meal <= s.time) {
-    const t = stock(s),
-      k = food.find((k) => t[k])
+  if (p.meal > s.time) return
+  const home = s.buildings[p.home]
+  let k
+  // Guards and archers eat from their own home pantry when it holds food.
+  if (home && ready(home) && book[home.type].pantry && home.pantry) {
+    const kinds = food.filter((x) => home.pantry[x] > 0)
+    if (kinds.length) {
+      k = kinds[Math.floor(random(s) * kinds.length)]
+      if (!--home.pantry[k]) delete home.pantry[k]
+      record(s, k, -1)
+      if (s.yearBook) s.yearBook.eaten = (s.yearBook.eaten || 0) + 1
+    }
+  }
+  if (!k) {
+    const t = stock(s)
+    k = food.find((x) => t[x])
     if (k) {
       spend(s, { [k]: 1 })
-      p.meal = s.time + rules.meal
-    } else p.hp -= rules.tick
+      if (s.yearBook) s.yearBook.eaten = (s.yearBook.eaten || 0) + 1
+    }
   }
+  if (!k) {
+    p.hp -= rules.tick
+    return
+  }
+  p.lastFood = k
+  p.meal = s.time + rules.meal
 }

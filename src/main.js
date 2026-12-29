@@ -4,7 +4,7 @@ import './style.css'
 import * as T from 'three'
 import { view, tileY } from './view.js'
 import { scenery, preview } from './models.js'
-import { game, tick, restore, diplomacy, found, merchant } from './game.js'
+import { game, step, restore, diplomacy, found, merchant } from './game.js'
 import { book, rules, amounts } from './catalog.js'
 import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach, all, ready } from './town.js'
 import { assign, recruit, adjustSector, adjustCrew, autofillJobs } from './people.js'
@@ -278,11 +278,15 @@ function action(cmd) {
     case 'military':
     case 'ledger':
     case 'council':
-    case 'jobs':
     case 'food':
     case 'log':
     case 'diplomacy':
       show(u.panel === a ? '' : a)
+      break
+    case 'jobs':
+      // Re-run staffing before opening, so a newcomer who has just arrived is already listed and can be put to work.
+      if (u.panel !== 'jobs') assign(s)
+      show(u.panel === 'jobs' ? '' : 'jobs')
       break
     case 'guide':
       u.modal = ''
@@ -778,12 +782,9 @@ function frame(now) {
       pan = dt * 420
     if (keys.size)
       v.move((held('D') - held('A')) * pan, (held('S') - held('W')) * pan, (held('E') - held('Q')) * dt * 1.7)
-    if (!s.founding) accum += dt * u.speed
+    // 1×, 2× and 4× run 1, 2 and 4 simulation seconds per real second; nothing runs only on real time.
+    if (!s.founding) accum = step(s, accum, u.speed, dt)
     const lastEvent = s.log[0]
-    while (accum >= rules.tick) {
-      tick(s)
-      accum -= rules.tick
-    }
     if (s.log[0] !== lastEvent) notice(s.log[0].text)
     if (s.lost) {
       u.modal = 'menu'
@@ -822,7 +823,7 @@ function frame(now) {
   }
   // Markers follow the villagers every frame and stay behind the HUD panels.
   renderMarkers(u.modal || u.landing || u.choosing ? null : s, v, accum)
-  draw(s, accum, now * 0.001, u.cycle)
+  draw(s, accum, u.cycle)
   v.render()
 }
 v.renderer.setAnimationLoop(frame)

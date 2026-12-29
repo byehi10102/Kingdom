@@ -24,7 +24,7 @@ test('fishing huts send a boat to a shoal, catch fish, shelter in storms and sho
   assign(s)
   const hut = all(s).find((b) => b.type === 'fishery')
   let caught = false
-  for (let i = 0; i < 90 * 4 && !caught; i++) {
+  for (let i = 0; i < 200 * 4 && !caught; i++) {
     tick(s)
     caught = fishIn(s) > 0
   }

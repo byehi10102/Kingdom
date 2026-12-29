@@ -86,21 +86,40 @@ test('festival pays gold once, lasts two days and respects free beds; taxes stop
   remove(s, hall)
   assert.equal(s.tax, 0)
 })
-test('grain and fruit have distinct stores; winter stops crops and spoils exposed grain', () => {
+test('grain and fruit have distinct stores; winter stops crops and half of the food in general stores spoils at winter’s end', () => {
   const s = game(),
     g = get(s, 'granary'),
     fruit = instant(s, 'produce', 31, 35),
-    farm = get(s, 'farm')
+    farm = get(s, 'farm'),
+    keep = all(s).find((b) => b.type === 'keep')
   assert(!accepts(g, 'fruit'))
   assert(accepts(fruit, 'fruit'))
   assert(!accepts(fruit, 'grain'))
+  // Keep food out of villagers' hands so the numbers stay exact: freeze meals and give the hovels
+  // enough in their pantries that no head of household fetches during the two ticks below.
+  for (const p of s.people) p.meal = 99999
+  for (const h of all(s)) if (h.type === 'hovel') h.pantry = { bread: 4 }
   g.stock.grain = 23
   fruit.stock.fruit = 19
+  keep.stock = { grain: 10, fruit: 6, meat: 5 }
   s.time = rules.season * 3 - 0.25
-  tick(s)
-  assert.equal(s.winterLoss, 7)
-  assert.equal(g.stock.grain, 23)
-  assert.equal(fruit.stock.fruit, 19)
+  tick(s) // winter begins: nothing spoils yet
+  assert.equal(keep.stock.grain, 10)
+  assert.equal(s.yearBook.exposure, 0)
+  s.time = rules.season * 4 - 0.25
+  tick(s) // winter ends: half of every food type left in a general store is lost
+  assert.equal(s.winterLoss, 5 + 3 + 3)
+  assert.equal(keep.stock.grain, 5)
+  assert.equal(keep.stock.fruit, 3)
+  assert.equal(keep.stock.meat, 2)
+  assert.equal(g.stock.grain, 23, 'a granary keeps grain and bread safe')
+  assert.equal(fruit.stock.fruit, 19, 'produce storage keeps fruit safe')
+  assert.equal(s.lastYear.exposure, 11, 'the yearly books record the exposure loss')
+  assert.equal(s.yearBook.exposure, 0, 'a new food year starts in spring')
+  assert(s.log.some((l) => /spoiled from exposure/.test(l.text)))
+  // In winter the field lies fallow: the worker makes no progress on the crop.
+  s.time = rules.season * 3 + 10
+  s.season = 3
   const p = { i: index(29, 30), cargo: {} }
   farm.progress = 9
   labor(s, p, farm, 1)

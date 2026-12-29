@@ -3205,7 +3205,7 @@ export function scenery(v) {
   }
   sails.add(stone, oak, 0, 0, 0.07, 0.2, 0.21)
   const rotor = sails.finish()
-  return function sync(s, alpha, now, dayCycle) {
+  return function sync(s, alpha, dayCycle) {
     const list = all(s),
       stage = list
         .filter((b) => b.work)
@@ -3248,7 +3248,7 @@ export function scenery(v) {
       for (const b of list) {
         // Buildings stand on the smoothed ground surface; water buildings (halls, piers) stay on the sea plane.
         const h = s.tiles[b.i].h ? tileY(s, b.i) : 0
-        const fraction = b.work ? Math.max(0, 1 - b.work / Math.max(0.25, book[b.type].work)) : 1
+        const fraction = b.work ? Math.max(0, 1 - b.work / Math.max(0.25, b.fullWork || book[b.type].work)) : 1
         model(add, b, h, false, fraction, keepTier, roadLinks.get(b.id) || 0)
         if (b.type === 'mill' && !b.work) {
           const obj = rotor.clone(),
@@ -3377,32 +3377,80 @@ export function scenery(v) {
         bz = Z(b.i) + (b.h - 1) / 2,
         gy = s.tiles[b.i].h ? tileY(s, b.i) : 0
       for (let n = 0; n < 5; n++) {
-        const life = (now * 0.13 + n * 0.21 + b.id * 0.17) % 1
-        const drift = Math.sin(now * 0.8 + n * 2.1 + b.id) * 0.18 * life
+        const life = (time * 0.13 + n * 0.21 + b.id * 0.17) % 1
+        const drift = Math.sin(time * 0.8 + n * 2.1 + b.id) * 0.18 * life
         const size = 0.12 + life * 0.3
         add(stone, n % 2 ? 0xf0eae0 : 0xd2cec4, bx + drift, gy + top + life * 1.45, bz - life * 0.11, size, size * 1.2, size, n + life)
       }
     }
-    // Dust and drifting debris while a building site is under construction.
+    // Construction effects, taken from the Kingdoms and Castles construction progression:
+    //  • a flat cream dust ring spreads along the ground at the foot of a new plot and while builders work on it,
+    //  • pale debris chips and white specks kick up from active sites,
+    //  • white and pale-yellow square sparkles flash inside the timber frame; the further the build, the more there are,
+    //  • milestone buildings (Keep, Throne Room, Chamber of War, the great halls) finish with a short sparkle burst.
+    const milestones = ['keep', 'throne', 'bigtreasure', 'chamber', 'greathall', 'cathedral', 'greatlibrary', 'bigfountain'],
+      fract = (v) => v - Math.floor(v),
+      hash = (v) => fract(Math.sin(v * 127.1 + 311.7) * 43758.5453)
     for (const b of list) {
-      if (!b.work || b.type === 'cut') continue
-      const workingHere = s.people.reduce((n, p) => n + (p.job === b.id && ['Building', 'Clearing rock', 'Waiting for materials', 'Hauling', 'Fetching'].includes(p.status) ? 1 : 0), 0)
-      const count = workingHere ? Math.min(40, 18 + workingHere * 7) : 14
       const bx = X(b.i) + (b.w - 1) / 2,
         bz = Z(b.i) + (b.h - 1) / 2,
         gy = s.tiles[b.i].h ? tileY(s, b.i) : 0
-      for (let n = 0; n < count; n++) {
-        const life = (now * (0.27 + (n % 3) * 0.06) + n * 0.193 + b.id * 0.31) % 1
-        const ang = n * 2.399 + life * 1.8 + b.id
-        const radius = (0.2 + life * 0.58) * Math.max(0.9, Math.max(b.w, b.d) * 0.56)
-        const px = bx + Math.cos(ang) * radius * Math.min(1, b.w * 0.64 + 0.17)
-        const pz = bz + Math.sin(ang) * radius * Math.min(1, b.d * 0.64 + 0.17)
-        const size = (0.2 + life * 0.36) * (workingHere ? 1 : 0.72)
-        add(stone, n % 3 === 0 ? 0xfff7e5 : n % 3 === 1 ? 0xf1e2c6 : 0xddcbaa, px, gy + 0.18 + life * (1.2 + b.w * 0.16), pz, size, size * 1.12, size, ang)
-        if (workingHere && n % 4 === 0) {
-          // Wood chips / stone chips kicked away from the builder's tool.
-          const chip = (life * 1.6) % 1
-          add(cube, n % 8 === 0 ? 0xe6c984 : 0xbfa57b, bx + Math.cos(ang * 1.7) * (0.16 + chip * 0.64), gy + 0.22 + Math.sin(chip * Math.PI) * 0.58, bz + Math.sin(ang * 1.7) * (0.16 + chip * 0.64), 0.07, 0.08, 0.07, ang, chip * 4)
+      if (b.work && b.type !== 'cut') {
+        const total = Math.max(0.25, b.fullWork || book[b.type].work || 0),
+          seen = Math.max(0, Math.min(1, 1 - b.work / total)), // 0 = just placed, 1 = almost finished
+          workingHere = s.people.reduce((n, p) => n + (p.job === b.id && ['Building', 'Clearing rock', 'Waiting for materials', 'Hauling', 'Fetching'].includes(p.status) ? 1 : 0), 0),
+          fresh = Math.max(0, 1 - (total - b.work) / 5),
+          strength = workingHere ? 1 : Math.max(0.35, fresh),
+          across = Math.min(b.w, b.h),
+          flatSite = b.type === 'farm' || b.type === 'orchard',
+          foot = Math.max(b.w, b.h) * 0.56,
+          // Dust ring: starts under the plot edge and spreads out over about 2.5 s along the ground.
+          ringLife = fract(time * 0.38 + b.id * 0.37),
+          ringR = (0.84 + ringLife * 0.84) * foot
+        const specks = 14 + Math.round(ringR * 4)
+        for (let n = 0; n < specks; n++) {
+          const a = (n / specks) * Math.PI * 2 + b.id + ringLife * 0.5 + time * 0.1,
+            px = bx + Math.cos(a) * ringR * Math.min(1, b.w * 0.64 + 0.22),
+            pz = bz + Math.sin(a) * ringR * Math.min(1, b.h * 0.64 + 0.22),
+            sz = (0.13 + ringLife * 0.15) * strength
+          // The ring sits just above the site pad (its top layer is about 0.17 above the ground).
+          add(cube, n % 3 === 0 ? 0xfff8e8 : n % 3 === 1 ? 0xf4e6c9 : 0xe6d3ae, px, gy + 0.188 + (n % 4) * 0.014, pz, sz * 1.55, 0.03, sz * 1.35, a)
+          if (n % 3 === 0) addGlow(cube, 0xfffaf0, px + Math.cos(a) * 0.12, gy + 0.26 + ringLife * 0.16, pz + Math.sin(a) * 0.12, 0.08, 0.055, 0.08, a)
+        }
+        // Debris chips kicked up by builders while they work.
+        if (workingHere) {
+          for (let n = 0; n < Math.min(10, 4 + workingHere * 2); n++) {
+            const chip = fract(time * 1.35 + hash(n + b.id * 7.3) * 7 + n * 0.29),
+              a = hash(n * 3.1 + b.id) * 6.283 + chip * 2.2,
+              r = (0.16 + chip * 0.55) * foot
+            add(cube, n % 3 === 0 ? 0xfffaf0 : n % 3 === 1 ? 0xe6c984 : 0xbfa57b, bx + Math.cos(a) * r, gy + 0.22 + Math.sin(chip * Math.PI) * 0.66, bz + Math.sin(a) * r, 0.075, 0.085, 0.075, a, chip * 4)
+          }
+        }
+        // Flashing square sparkles inside the frame: white and pale yellow, more of them as the build advances.
+        const sparkles = Math.round(3 + seen * 17)
+        for (let n = 0; n < sparkles; n++) {
+          const ph = hash(n * 5.7 + b.id * 1.9 + 0.5),
+            blink = fract(time * (0.75 + ph * 0.65) + ph * 9.1) // visible only in the first part of each flash cycle
+          if (blink > 0.46) continue
+          const u = (hash(n * 2.3 + b.id + 11) - 0.5) * Math.max(0.2, b.w - 0.55),
+            v = (hash(n * 4.1 + b.id + 23) - 0.5) * Math.max(0.2, b.h - 0.55),
+            yTop = flatSite ? 0.16 : 0.26 + (0.5 + across * 0.48) * (0.3 + seen * 0.7),
+            y = 0.2 + hash(n * 1.7 + b.id + 37) * yTop,
+            sz = blink < 0.18 ? 0.24 : 0.155,
+            warm = hash(n * 7.9 + b.id + 5)
+          addGlow(cube, warm < 0.4 ? 0xffffff : warm < 0.78 ? 0xfff2a8 : 0xffe070, bx + u, gy + y, bz + v, sz, sz, 0.03, 0)
+        }
+      } else if (b.builtAt > 0 && milestones.includes(b.type) && s.time - b.builtAt < 2.6) {
+        // Short completion sparkle burst for milestone buildings only.
+        const age = Math.max(0, (time - b.builtAt) / 2.6),
+          spread = Math.max(0.7, Math.max(b.w, b.h) * 0.55)
+        for (let n = 0; n < 34; n++) {
+          const a = hash(n * 3.7 + b.id) * 6.283,
+            rise = 0.25 + age * (1.2 + hash(n * 1.3 + b.id) * 1.9),
+            out = spread * (1 - age * 0.45) * (0.25 + hash(n * 2.9 + b.id) * 0.85),
+            sz = (1 - age * 0.75) * (0.1 + hash(n * 6.1 + b.id) * 0.11)
+          if (sz <= 0.02) continue
+          addGlow(cube, n % 3 === 0 ? 0xffffff : n % 3 === 1 ? 0xfff2a8 : 0xffdf6e, bx + Math.cos(a) * out, gy + rise, bz + Math.sin(a) * out, sz, sz, 0.03, a)
         }
       }
     }
@@ -3431,9 +3479,9 @@ export function scenery(v) {
       )
     }
     for (let n = 0; n < 38; n++) {
-      const x = 14 + ((n * 17.53 + now * 0.36) % 64),
+      const x = 14 + ((n * 17.53 + time * 0.36) % 64),
         z = 82 + ((n * 7.46) % 12)
-      add(cube, 0xb8f3ea, x, 0.043, z, 0.4 + Math.sin(now + n) * 0.34, 0.02, 0.05)
+      add(cube, 0xb8f3ea, x, 0.043, z, 0.4 + Math.sin(time + n) * 0.34, 0.02, 0.05)
     }
     if (s.weather === 'Rain' || s.weather === 'Storm')
       for (let n = 0; n < 300; n++)
@@ -3441,7 +3489,7 @@ export function scenery(v) {
           cube,
           0xc4ebff,
           v.focus.x + Math.sin(n * 17) * 12,
-          (n * 0.73 - ((now * 8) % 10) + 10) % 10,
+          (n * 0.73 - ((time * 8) % 10) + 10) % 10,
           v.focus.z + Math.cos(n * 19) * 12,
           0.018,
           0.29,
@@ -3457,7 +3505,7 @@ export function scenery(v) {
         cz = Z(i)
       if (Math.abs(cx - v.focus.x) > 24 || Math.abs(cz - v.focus.z) > 24) continue
       for (let n = 0; n < 4; n++) {
-        const a = now * (0.55 + n * 0.1) + n * 1.7 + i * 0.37,
+        const a = time * (0.55 + n * 0.1) + n * 1.7 + i * 0.37,
           r = 0.2 + (n % 2) * 0.18
         add(
           stone,
@@ -3559,9 +3607,9 @@ export function scenery(v) {
     v.sky.color.setRGB(0.58 + 0.22 * day, 0.66 + 0.2 * day, 0.78 + 0.14 * day)
     v.sun.color.setHex(day < 0.45 ? 0xffcf99 : 0xffe3b3)
     if (v.sea.material.map) {
-      v.sea.material.map.offset.x = (now * 0.012) % 1
-      v.sea.material.map.offset.y = (now * 0.008) % 1
+      v.sea.material.map.offset.x = (time * 0.012) % 1
+      v.sea.material.map.offset.y = (time * 0.008) % 1
     }
-    v.sea.position.y = -0.02 + 0.008 * Math.sin(now)
+    v.sea.position.y = -0.02 + 0.008 * Math.sin(time)
   }
 }

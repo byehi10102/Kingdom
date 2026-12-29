@@ -42,6 +42,7 @@ test('without food residents starve slowly enough to react, and growth stops', (
   const s = start()
   for (const b of Object.values(s.buildings)) b.paused = true
   for (const b of stores(s)) b.stock = {}
+  for (const p of s.people) p.meal = 20 // every resident's first meal falls due early
   run(s, 180)
   assert(s.people.length > 0, 'starvation is slow enough to fix a food shortage')
   assert(s.people.every((p) => p.hp < 100), 'everyone is weakened by going hungry')
