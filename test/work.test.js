@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { index, distance } from '../src/world.js'
+import { index, distance, X, Z } from '../src/world.js'
+const at = (s, dx, dz) => index(s.home.x + dx, s.home.z + dz)
 import { settlement, all, stock, capacity, stores, count, passable, place, invalid, build } from '../src/town.js'
 import { harvest, labor } from '../src/work.js'
 import { assign, start, adjustCrew } from '../src/people.js'
@@ -9,7 +10,7 @@ import { game, tick } from '../src/game.js'
 test('logger walks, extracts finite timber, holds cargo when full and delivers', () => {
   const s = settlement(),
     b = all(s).find((b) => b.type === 'logger'),
-    p = { i: index(30, 33), cargo: {} }
+    p = { i: at(s, -1, 2), cargo: {}, returning: true }
   const before = stock(s).wood
   for (let i = 0; i < 100 && !p.cargo.wood; i++) {
     labor(s, p, b, 0.25)
@@ -22,7 +23,7 @@ test('logger walks, extracts finite timber, holds cargo when full and delivers',
     warehouse = stores(s).find((b) => b.type === 'warehouse')
   for (const b of [keep, warehouse]) b.stock.wood = (b.stock.wood || 0) + capacity(b) - count(b.stock)
   labor(s, p, b, 0.25)
-  assert.notEqual(p.status, 'Storage full or blocked', 'a full store never freezes the worker')
+  assert.equal(p.status, 'Storage full', 'a full store makes the worker wait with the load')
   assert.equal(p.cargo.wood, 4, 'the worker keeps the undelivered cargo')
   keep.stock.wood = before
   warehouse.stock.wood = 0
@@ -33,7 +34,7 @@ test('windmill boosts adjacent wheat harvests instead of milling flour', () => {
   const s = game(71, 'Paxlon')
   const mill = all(s).find((b) => b.type === 'mill')
   mill.staff = 0
-  const farm = place(s, 'farm', index(34, 32), 0, true)
+  const farm = place(s, 'farm', at(s, 3, 1), 0, true)
   const before = harvest(s, farm)
   assert(before >= 4)
   const orchard = all(s).find((b) => b.type === 'orchard')
@@ -44,7 +45,7 @@ test('windmill boosts adjacent wheat harvests instead of milling flour', () => {
 })
 test('construction loads arrive in batches then several builders raise the structure', () => {
   const s = start()
-  const site = place(s, 'cottage', index(34, 35), 0, false)
+  const site = place(s, 'cottage', at(s, 3, 4), 0, false)
   assert(site && site.loads.length)
   assert.equal(site.loads.reduce((n, l) => n + l.n, 0), 20 + 10)
   assign(s)
@@ -86,7 +87,7 @@ test('trees in a solid clump can be marked and felled from the nearest open tile
   for (let i = 0; i < s.tiles.length && home < 0; i++) {
     const x = i % 192,
       z = Math.floor(i / 192)
-    if (x < 24 || x > 60 || z < 24 || z > 60) continue
+    if (Math.abs(x - s.home.x) > 18 || Math.abs(z - s.home.z) > 18) continue
     let ok = true
     for (let dz = -2; dz <= 2 && ok; dz++)
       for (let dx = -2; dx <= 2 && ok; dx++) {
@@ -144,12 +145,23 @@ test('swineherd feeds pigs from grain and the butcher turns pigs + tools into me
   const keep = all(s).find((b) => b.type === 'keep')
   Object.assign(keep.stock, { wood: keep.stock.wood + 200, stone: keep.stock.stone + 100, gold: keep.stock.gold + 150, grain: 60, tools: 10, bread: 120 })
   for (const p of s.people) p.meal = 99999
-  const stySpot = s.tiles.findIndex((_, i) => !invalid(s, 'sty', i))
+  // Pick the plots nearest the Keep so the two workers do not spend the whole year walking.
+  const near = (type) => {
+    let best = -1,
+      bd = 1e9
+    for (let i = 0; i < s.tiles.length; i++) {
+      if (invalid(s, type, i)) continue
+      const d = Math.hypot(X(i) - X(s.capital), Z(i) - Z(s.capital))
+      if (d < bd) (bd = d), (best = i)
+    }
+    return best
+  }
+  const stySpot = near('sty')
   assert(stySpot >= 0, 'Swineherd is buildable')
   const sty = place(s, 'sty', stySpot)
   assert(sty)
   // Pick the Butcher plot after the Swineherd stands, so its footprint never overlaps the new building.
-  const butcherSpot = s.tiles.findIndex((_, i) => !invalid(s, 'butcher', i))
+  const butcherSpot = near('butcher')
   assert(butcherSpot >= 0, 'Butcher is buildable')
   const butcher = place(s, 'butcher', butcherSpot)
   assert(butcher)

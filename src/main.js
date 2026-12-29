@@ -6,8 +6,8 @@ import { view, tileY } from './view.js'
 import { scenery, preview } from './models.js'
 import { game, step, restore, diplomacy, found, merchant } from './game.js'
 import { book, rules, amounts } from './catalog.js'
-import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach, all, ready } from './town.js'
-import { assign, recruit, adjustSector, adjustCrew, autofillJobs } from './people.js'
+import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach, all, ready, passable } from './town.js'
+import { assign, recruit, adjustSector, adjustCrew, autofillJobs, freeStuck } from './people.js'
 import { celebrate, council } from './council.js'
 import { index, X, Z, N, mid, distance } from './world.js'
 import { setup, renderUI, slot, renderMarkers, setThumbnailer, townIssue } from './ui.js'
@@ -141,7 +141,7 @@ function show(panel, id) {
 // Clicking the town-issue alarm tries to help: start placing the cure (clinic/hospital, tavern, chapel…)
 // or clear a blocked path by removing nearby walls / cancelling an unreachable site for free.
 function fixTownIssue() {
-  if (s.enemies.some((e) => e.kind !== 'wolf')) {
+  if (s.enemies.length) {
     show('military')
     return
   }
@@ -184,9 +184,15 @@ function fixTownIssue() {
     return
   }
   if (issue === 'Blocked path') {
+    // First free anyone standing on a tile that cannot be walked on (a plot change or a removed pier).
+    const freed = freeStuck(s)
     const stuck = s.people.find((p) => p.status === 'No path')
     if (!stuck) {
-      notice('No blocked workers right now.')
+      if (freed) {
+        s.revision++
+        dirty = true
+        notice(`Moved ${freed} stuck resident${freed === 1 ? '' : 's'} out to open ground.`)
+      } else notice('No blocked workers right now.')
       return
     }
     const target = s.buildings[stuck.job] || s.buildings[stuck.home]
@@ -208,10 +214,11 @@ function fixTownIssue() {
     s.revision++
     center(stuck.i)
     dirty = true
+    const why = stuck.status === 'No path' && target?.work ? ' (no walking path from the Keep — build a bridge to that island next time)' : ''
     notice(
       removed
         ? `Cleared ${removed} blocking wall${removed === 1 ? '' : 's'} around the ${book[target?.type]?.name || 'site'}.`
-        : 'Cancelled the unreachable site and freed the stuck worker.',
+        : `Cancelled the unreachable site and freed the stuck worker${why}.`,
     )
     return
   }
@@ -381,6 +388,16 @@ function action(cmd) {
       next.kingdom = name
       swap(next)
       startChoosing()
+      break
+    }
+    case 'rename': {
+      const name = typeof prompt === 'function' ? prompt('Name your empire', s.kingdom || 'Aldermere') : null
+      const clean = name == null ? '' : String(name).trim().slice(0, 24)
+      if (clean) {
+        s.kingdom = clean
+        notice(`Your empire is now called ${clean}.`)
+      }
+      u.modal = ''
       break
     }
     case 'hideGoal':

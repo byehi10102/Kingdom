@@ -168,6 +168,29 @@ function colonySet(s) {
 export function colony(s, i) {
   return colonySet(s).has(i)
 }
+// Open tiles villagers can walk to from the Keep (across bridges and piers too). Cached per revision:
+// placement previews check every tile each frame, so a flood fill per check would be too slow.
+const reachCache = new WeakMap()
+export function walkReach(s) {
+  const c = reachCache.get(s)
+  if (c && c.rev === s.revision) return c.set
+  const set = new Set(),
+    q = [],
+    add = (i) => {
+      if (i >= 0 && !set.has(i) && passable(s, i)) {
+        set.add(i)
+        q.push(i)
+      }
+    }
+  for (const b of all(s)) {
+    if (b.type !== 'keep') continue
+    const own = new Set(b.area)
+    for (const a of b.area) for (const j of neighbors(a)) if (!own.has(j)) add(j)
+  }
+  for (let n = 0; n < q.length; n++) for (const j of neighbors(q[n])) add(j)
+  reachCache.set(s, { rev: s.revision, set })
+  return set
+}
 export function forestCount(s, area, r) {
   const found = new Set()
   for (const a of area)
@@ -212,7 +235,7 @@ export function invalid(s, type, i, rot = 0) {
     for (const j of area.flatMap(neighbors)) {
       if (j < 0 || areaSet.has(j)) continue
       const h = s.buildings[s.tiles[j].b]
-      if (!h || book[h.type].pass || book[h.type].grass) continue
+      if (!h || book[h.type].pass) continue
       if (!h.area.flatMap(neighbors).some((k) => k >= 0 && !areaSet.has(k) && passable(s, k)))
         return `Leave an entrance for the ${book[h.type].name}`
     }
@@ -233,9 +256,16 @@ export function invalid(s, type, i, rot = 0) {
   if (d.needsDock && !all(s).some((b) => b.type === 'dock' && ready(b) && distance(b.i, i) <= 5))
     return 'Needs a Dock within 5 tiles'
   if (type === 'keep' && !edge.some((j) => passable(s, j))) return 'Leave an open entrance'
-  // Roads only speed up walking; buildings can be placed anywhere on an island holding your Keep or an Outpost.
+  // Workers and builders must be able to walk to the site from the Keep (across finished bridges and piers).
+  // Roads, farms, orchards, walls, moats and gates need no reachable edge: nobody has to stand on them.
+  const walkable = !waterBuild && !d.pass && !d.grass && !['keep', 'cut', 'remove', 'moat', 'wall', 'woodwall'].includes(type)
+  if (!s.founding && walkable && !edge.some((j) => walkReach(s).has(j)))
+    return colony(s, i)
+      ? 'No walking path from your Keep — clear the trees or choose open ground closer to your Keep'
+      : 'No walking path from your Keep — build a bridge to this island first'
+  // Buildings go only on an island that holds your Keep or an Outpost (the Keep is the starting hub).
   if (!waterBuild && !['keep', 'outpost'].includes(type) && !area.some((j) => colony(s, j)))
-    return 'Build on an island with your Keep or an Outpost'
+    return 'No walking path from your Keep — build a bridge to this island first'
   if (d.requires) {
     const req = all(s).find((b) => b.type === d.requires)
     if (!req) return `Requires ${book[d.requires].name}`
@@ -374,7 +404,9 @@ export function passable(s, i, enemy = false) {
   if (b) {
     const blocked = ['gate', 'woodgate', 'seagate']
     const boarding = ['bridge', 'pier', 'drawbridge', 'stonebridge']
-    return !!book[b.type].pass && (!enemy || !blocked.includes(b.type)) && (!boarding.includes(b.type) || ready(b))
+    // A farm site is open field from the start so it never splits an island while it is being built.
+    const open = book[b.type].pass || (b.type === 'farm' && !ready(b))
+    return !!open && (!enemy || !blocked.includes(b.type)) && (!boarding.includes(b.type) || ready(b))
   }
   return t.kind === 'grass' || t.kind === 'sand'
 }
@@ -408,27 +440,31 @@ export function settlement(seed = 71, mode = 'Summon', woods = 1, pioneer = fals
     log: [],
     lost: '',
   }
-  const put = (t, x, z, r = 0) => place(s, t, index(x, z), r, true)
+  // Every starter building is placed by offsets from the hamlet centre tile (the Keep's centre tile), so
+  // the whole hamlet travels with the rolled home plateau.
+  const hx = s.home?.x ?? 31,
+    hz = s.home?.z ?? 31,
+    put = (t, dx, dz, r = 0) => place(s, t, index(hx + dx, hz + dz), r, true)
   s.land = 0
   if (pioneer) return s
-  const keep = put('keep', 30, 30)
+  const keep = put('keep', -1, -1)
   keep.stock = { wood: 53, stone: 27, grain: 32, bread: 30, gold: 18, tools: 4 }
-  for (let x = 26; x <= 37; x++) put('road', x, 33)
-  for (let z = 27; z <= 36; z++) if (z !== 33) put('road', 29, z)
-  for (let x = 30; x <= 36; x++) put('road', x, 29)
-  put('hovel', 28, 32)
-  put('hovel', 27, 32)
-  put('hovel', 30, 34)
-  put('well', 32, 34)
-  put('logger', 27, 27)
-  put('quarry', 34, 27)
-  put('farm', 27, 30)
-  put('farm', 34, 30)
-  put('mill', 33, 32)
-  put('granary', 36, 31)
-  put('orchard', 31, 27)
-  put('tower', 35, 34)
-  put('warehouse', 27, 34)
+  for (let dx = -5; dx <= 6; dx++) put('road', dx, 2)
+  for (let dz = -4; dz <= 5; dz++) if (dz !== 2) put('road', -2, dz)
+  for (let dx = -1; dx <= 5; dx++) put('road', dx, -2)
+  put('hovel', -3, 1)
+  put('hovel', -4, 1)
+  put('hovel', -1, 3)
+  put('well', 1, 3)
+  put('logger', -4, -4)
+  put('quarry', 3, -4)
+  put('farm', -4, -1)
+  put('farm', 3, -1)
+  put('mill', 2, 1)
+  put('granary', 5, 0)
+  put('orchard', 0, -4)
+  put('tower', 4, 3)
+  put('warehouse', -4, 3)
   log(s, 'Your banner rises over the bay.')
   return s
 }

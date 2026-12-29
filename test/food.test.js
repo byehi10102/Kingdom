@@ -115,7 +115,7 @@ test('heads of household fill a cottage pantry to 51 in loads of 8 and never ove
     bd = 1e9
   for (let i = 0; i < s.tiles.length; i++) {
     if (invalid(s, 'cottage', i)) continue
-    const d = Math.hypot((i % 192) - 30, Math.floor(i / 192) - 30)
+    const d = Math.hypot((i % 192) - (s.capital % 192), Math.floor(i / 192) - Math.floor(s.capital / 192))
     if (d < bd) {
       bd = d
       best = i

@@ -47,8 +47,36 @@ function transfer(s, p, k, n, dt) {
   } else p.cargo[k] = (p.cargo[k] || 0) - amount
 }
 export function deliver(s, p, dt) {
-  const [k, n] = Object.entries(p.cargo)[0]
-  transfer(s, p, k, n, dt)
+  // Deliver whatever good still has room in a store; keep the rest until space frees up.
+  const entry = Object.entries(p.cargo).find(
+    ([k, n]) => n > 0 && stores(s).some((b) => accepts(b, k) && count(b.stock) < capacity(b)),
+  )
+  if (!entry) {
+    p.status = 'Storage full'
+    return
+  }
+  transfer(s, p, entry[0], entry[1], dt)
+}
+// Usable stone or iron tiles that touch the footprint (including diagonals).
+export function adjacentDeposits(s, b, kind) {
+  const mine = new Set(b.area),
+    found = new Set()
+  for (const a of b.area)
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++) {
+        const j = index(X(a) + dx, Z(a) + dz)
+        if (j < 0 || mine.has(j) || found.has(j)) continue
+        const t = s.tiles[j]
+        if (t?.kind === kind && t.left > 0 && !t.b) found.add(j)
+      }
+  return found.size
+}
+// A Quarry next to several stone tiles works faster: each extra deposit beside it adds stone to every
+// batch (Quarry +1 up to +3, Large Quarry +2 up to +6). One adjacent deposit is the normal output.
+export function depositBonus(s, b) {
+  const d = book[b.type]
+  if (!d.adjBonus) return 0
+  return Math.min(d.adjBonus.max, Math.max(0, adjacentDeposits(s, b, d.source) - 1) * d.adjBonus.per)
 }
 // A master worker has three years at the same crop job (farm or orchard).
 export function masterAt(s, b) {
@@ -151,7 +179,7 @@ function construct(s, p, b, dt) {
   b.work -= dt
   if (b.work > 0) return
   const t = s.tiles[b.i]
-  p.cargo.wood = t.left
+  p.cargo.wood = (p.cargo.wood || 0) + t.left
   p.returning = true
   record(s, 'wood', t.left)
   Object.assign(t, { kind: 'grass', left: 0, stump: true })
@@ -192,7 +220,7 @@ function crop(s, p, b, dt) {
   if (b.progress < 1) return
   b.progress -= 1
   const k = Object.keys(d.out)[0]
-  p.cargo[k] = 1
+  p.cargo[k] = (p.cargo[k] || 0) + 1
   record(s, k, 1)
   p.returning = true
 }
@@ -200,13 +228,15 @@ export function labor(s, p, b, dt) {
   const d = book[b.type]
   if (p.returning) {
     if (count(p.cargo)) {
-      // Storage full: go back to work and try delivering again later instead of standing there forever.
-      if (canStore(s, p)) {
-        deliver(s, p, dt)
+      // Carried goods are delivered first. If every store is full, keep the cargo and wait: it is never lost.
+      if (!canStore(s, p)) {
+        p.status = 'Storage full'
         return
       }
-      p.returning = false
-    } else p.returning = false
+      deliver(s, p, dt)
+      return
+    }
+    p.returning = false
   }
   if (b.work) return construct(s, p, b, dt)
   for (const [k, n] of Object.entries(d.input || {})) {
@@ -230,7 +260,7 @@ export function labor(s, p, b, dt) {
         return
       }
     } else {
-      const valid = (t) => t?.kind === d.source && t.left && !t.b
+      const valid = (t) => t?.kind === d.source && t.left
       if (b.sourceRev !== s.revision || !valid(s.tiles[b.source])) {
         b.source = nearby(s, b.i, d.radius, valid).find((i) =>
           route(
@@ -268,6 +298,13 @@ export function labor(s, p, b, dt) {
     spend(s, { tools: 1 }, b.i)
   )
     b.boost = 6
+  // Nothing is made while every store that accepts the output is full: the worker waits, so goods never
+  // vanish into an overflowing store. The Keep is a general store and accepts every output.
+  const outKeys = Object.keys(d.out || {})
+  if (outKeys.length && !outKeys.some((k) => stores(s).some((v) => accepts(v, k) && count(v.stock) < capacity(v)))) {
+    p.status = 'Storage full'
+    return
+  }
   b.progress += dt * (b.boost ? rules.gearBonus : 1)
   if (b.progress < d.cycle) return
   b.progress = 0
@@ -297,7 +334,7 @@ export function labor(s, p, b, dt) {
     delete p.cargo[k]
   }
   for (const [k, value] of Object.entries(d.out || {})) {
-    let n = value * b.level
+    let n = value * b.level + (d.adjBonus ? depositBonus(s, b) : 0)
     if (d.source) {
       const t = s.tiles[b.source]
       n = Math.min(n, Math.floor(t.left))
@@ -315,7 +352,7 @@ export function labor(s, p, b, dt) {
         s.land++
       }
     }
-    p.cargo[k] = n
+    p.cargo[k] = (p.cargo[k] || 0) + n
     record(s, k, n)
     p.returning = true
   }

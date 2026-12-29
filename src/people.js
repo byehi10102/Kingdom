@@ -1,7 +1,7 @@
 import { index, random, distance, neighbors, X, Z } from './world.js'
 import { book, food, rules, familyOf } from './catalog.js'
 import { all, ready, count, log, settlement, stores, record, stock, spend, passable, accepts, capacity } from './town.js'
-import { entrances, walk, nearest, route } from './routes.js'
+import { entrances, walk, nearest, route, stepOut } from './routes.js'
 import { labor, deliver } from './work.js'
 
 export const beds = (s) => all(s).reduce((n, b) => n + (ready(b) ? (book[b.type].beds || 0) * b.level : 0), 0)
@@ -12,6 +12,21 @@ export const pantryCap = (b) => Object.values(book[b.type]?.pantry || {}).reduce
 export const pantryTotal = (b) => Object.values(b.pantry || {}).reduce((n, v) => n + v, 0)
 export const pantryMeals = (s) => all(s).reduce((n, b) => n + (ready(b) && book[b.type]?.pantry ? pantryTotal(b) : 0), 0)
 export const foodReserve = (s) => meals(stock(s)) + pantryMeals(s)
+// Food of each kind already taken home by households (in home pantries). The resource counters show the
+// extra food still in stores; this is what people have already taken.
+export function pantryFood(s) {
+  const t = Object.fromEntries(food.map((k) => [k, 0]))
+  for (const b of all(s))
+    if (ready(b) && book[b.type]?.pantry)
+      for (const k of food) t[k] += b.pantry?.[k] || 0
+  return t
+}
+// Free any resident standing on a tile that cannot be walked on, so nobody stays stuck forever.
+export function freeStuck(s) {
+  let n = 0
+  for (const p of s.people) if (stepOut(s, p)) n++
+  return n
+}
 const familyUsed = (pantry, f) => Object.entries(pantry || {}).reduce((n, [k, v]) => n + (familyOf(k) === f ? v : 0), 0)
 const familyRoom = (home, k) =>
   (book[home.type]?.pantry?.[familyOf(k)] ?? 0) * (home.level || 1) - familyUsed(home.pantry, familyOf(k))
@@ -40,7 +55,7 @@ export function resident(s) {
   const p = {
     name: `${first[id % 16]} ${['Reed', 'Moor', 'Bay', 'Holt', 'Finch', 'Ash', 'Bell', 'West', 'Pike', 'Lark'][Math.floor(id / 16) % 10]}`,
     id,
-    i: doors[id % doors.length] ?? index(29, 33),
+    i: doors[id % doors.length] ?? s.capital,
     hp: 100,
     home: 0,
     job: 0,
@@ -130,7 +145,8 @@ export function drySite(s, b) {
   if (idle) b.dryUntil = s.time + 12
   return idle
 }
-// Automatic fields fill in this order (builders last, so real trades fill first).
+// Automatic fields fill in this order (builders last, so real trades fill first). The player can still give
+// Construction more workers with + in Job Priority or on a site.
 const autoRank = (key) => (key === 'Construction' ? priorities.length : priorities.indexOf(key) < 0 ? priorities.length : priorities.indexOf(key))
 // When a worker is taken to add one to another job, take from these fields first.
 const stealRank = (key) => {
@@ -651,6 +667,8 @@ function firefight(s, p, b, dt) {
 }
 // Is there room anywhere for the goods a villager is carrying? (Storage can be full.)
 const storageRoom = (s, p) => Object.keys(p.cargo).some((k) => stores(s).some((b) => accepts(b, k) && count(b.stock) < capacity(b)))
+// True when anyone in this household is close to a meal time (used for builder heads of household).
+const householdDue = (s, home) => s.people.some((q) => q.home === home.id && !q.baby && s.time >= q.meal - 8)
 // Natural growth: a household with two adults, a free bed, decent morale and food may welcome a baby.
 export function baby(s, home) {
   const p = resident(s)
@@ -678,7 +696,12 @@ export function population(s, dt) {
   for (const p of s.people) {
     if (p.hp <= 0 || p.guard || p.archer) continue
     const home = s.buildings[p.home],
-      job = s.buildings[p.job]
+      job = s.buildings[p.job],
+      // A builder with a site to raise does only that: fetch materials, build, repeat. No rest breaks and no
+      // food trips unless the household is actually out of food for a meal that is due.
+      builder = !!p.builder && !!job && job.work > 0
+    // A resident left on a tile that cannot be walked on steps out to the nearest open ground at once.
+    if (!passable(s, p.i)) stepOut(s, p)
     // Only idle, jobless villagers stay hidden inside their home; anyone with a job or errand goes outside.
     if (p.job || p.baby) p.insideHome = false
     // Mastery: all the time a worker spends in a finished farm or orchard job counts toward master status
@@ -742,9 +765,10 @@ export function population(s, dt) {
       p.insideHome = false
       if (eat(s, p, dt)) continue
     }
-    // Heads of household keep the home pantry stocked from stores within 30 tiles.
-    if (home && p.head && fetchFood(s, p, home, dt)) continue
-    if ((s.time + p.id * 2) % rules.day < 9 && home) {
+    // Heads of household keep the home pantry stocked from stores within 30 tiles. A builder who is a head
+    // of household only leaves the site for this when a meal is due and the pantry is empty.
+    if (home && p.head && (!builder || householdDue(s, home)) && fetchFood(s, p, home, dt)) continue
+    if ((s.time + p.id * 2) % rules.day < 9 && home && !builder) {
       p.insideHome = false
       p.status = 'Resting'
       walk(s, p, entrances(s, home), `home${home.id}`, dt)

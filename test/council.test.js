@@ -4,17 +4,18 @@ import { start, population, assign, adjustCrew, adjustSector, sectorInfo } from 
 import { council, foodReport } from '../src/council.js'
 import { place, stock, discard, all } from '../src/town.js'
 import { index } from '../src/world.js'
+const at = (s, dx, dz) => index(s.home.x + dx, s.home.z + dz)
 test('service radius, taxation, treatment and daily accounting', () => {
   const s = start()
   for (const p of s.people) p.meal = 90
   council(s)
   const joy = s.joy
-  place(s, 'throne', index(35, 35), 0, true)
+  place(s, 'throne', at(s, 4, 4), 0, true)
   s.tax = 35
   council(s)
   assert(s.joy < joy)
   const low = s.joy
-  const b = place(s, 'clinic', index(32, 35), 0, true)
+  const b = place(s, 'clinic', at(s, 1, 4), 0, true)
   b.active = true
   const p = s.people[0]
   p.hp = 40
@@ -38,7 +39,7 @@ test('council records the breakdown of happiness and health modifiers', () => {
   council(s)
   assert(s.joyWhy && typeof s.joyWhy.base === 'number')
   assert(s.healthWhy && typeof s.healthWhy.clean === 'number')
-  place(s, 'throne', index(35, 35), 0, true)
+  place(s, 'throne', at(s, 4, 4), 0, true)
   s.tax = 20
   council(s)
   assert.equal(s.joyWhy.tax, -20, 'taxes are listed as a happiness modifier')

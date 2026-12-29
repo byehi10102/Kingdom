@@ -11,7 +11,7 @@ test('a finished house adds its beds; visitors stay only when they enjoy their v
   const s = game(71, 'Paxlon')
   for (const p of s.people) p.meal = 99999
   assert.equal(beds(s), 15)
-  const site = place(s, 'cottage', index(34, 35), 0, false)
+  const site = place(s, 'cottage', index(s.home.x + 3, s.home.z + 4), 0, false)
   assert.equal(beds(s), 15, 'an unfinished house adds no beds yet')
   build(s, site, 100)
   assert.equal(beds(s), 27, 'finishing the cottage adds 12 beds')
@@ -122,7 +122,7 @@ test('villagers with nothing to do are Idle and wait by the Keep', () => {
   let best = -1, bd = 1e9
   for (let i = 0; i < s.tiles.length; i++) {
     if (invalid(s, 'keep', i)) continue
-    const d = Math.hypot((i % 192) - 30, Math.floor(i / 192) - 30)
+    const d = Math.hypot((i % 192) - s.home.x, Math.floor(i / 192) - s.home.z)
     if (d < bd) { bd = d; best = i }
   }
   assert(found(s, best))

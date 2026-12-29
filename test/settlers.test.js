@@ -13,7 +13,8 @@ const run = (s, n) => {
   for (let i = 0; i < n / rules.tick; i++) tick(s)
 }
 const get = (s, type) => all(s).find((b) => b.type === type)
-const instant = (s, type, x, z) => place(s, type, index(x, z), 0, true)
+const at = (s, dx, dz) => index(s.home.x + dx, s.home.z + dz)
+const instant = (s, type, dx, dz) => place(s, type, at(s, dx, dz), 0, true)
 
 test('founding freezes the clock, checks roads and delivers materials before labor', () => {
   const s = game(71, 'Paxlon', 1, true)
@@ -21,14 +22,14 @@ test('founding freezes the clock, checks roads and delivers materials before lab
   assert.equal(s.time, 0)
   assert.equal(s.people.length, 0)
   assert(!found(s, 0))
-  assert(found(s, index(30, 30)))
+  assert(found(s, at(s, -1, -1)))
   assert.equal(s.people.length, 5)
-  assert(!found(s, index(34, 33)))
+  assert(!found(s, at(s, 3, 2)))
   // Buildings never need a road nearby; roads only speed up walking.
-  assert.equal(invalid(s, 'hovel', index(30, 34)), '')
-  assert(place(s, 'road', index(31, 33)))
-  const home = place(s, 'hovel', index(30, 34)),
-    tree = place(s, 'cut', index(26, 28))
+  assert.equal(invalid(s, 'hovel', at(s, -1, 3)), '')
+  assert(place(s, 'road', at(s, 0, 2)))
+  const home = place(s, 'hovel', at(s, -1, 3)),
+    tree = place(s, 'cut', at(s, -5, -3))
   assert(home && tree)
   assert.equal(stock(s).wood, rules.founding.wood - 1 - 5)
   assign(s)
@@ -55,7 +56,7 @@ test('priority reassigns work and preserves cargo; an archer cannot be hired twi
   s.quotas = { Industry: 4 }
   assign(s)
   assert.equal(quarry.staff, 4)
-  const a = instant(s, 'archery', 35, 35),
+  const a = instant(s, 'archery', 4, 4),
     p = resident(s)
   a.active = true
   assert(recruit(s, a))
@@ -69,8 +70,8 @@ test('priority reassigns work and preserves cargo; an archer cannot be hired twi
 })
 test('festival pays gold once, lasts two days and respects free beds; taxes stop on demolition', () => {
   const s = game(),
-    hall = instant(s, 'throne', 31, 35),
-    square = instant(s, 'square', 35, 35)
+    hall = instant(s, 'throne', 0, 4),
+    square = instant(s, 'square', 4, 4)
   s.tax = 10
   get(s, 'keep').stock.gold = 60
   assert(celebrate(s, square))
@@ -89,7 +90,7 @@ test('festival pays gold once, lasts two days and respects free beds; taxes stop
 test('grain and fruit have distinct stores; winter stops crops and half of the food in general stores spoils at winter’s end', () => {
   const s = game(),
     g = get(s, 'granary'),
-    fruit = instant(s, 'produce', 31, 35),
+    fruit = instant(s, 'produce', 0, 4),
     farm = get(s, 'farm'),
     keep = all(s).find((b) => b.type === 'keep')
   assert(!accepts(g, 'fruit'))
@@ -120,7 +121,7 @@ test('grain and fruit have distinct stores; winter stops crops and half of the f
   // In winter the field lies fallow: the worker makes no progress on the crop.
   s.time = rules.season * 3 + 10
   s.season = 3
-  const p = { i: index(29, 30), cargo: {} }
+  const p = { i: at(s, -2, -1), cargo: {} }
   farm.progress = 9
   labor(s, p, farm, 1)
   assert.equal(farm.progress, 9)
@@ -132,11 +133,11 @@ test('irrigation restores barren soil, mill only boosts wheat, raised towers gai
     tower = get(s, 'tower')
   s.tiles[b.i].soil = 0
   assert.equal(soil(s, b.i), 0)
-  instant(s, 'reservoir', 31, 35)
+  instant(s, 'reservoir', 0, 4)
   assert.equal(soil(s, b.i), 1)
   const base = harvest(s, b),
     apples = harvest(s, o)
-  instant(s, 'mill', 28, 29).staff = 1
+  instant(s, 'mill', -3, -2).staff = 1
   assert.equal(harvest(s, b), base + 3)
   assert.equal(harvest(s, o), apples)
   const range = reach(tower)
@@ -145,10 +146,10 @@ test('irrigation restores barren soil, mill only boosts wheat, raised towers gai
 })
 test('active civic workers extinguish flames, bury the dead and enable limited dock trades', () => {
   const s = game(),
-    dock = instant(s, 'dock', 31, 35),
-    brigade = instant(s, 'firebrigade', 33, 35),
-    yard = instant(s, 'cemetery', 35, 35),
-    caretaker = instant(s, 'caretaker', 34, 35)
+    dock = instant(s, 'dock', 0, 4),
+    brigade = instant(s, 'firebrigade', 2, 4),
+    yard = instant(s, 'cemetery', 4, 4),
+    caretaker = instant(s, 'caretaker', 3, 4)
   s.time = 1
   const h = get(s, 'hovel')
   h.fire = 1
@@ -157,7 +158,7 @@ test('active civic workers extinguish flames, bury the dead and enable limited d
   assert.equal(h.fire, 0)
   caretaker.active = true
   caretaker.staff = 1
-  s.corpses.push({ name: 'Bryn', i: index(35, 34), time: 0 })
+  s.corpses.push({ name: 'Bryn', i: at(s, 4, 3), time: 0 })
   council(s)
   assert.equal(yard.burials, 1)
   assert.equal(s.corpses.length, 0)

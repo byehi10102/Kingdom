@@ -10,18 +10,19 @@ test('every catalog building has a valid plot given prerequisites, resources and
   s.peak = 500
   for (const t of s.tiles) t.b = 0
   s.buildings = {}
-  const keep = { id: 1, type: 'keep', work: 0, level: 1, area: [index(30, 30)], i: index(30, 30), paused: false, stock: {} }
+  const hx = s.home.x, hz = s.home.z
+  const keep = { id: 1, type: 'keep', work: 0, level: 1, area: [index(hx, hz)], i: index(hx, hz), paused: false, stock: {} }
   s.buildings[1] = keep
   s.tiles[keep.i].b = 1
   Object.assign(keep.stock, { wood: 9000, stone: 9000, gold: 9000, tools: 9000, iron: 9000, coal: 9000, bread: 9000, grain: 9000, fruit: 9000, meat: 9000, fish: 9000, fillets: 9000 })
   let id = -1
   for (const d of Object.values(book)) if (d.requires)
-    s.buildings[id--] = { id, type: d.requires, work: 0, level: 1, area: [], i: index(31, 32), paused: false }
-  s.buildings[-200] = { id: -200, type: 'reservoir', work: 0, level: 1, area: [], i: index(31, 32), paused: false }
+    s.buildings[id--] = { id, type: d.requires, work: 0, level: 1, area: [], i: index(hx, hz + 1), paused: false }
+  s.buildings[-200] = { id: -200, type: 'reservoir', work: 0, level: 1, area: [], i: index(hx, hz + 1), paused: false }
   // A few fake docks on the home coast so ships can satisfy their 5-tile dock requirement.
   let docks = 0
-  for (let z = 18; z <= 58 && docks < 20; z++)
-    for (let x = 12; x <= 62 && docks < 20; x++) {
+  for (let z = Math.max(4, hz - 13); z <= Math.min(187, hz + 27) && docks < 20; z++)
+    for (let x = Math.max(4, hx - 19); x <= Math.min(187, hx + 31) && docks < 20; x++) {
       const j = index(x, z)
       if (s.tiles[j].kind !== 'water') continue
       if (![index(x + 1, z), index(x - 1, z), index(x, z + 1), index(x, z - 1)].some((k) => k >= 0 && s.tiles[k].kind === 'grass')) continue
@@ -30,11 +31,12 @@ test('every catalog building has a valid plot given prerequisites, resources and
       s.buildings[jid] = { id: jid, type: 'dock', work: 0, level: 1, area: [j], i: j, paused: false }
     }
   const region = []
-  for (let z = 16; z <= 60; z++) for (let x = 12; x <= 62; x++) region.push(index(x, z))
+  for (let z = Math.max(4, hz - 15); z <= Math.min(187, hz + 29); z++)
+    for (let x = Math.max(4, hx - 19); x <= Math.min(187, hx + 31); x++) region.push(index(x, z))
   for (const type in book) {
     if (type === 'keep') continue
     const ok = region.find((i) => !invalid(s, type, i))
-    assert.notEqual(ok, undefined, type + ': ' + invalid(s, type, index(31, 32)))
+    assert.notEqual(ok, undefined, type + ': ' + invalid(s, type, index(hx, hz + 1)))
   }
 })
 

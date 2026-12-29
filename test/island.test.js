@@ -3,33 +3,335 @@ import assert from 'node:assert/strict'
 import { world, worldDetails, N, X, Z, BIG_ISLAND, neighbors } from '../src/world.js'
 import { settlement } from '../src/town.js'
 
-const seeds = [1, 7, 42, 71, 128, 2024, 31337, 5]
+const seeds = [1, 5, 7, 42, 71, 128, 2024, 31337]
 
-// Land tiles connected (4-way) to a start tile.
-function landComponent(w, start) {
-  const seen = new Set([start]),
-    q = [start]
-  for (let n = 0; n < q.length; n++)
-    for (const j of neighbors(q[n])) if (!seen.has(j) && w.tiles[j].h) seen.add(j), q.push(j)
-  return q
-}
-
-// All landmasses of a world, each with its tile count and centre.
+// ---------------------------------------------------------------------------------------------
+// Geometry helpers (mirror the generator's validation: PCA elongation, convex-hull bays, channel BFS)
+// ---------------------------------------------------------------------------------------------
+// All landmasses of a world, each with its tile list, size and centre, biggest first.
 function landComponents(w) {
-  const seen = new Set(),
+  const seen = new Uint8Array(N * N),
     comps = []
   for (let i = 0; i < N * N; i++) {
-    if (seen.has(i) || !w.tiles[i].h) continue
-    const list = landComponent(w, i)
-    for (const j of list) seen.add(j)
+    if (seen[i] || !w.tiles[i].h) continue
+    const q = [i]
+    seen[i] = 1
     let sx = 0,
       sz = 0
-    for (const j of list) (sx += X(j)), (sz += Z(j))
-    comps.push({ list, size: list.length, cx: sx / list.length, cz: sz / list.length })
+    for (let n = 0; n < q.length; n++) {
+      const j = q[n]
+      sx += X(j)
+      sz += Z(j)
+      for (const k of neighbors(j))
+        if (!seen[k] && w.tiles[k].h) (seen[k] = 1), q.push(k)
+    }
+    comps.push({ list: q, size: q.length, cx: sx / q.length, cz: sz / q.length })
   }
-  return comps
+  return comps.sort((a, b) => b.size - a.size)
 }
 
+// Long axis / short axis of a landmass from its second moments.
+function elongation(comp) {
+  let sxx = 0,
+    szz = 0,
+    sxz = 0
+  for (const i of comp.list) {
+    const dx = X(i) - comp.cx,
+      dz = Z(i) - comp.cz
+    sxx += dx * dx
+    szz += dz * dz
+    sxz += dx * dz
+  }
+  sxx /= comp.size
+  szz /= comp.size
+  sxz /= comp.size
+  const tr = sxx + szz,
+    det = sxx * szz - sxz * sxz,
+    disc = Math.sqrt(Math.max(0, (tr * tr) / 4 - det)),
+    l1 = tr / 2 + disc,
+    l2 = Math.max(1e-9, tr / 2 - disc),
+    // minor-axis direction for the width measurement
+    ang = 0.5 * Math.atan2(2 * sxz, sxx - szz),
+    vx = -Math.sin(ang),
+    vz = Math.cos(ang)
+  let minV = 1e9,
+    maxV = -1e9
+  for (const i of comp.list) {
+    const v = (X(i) - comp.cx) * vx + (Z(i) - comp.cz) * vz
+    minV = Math.min(minV, v)
+    maxV = Math.max(maxV, v)
+  }
+  return { ratio: Math.sqrt(l1 / l2), width: maxV - minV }
+}
+
+function convexHull(points) {
+  const pts = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]),
+    cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]),
+    lower = []
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop()
+    lower.push(p)
+  }
+  const upper = []
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i]
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop()
+    upper.push(p)
+  }
+  lower.pop()
+  upper.pop()
+  return lower.concat(upper)
+}
+
+// Water connected to the open sea (4-way flood from the map border); inland lakes are excluded.
+function seaMask(w) {
+  const sea = new Uint8Array(N * N),
+    q = []
+  for (let z = 0; z < N; z++)
+    for (let x = 0; x < N; x++) {
+      if (x !== 0 && z !== 0 && x !== N - 1 && z !== N - 1) continue
+      const i = x + N * z
+      if (!w.tiles[i].h && !sea[i]) (sea[i] = 1), q.push(i)
+    }
+  for (let k = 0; k < q.length; k++) {
+    const j = q[k],
+      x = X(j),
+      z = Z(j)
+    for (const r of [x < N - 1 ? j + 1 : -1, x > 0 ? j - 1 : -1, z < N - 1 ? j + N : -1, z > 0 ? j - N : -1])
+      if (r >= 0 && !sea[r] && !w.tiles[r].h) (sea[r] = 1), q.push(r)
+  }
+  return sea
+}
+
+// Deep bays: sea water inside the island's convex hull (water bridged over by the hull). The penetration of a
+// hull water tile is its distance to the hull edge; the depth ratio is max penetration / island width. A deep
+// bay reaches >= 0.35 of the width toward the middle. `deep` counts the connected hull-water regions >= 0.35.
+function bayInfo(w, comp, sea) {
+  const { width: W } = elongation(comp),
+    hull = convexHull(comp.list.map((i) => [X(i), Z(i)])),
+    H = hull.length
+  let hx0 = 1e9,
+    hx1 = -1e9,
+    hz0 = 1e9,
+    hz1 = -1e9
+  for (const [x, z] of hull) {
+    hx0 = Math.min(hx0, x)
+    hx1 = Math.max(hx1, x)
+    hz0 = Math.min(hz0, z)
+    hz1 = Math.max(hz1, z)
+  }
+  const insideDist = (x, z) => {
+    let best = 1e9
+    for (let k = 0; k < H; k++) {
+      const ax = hull[k][0],
+        az = hull[k][1],
+        bx = hull[(k + 1) % H][0],
+        bz = hull[(k + 1) % H][1],
+        ex = bx - ax,
+        ez = bz - az,
+        px = x - ax,
+        pz = z - az
+      if (ex * pz - ez * px < -0.01) return 0
+      const len2 = ex * ex + ez * ez || 1,
+        t = Math.max(0, Math.min(1, (px * ex + pz * ez) / len2)),
+        dx = x - (ax + ex * t),
+        dz = z - (az + ez * t),
+        d = Math.sqrt(dx * dx + dz * dz)
+      if (d < best) best = d
+    }
+    return best
+  }
+  const depth = new Float32Array(N * N)
+  let maxRatio = 0
+  for (let z = Math.max(0, Math.floor(hz0)); z <= Math.min(N - 1, Math.ceil(hz1)); z++)
+    for (let x = Math.max(0, Math.floor(hx0)); x <= Math.min(N - 1, Math.ceil(hx1)); x++) {
+      const i = x + N * z
+      if (w.tiles[i].h || !sea[i]) continue
+      const d = insideDist(x, z)
+      if (d > 1.5) depth[i] = d
+      if (d / W > maxRatio) maxRatio = d / W
+    }
+  const seen = new Uint8Array(N * N)
+  let deep = 0
+  for (let i = 0; i < N * N; i++) {
+    if (seen[i] || depth[i] <= 0) continue
+    const q = [i]
+    seen[i] = 1
+    let best = 0
+    for (let n = 0; n < q.length; n++) {
+      const j = q[n]
+      if (depth[j] > best) best = depth[j]
+      const x = X(j),
+        z = Z(j)
+      for (const k of [x < N - 1 ? j + 1 : -1, x > 0 ? j - 1 : -1, z < N - 1 ? j + N : -1, z > 0 ? j - N : -1])
+        if (k >= 0 && !seen[k] && depth[k] > 0) (seen[k] = 1), q.push(k)
+    }
+    if (best / W >= 0.35) deep++
+  }
+  return { depth: maxRatio, deep }
+}
+
+// Narrowest water channel (tiles) between two landmasses: 8-way BFS over water from a's coast tiles.
+function channelGap(w, a, b) {
+  const owner = new Int8Array(N * N).fill(-1),
+    dist = new Int16Array(N * N).fill(-1),
+    q = []
+  for (const i of a.list) owner[i] = 0
+  for (const i of b.list) owner[i] = 1
+  for (const i of a.list) {
+    const x = X(i),
+      z = Z(i)
+    let coast = false
+    for (let dz = -1; dz <= 1 && !coast; dz++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx,
+          zz = z + dz
+        if (xx < 0 || zz < 0 || xx >= N || zz >= N) continue
+        if (!w.tiles[xx + N * zz].h) coast = true
+      }
+    if (coast) (dist[i] = 0), q.push(i)
+  }
+  let best = 1e9
+  for (let k = 0; k < q.length; k++) {
+    const j = q[k],
+      d = dist[j]
+    if (d >= best) continue
+    const x = X(j),
+      z = Z(j)
+    for (let dz = -1; dz <= 1; dz++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue
+        const xx = x + dx,
+          zz = z + dz
+        if (xx < 0 || zz < 0 || xx >= N || zz >= N) continue
+        const r = xx + N * zz
+        if (owner[r] === 1) {
+          if (d < best) best = d
+          if (best === 0) return 0
+          continue
+        }
+        if (w.tiles[r].h || dist[r] >= 0) continue
+        dist[r] = d + 1
+        q.push(r)
+      }
+  }
+  return best
+}
+
+// Per-seed facts used by several tests; each seed is built once.
+const cache = new Map()
+function facts(seed) {
+  if (cache.has(seed)) return cache.get(seed)
+  const details = worldDetails(seed, 1),
+    w = details.world,
+    comps = landComponents(w),
+    islands = comps.filter((c) => c.size > 25),
+    land = comps.reduce((n, c) => n + c.size, 0),
+    homeTile = w.home.x + N * w.home.z,
+    home = comps.find((c) => c.list.includes(homeTile))
+  const sea = seaMask(w)
+  const owner = new Int32Array(N * N).fill(-1)
+  comps.forEach((c, k) => {
+    for (const i of c.list) owner[i] = k
+  })
+  const lakeOwner = (body) => {
+    for (const i of body) for (const j of neighbors(i)) if (owner[j] >= 0) return comps[owner[j]]
+    return null
+  }
+  const lakesOf = (c) => details.lakes.filter((b) => lakeOwner(b) === c)
+  const bays = new Map(islands.filter((c) => c.size >= BIG_ISLAND).map((c) => [c, bayInfo(w, c, sea)]))
+  const gaps = new Map()
+  for (const c of islands) {
+    let nearest = 1e9
+    for (const o of islands) {
+      if (c === o) continue
+      const g = channelGap(w, c, o)
+      gaps.set(c === o ? null : `${islands.indexOf(c)}-${islands.indexOf(o)}`, g)
+      if (g < nearest) nearest = g
+    }
+    gaps.set(`nearest-${islands.indexOf(c)}`, nearest)
+  }
+  let tree = 0,
+    interior = 0,
+    isolated = 0,
+    rock = 0,
+    ore = 0,
+    cliff = 0,
+    cliffLinked = 0,
+    sand = 0,
+    shoal = 0
+  // Depth of water for sand band width (4-way land distance to water).
+  const wdist = new Int16Array(N * N).fill(-1),
+    wq = []
+  for (let i = 0; i < N * N; i++)
+    if (!w.tiles[i].h) (wdist[i] = 0), wq.push(i)
+  for (let k = 0; k < wq.length; k++) {
+    const j = wq[k],
+      x = X(j),
+      z = Z(j)
+    for (const r of [x < N - 1 ? j + 1 : -1, x > 0 ? j - 1 : -1, z < N - 1 ? j + N : -1, z > 0 ? j - N : -1])
+      if (r >= 0 && wdist[r] < 0) (wdist[r] = wdist[j] + 1), wq.push(r)
+  }
+  const widths = []
+  const isTree = (x, z) => x >= 0 && z >= 0 && x < N && z < N && w.tiles[x + N * z].kind === 'tree'
+  const isCliff = (x, z) => x >= 0 && z >= 0 && x < N && z < N && w.tiles[x + N * z].kind === 'cliff'
+  for (let z = 0; z < N; z++)
+    for (let x = 0; x < N; x++) {
+      const i = x + N * z,
+        t = w.tiles[i]
+      if (t.kind === 'rock') rock++
+      else if (t.kind === 'ore') ore++
+      else if (t.kind === 'shoal') shoal++
+      if (t.kind === 'cliff') {
+        cliff++
+        let n = 0
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if ((dx || dz) && isCliff(x + dx, z + dz)) n++
+        if (n >= 2) cliffLinked++
+      }
+      if (t.kind === 'sand') {
+        sand++
+        widths.push(wdist[i])
+      }
+      if (!isTree(x, z)) continue
+      tree++
+      let n = 0
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if ((dx || dz) && isTree(x + dx, z + dz)) n++
+      if (n >= 5) interior++
+      if (n <= 1) isolated++
+    }
+  widths.sort((a, b) => a - b)
+  const res = {
+    details,
+    w,
+    comps,
+    islands,
+    land,
+    home,
+    sea,
+    bays,
+    lakesOf,
+    lakesOnHome: lakesOf(home).length,
+    gaps,
+    tree,
+    forestInterior: tree ? interior / tree : 0,
+    forestIsolated: tree ? isolated / tree : 0,
+    rock,
+    ore,
+    cliff,
+    cliffLinked: cliff ? cliffLinked / cliff : 0,
+    sand,
+    sandP50: widths[Math.floor(0.5 * (widths.length - 1))] || 0,
+    sandP90: widths[Math.floor(0.9 * (widths.length - 1))] || 0,
+    shoal,
+    elongation: elongation(home),
+  }
+  cache.set(seed, res)
+  return res
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------------------------
 test('heightfield islands have varied shapes, terrain tiers and cliffs', () => {
   const shapes = new Set()
   for (const seed of seeds) {
@@ -38,10 +340,7 @@ test('heightfield islands have varied shapes, terrain tiers and cliffs', () => {
     for (const t of w.tiles) kinds[t.kind] = (kinds[t.kind] || 0) + 1
     for (const k of ['sand', 'grass', 'cliff', 'water', 'tree', 'rock', 'ore', 'shoal'])
       assert(kinds[k] > 0, `seed ${seed} has ${k} tiles`)
-    assert(
-      w.tiles.some((t) => t.h === 0.44),
-      `seed ${seed} has raised highland hills`,
-    )
+    assert(w.tiles.some((t) => t.h === 0.44), `seed ${seed} has raised highland hills`)
     for (const t of w.tiles) {
       if (t.kind === 'cliff') assert.equal(t.h, 0.56, 'cliffs stand tall')
       if (t.kind === 'sand') assert.equal(t.h, 0.18, 'beaches are low')
@@ -52,8 +351,163 @@ test('heightfield islands have varied shapes, terrain tiers and cliffs', () => {
   assert.equal(shapes.size, seeds.length, 'every seed makes a different coastline')
 })
 
-test('rivers run to the sea and lakes sit inland; both hold fish', () => {
+test('one dominant landmass: biggest island is 55-70% of land, 3-5 islands, secondary islands under 40% of home, 32-45% land', () => {
+  for (const seed of seeds) {
+    const f = facts(seed),
+      big = f.islands
+    assert(big.length >= 3 && big.length <= 5, `seed ${seed}: ${big.length} islands over 25 tiles (want 3-5)`)
+    const home = f.home
+    assert(home, `seed ${seed}: the hamlet sits on land`)
+    assert.equal(home, big[0], `seed ${seed}: the home island is the biggest landmass`)
+    const share = home.size / f.land
+    assert(share >= 0.55 && share <= 0.7, `seed ${seed}: home island is ${(share * 100).toFixed(1)}% of the land (want 55-70%)`)
+    for (const c of big) {
+      if (c === home) continue
+      assert(c.size < home.size * 0.4, `seed ${seed}: secondary island ${c.size} is ${((c.size / home.size) * 100).toFixed(0)}% of home (want < 40%)`)
+    }
+    const landShare = f.land / (N * N)
+    assert(landShare >= 0.32 && landShare <= 0.45, `seed ${seed}: land covers ${(landShare * 100).toFixed(1)}% of the map (want 32-45%)`)
+    // The picker and Greyhaven need a second large island by the r >= 18 rule; the home island is the largest.
+    const large = f.comps.filter((c) => c.size >= BIG_ISLAND).map((c) => Math.sqrt(c.size / Math.PI))
+    assert(large.length >= 2 && large.length <= 4, `seed ${seed}: ${large.length} large islands by the r >= 18 rule (want 2-4)`)
+    assert(Math.max(...large) === Math.sqrt(home.size / Math.PI), `seed ${seed}: home is the largest large island`)
+    assert.equal(f.w.isles.length, big.length, `seed ${seed}: isles lists every island over 25 tiles`)
+    for (const c of big) {
+      if (c === home) continue
+      const ckg = f.gaps.get(`nearest-${big.indexOf(c)}`)
+      assert(ckg <= 14, `seed ${seed}: secondary island ${big.indexOf(c) + 1} is clustered (nearest coast gap ${ckg} tiles, want <= 14)`)
+    }
+  }
+})
+
+test('islands are elongated and bent: the home island reaches elongation 1.45 in most seeds and no island is a circle', () => {
+  const ratios = []
+  for (const seed of seeds) {
+    const f = facts(seed)
+    ratios.push(+f.elongation.ratio.toFixed(2))
+    assert(f.elongation.ratio >= 1.3, `seed ${seed}: home elongation ${f.elongation.ratio.toFixed(2)} (want >= 1.3 on every seed)`)
+    for (const c of f.islands) {
+      const e = elongation(c).ratio
+      assert(e >= 1.25, `seed ${seed}: island at (${c.cx.toFixed(0)}, ${c.cz.toFixed(0)}) elongation ${e.toFixed(2)} (not elongated)`)
+    }
+  }
+  const elongated = ratios.filter((r) => r >= 1.45).length
+  assert(elongated >= 6, `home elongation >= 1.45 in ${elongated} of ${seeds.length} seeds (${ratios.join(', ')}); want at least 6`)
+})
+
+test('big negative shapes: every large island has 1-2 deep bays reaching 35% of its width and at most 2 inland lakes', () => {
   let lakeTotal = 0
+  for (const seed of seeds) {
+    const f = facts(seed)
+    for (const c of f.islands) {
+      if (c.size < BIG_ISLAND) continue
+      const bay = f.bays.get(c)
+      assert(bay.depth >= 0.35, `seed ${seed}: island ${f.islands.indexOf(c) + 1} bay depth ${(bay.depth * 100).toFixed(0)}% of its width (want >= 35%)`)
+      assert(bay.deep >= 1 && bay.deep <= 2, `seed ${seed}: island ${f.islands.indexOf(c) + 1} has ${bay.deep} deep bays (want 1-2)`)
+      const lakes = f.lakesOf(c).length
+      assert(lakes >= 0 && lakes <= 2, `seed ${seed}: island ${f.islands.indexOf(c) + 1} has ${lakes} inland lakes (want 0-2)`)
+    }
+    // The home island itself has a deep bay.
+    const homeBay = f.bays.get(f.home)
+    assert(homeBay && homeBay.depth >= 0.35, `seed ${seed}: the home island has a deep bay`)
+    lakeTotal += f.details.lakes.length
+  }
+  assert(lakeTotal > 0, 'some seeds have inland lakes')
+})
+
+test('land is clustered: narrow channels, never merged, each island within 14 tiles of another', () => {
+  for (const seed of seeds) {
+    const f = facts(seed)
+    let minChannel = 1e9
+    for (let a = 0; a < f.islands.length; a++)
+      for (let b = a + 1; b < f.islands.length; b++) {
+        const g = f.gaps.get(`${a}-${b}`)
+        assert(g >= 1, `seed ${seed}: islands ${a + 1} and ${b + 1} touch or merge (gap ${g} tiles)`)
+        if (g < minChannel) minChannel = g
+      }
+    for (let a = 0; a < f.islands.length; a++)
+      assert(f.gaps.get(`nearest-${a}`) <= 14, `seed ${seed}: island ${a + 1} is too far out (nearest gap ${f.gaps.get(`nearest-${a}`)} tiles, want <= 14)`)
+    assert(minChannel <= 10, `seed ${seed}: the narrowest channel is ${minChannel} tiles wide (want <= 10)`)
+  }
+})
+
+test('the home hamlet moves across the map while keeping its level plateau and starter resources', () => {
+  const centres = new Set(),
+    xs = [],
+    zs = []
+  for (const seed of seeds) {
+    const f = facts(seed),
+      w = f.w,
+      { x, z } = w.home
+    assert(Number.isInteger(x) && Number.isInteger(z), `seed ${seed}: home is a tile coordinate`)
+    assert(x >= 24 && x <= N - 25 && z >= 24 && z <= N - 25, `seed ${seed}: the hamlet stays inside the map (${x}, ${z})`)
+    centres.add(`${x},${z}`)
+    xs.push(x)
+    zs.push(z)
+    // The hamlet partly follows the shape of the island's major axis.
+    // The plateau: plenty of level buildable ground around the hamlet centre.
+    let flat = 0
+    for (let dz = -10; dz <= 10; dz++)
+      for (let dx = -10; dx <= 10; dx++) {
+        if ((dx * dx) / 110 + (dz * dz) / 80 > 1) continue
+        const t = w.tiles[x + 1 + dx + N * (z + 1 + dz)]
+        if (t && t.h === 0.32 && !t.left) flat++
+      }
+    assert(flat >= 190, `seed ${seed}: home plateau has ${flat} level buildable tiles (want >= 190)`)
+    // The keep-centre tile and the starter groves, stone and ore sit beside the hamlet at fixed offsets.
+    assert.equal(w.tiles[x + N * z].h, 0.32, `seed ${seed}: the keep-centre tile is level ground`)
+    const at = (dx, dz) => w.tiles[x + dx + N * (z + dz)]
+    for (const [dx, dz] of [[-5, -3], [8, 2], [1, -6], [6, 6], [-7, 1]]) assert.equal(at(dx, dz).kind, 'tree', `seed ${seed}: starter tree at (${dx}, ${dz})`)
+    for (const [dx, dz] of [[4, -5], [5, -5]]) assert.equal(at(dx, dz).kind, 'rock', `seed ${seed}: starter stone at (${dx}, ${dz})`)
+    assert.equal(at(7, -3).kind, 'ore', `seed ${seed}: starter iron at (7, -3)`)
+  }
+  assert(centres.size >= 6, `the hamlet centre varies across seeds: ${centres.size} distinct spots out of ${seeds.length}`)
+  assert(Math.max(...xs) - Math.min(...xs) >= 20, `home x spreads across the map (${Math.min(...xs)}..${Math.max(...xs)})`)
+  assert(Math.max(...zs) - Math.min(...zs) >= 20, `home z spreads across the map (${Math.min(...zs)}..${Math.max(...zs)})`)
+  assert(!xs.every((x) => x < 48) && !zs.every((z) => z < 48), 'home is not always in the top-left corner')
+})
+
+test('interior variation: clean forest regions, wide beaches, cliff rims instead of noise', () => {
+  for (const seed of seeds) {
+    const f = facts(seed)
+    assert(f.tree > 3500 && f.tree < 5200, `seed ${seed}: ${f.tree} tree tiles`)
+    assert(f.forestInterior >= 0.8, `seed ${seed}: ${(f.forestInterior * 100).toFixed(0)}% of trees sit inside forest regions (want >= 80%)`)
+    assert(f.forestIsolated <= 0.02, `seed ${seed}: ${(f.forestIsolated * 100).toFixed(1)}% of trees are lone trees (want <= 2%)`)
+    assert(f.sand > 1200, `seed ${seed}: wide sandy beaches (${f.sand} sand tiles)`)
+    assert(f.sandP50 >= 2, `seed ${seed}: the typical beach is ${f.sandP50} tiles wide (want >= 2)`)
+    assert(f.sandP90 <= 6, `seed ${seed}: 90% of beaches are within ${f.sandP90} tiles of the sea (want <= 6)`)
+    assert(f.cliff > 0, `seed ${seed}: cliff plateau edges exist`)
+    assert(f.cliffLinked >= 0.85, `seed ${seed}: ${(f.cliffLinked * 100).toFixed(0)}% of cliff tiles join a cliff rim (want >= 85%)`)
+    assert(f.shoal > 0, `seed ${seed}: coastal shallows hold shoals`)
+  }
+})
+
+test('every seed hits the land, forest and outcrop targets and keeps ragged coasts', () => {
+  for (const seed of seeds) {
+    const f = facts(seed)
+    const treeShare = f.tree / f.land
+    assert(treeShare >= 0.25 && treeShare <= 0.45, `seed ${seed}: trees cover ${(treeShare * 100).toFixed(1)}% of the land`)
+    assert(f.rock >= 300 && f.rock <= 600, `seed ${seed}: ${f.rock} stone outcrop tiles (want 300-600)`)
+    assert(f.ore >= 150 && f.ore <= 350, `seed ${seed}: ${f.ore} iron outcrop tiles (want 150-350)`)
+    for (const c of f.islands) {
+      // Ragged coasts: a circle scores 1.0; every settleable island stays well below 0.7.
+      let per = 0
+      for (const i of c.list) {
+        const x = X(i),
+          z = Z(i)
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx,
+            nz = z + dz
+          if (nx < 0 || nz < 0 || nx >= N || nz >= N || !f.w.tiles[nx + N * nz].h) per++
+        }
+      }
+      const compact = (4 * Math.PI * c.size) / (per * per)
+      assert(compact < 0.7, `seed ${seed}: island at (${c.cx.toFixed(0)}, ${c.cz.toFixed(0)}) is too round (compactness ${compact.toFixed(2)})`)
+    }
+  }
+})
+
+test('rivers run to the sea and lakes sit inland; both hold fish', () => {
   for (const seed of seeds) {
     const { world: w, rivers, lakes } = worldDetails(seed, 1)
     assert.deepEqual(w, world(seed, 1), 'worldDetails builds the same world as world')
@@ -83,15 +537,13 @@ test('rivers run to the sea and lakes sit inland; both hold fish', () => {
         body.some((i) => w.tiles[i].kind === 'shoal' && w.tiles[i].left > 0),
         'every lake has a fish shoal',
       )
-      lakeTotal++
     }
-
   }
-  assert(lakeTotal > 0, 'some seeds have inland lakes')
 })
 
 test('river and lake lists are test-only and stay out of the game state', () => {
   assert(!('rivers' in world(71, 1)) && !('lakes' in world(71, 1)), 'world() returns no river or lake lists')
+  assert('home' in world(71, 1), 'world() reports the home hamlet tile')
   const s = settlement(71)
   const saved = JSON.parse(JSON.stringify(s))
   assert(!('rivers' in saved) && !('lakes' in saved), 'a new settlement holds no river or lake lists')
@@ -99,12 +551,13 @@ test('river and lake lists are test-only and stay out of the game state', () => 
 
 test('home island is irregular, its starter plateau is level and every big island has a Keep clearing', () => {
   for (const seed of seeds) {
-    const w = world(seed, 1)
-    const home = landComponent(w, 32 + N * 32)
-    assert(home.length >= 1000, `seed ${seed}: home landmass is big enough for a kingdom`)
-    // Perimeter walk: a circle scores 1.0. Warped heightfield islands are far more ragged.
+    const f = facts(seed),
+      w = f.w,
+      home = f.home
+    assert(home.size >= 1000, `seed ${seed}: home landmass is big enough for a kingdom`)
+    // Perimeter walk: a circle scores 1.0. Bent, lobed islands score far less.
     let per = 0
-    for (const i of home) {
+    for (const i of home.list) {
       const x = X(i),
         z = Z(i)
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -113,22 +566,13 @@ test('home island is irregular, its starter plateau is level and every big islan
         if (nx < 0 || nz < 0 || nx >= N || nz >= N || !w.tiles[nx + N * nz].h) per++
       }
     }
-    const compact = (4 * Math.PI * home.length) / (per * per)
+    const compact = (4 * Math.PI * home.size) / (per * per)
     assert(compact < 0.75, `seed ${seed}: home island is not a near-circle (compactness ${compact.toFixed(2)})`)
-    // Level buildable starter ground around the hamlet centre.
-    let flat = 0
-    for (let dz = -10; dz <= 10; dz++)
-      for (let dx = -10; dx <= 10; dx++) {
-        if ((dx * dx) / 110 + (dz * dz) / 80 > 1) continue
-        const t = w.tiles[32 + dx + N * (32 + dz)]
-        if (t.h === 0.32 && !t.left) flat++
-      }
-    assert(flat >= 190, `seed ${seed}: home plateau has level buildable ground`)
     // Outlying large islands each carry a 3x3 level clearing for a Keep / outpost.
     const big = w.isles.filter((c) => c.r >= 18)
     assert(big.length >= 2 && big.length <= 4, `seed ${seed}: 2-4 large islands (home plus 1-3 medium)`)
     for (const c of big) {
-      const near = home.some((i) => Math.hypot(X(i) - c.cx, Z(i) - c.cz) < 4)
+      const near = home.list.some((i) => Math.hypot(X(i) - c.cx, Z(i) - c.cz) < 4)
       if (near) continue
       let pad = false
       for (let z = Math.max(1, Math.floor(c.cz - 9)); z <= Math.min(N - 2, c.cz + 9) && !pad; z++)
@@ -153,56 +597,9 @@ test('every seed keeps 2-4 large islands by the r >= 18 rule the picker and Grey
     const big = w.isles.filter((c) => c.r >= 18).length
     assert(big >= 2 && big <= 4, `seed ${seed}: ${big} large islands`)
   }
-  for (const seed of [80, 275, 351, 2024]) {
+  for (const seed of [80, 275, 351, 2024, 31337]) {
     const w = world(seed, 1)
     const big = w.isles.filter((c) => c.r >= 18).length
     assert(big >= 2 && big <= 4, `seed ${seed}: ${big} large islands`)
-  }
-})
-
-test('every seed hits the land, forest and outcrop targets: few large landmasses, 30-45% land, 25-45% trees, 300-600 stone and 150-350 iron', () => {
-  for (const seed of seeds) {
-    const w = world(seed, 1)
-    const comps = landComponents(w)
-    const land = comps.reduce((n, c) => n + c.size, 0),
-      share = land / (N * N)
-    assert(share >= 0.3 && share <= 0.45, `seed ${seed}: land covers ${(share * 100).toFixed(1)}% of the map`)
-    const tree = w.tiles.filter((t) => t.kind === 'tree').length,
-      treeShare = tree / land
-    assert(treeShare >= 0.25 && treeShare <= 0.45, `seed ${seed}: trees cover ${(treeShare * 100).toFixed(1)}% of the land`)
-    const rock = w.tiles.filter((t) => t.kind === 'rock').length,
-      ore = w.tiles.filter((t) => t.kind === 'ore').length
-    assert(rock >= 300 && rock <= 600, `seed ${seed}: ${rock} stone outcrop tiles`)
-    assert(ore >= 150 && ore <= 350, `seed ${seed}: ${ore} iron outcrop tiles`)
-    // Few landmasses: the home island, 1-3 other large islands and 2-4 small islands.
-    const home = comps.find((c) => c.list.includes(32 + N * 32)),
-      large = comps.filter((c) => c.size >= BIG_ISLAND),
-      small = comps.filter((c) => c.size > 30 && c.size < BIG_ISLAND)
-    assert(home && home.size >= 2828, `seed ${seed}: large home island (${home?.size} tiles)`)
-    assert(large.length >= 2 && large.length <= 4, `seed ${seed}: ${large.length} large islands`)
-    assert(small.length >= 2 && small.length <= 4, `seed ${seed}: ${small.length} small islands`)
-    assert(large.length + small.length <= 8, `seed ${seed}: a few landmasses, not a scatter of dots`)
-    for (const c of comps) {
-      const r = Math.sqrt(c.size / Math.PI)
-      if (c === home) assert(r >= 30 && r <= 48, `seed ${seed}: home island radius ${r.toFixed(1)}`)
-      else if (c.size >= BIG_ISLAND) assert(r >= 18 && r <= 36, `seed ${seed}: medium island radius ${r.toFixed(1)}`)
-      else if (c.size > 30) assert(r >= 6 && r <= 18, `seed ${seed}: small island radius ${r.toFixed(1)}`)
-      if (c !== home && c.size > 30) assert(home.size >= c.size, `seed ${seed}: the home island stays the largest landmass`)
-      if (c.size > 30) {
-        // Ragged coasts: a circle scores 1.0; every settleable island stays well below that.
-        let per = 0
-        for (const i of c.list) {
-          const x = X(i),
-            z = Z(i)
-          for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-            const nx = x + dx,
-              nz = z + dz
-            if (nx < 0 || nz < 0 || nx >= N || nz >= N || !w.tiles[nx + N * nz].h) per++
-          }
-        }
-        const compact = (4 * Math.PI * c.size) / (per * per)
-        assert(compact < 0.7, `seed ${seed}: island at (${c.cx.toFixed(0)}, ${c.cz.toFixed(0)}) is too round (compactness ${compact.toFixed(2)})`)
-      }
-    }
   }
 })

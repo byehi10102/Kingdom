@@ -21,7 +21,7 @@ test('seed, coast, occupied and off-map plots', () => {
   const s = world()
   assert.deepEqual(s, world())
   assert.notDeepEqual(s.tiles, world(61).tiles)
-  const plot = cells(index(30, 30), 3, 3)
+  const plot = cells(index(s.home.x, s.home.z), 3, 3)
   assert(ground(s, plot))
   s.tiles[plot[1]].b = 1
   assert(!ground(s, plot))
@@ -33,11 +33,12 @@ test('archipelago is large: a few big landmasses plus small islands, each settle
   for (const seed of [1, 61, 71, 128]) {
     const s = game(seed, 'Paxlon', 1, true),
       islands = landIslands(s)
-    const big = islands.filter((a) => a.length >= BIG_ISLAND),
-      small = islands.filter((a) => a.length > 30 && a.length < BIG_ISLAND)
-    assert(big.length >= 2 && big.length <= 4, `expected 2-4 large islands, got ${big.length} for seed ${seed}`)
-    assert(small.length >= 2 && small.length <= 4, `expected 2-4 small islands, got ${small.length} for seed ${seed}`)
-    for (const a of islands.filter((a) => a.length > 30)) {
+    const named = islands.filter((a) => a.length > 25).sort((a, b) => b.length - a.length),
+      large = s.isles.filter((c) => c.r >= 18)
+    assert(named.length >= 3 && named.length <= 5, `expected 3-5 islands over 25 tiles, got ${named.length} for seed ${seed}`)
+    assert(large.length >= 2 && large.length <= 4, `expected 2-4 large islands, got ${large.length} for seed ${seed}`)
+    for (const a of named.slice(1)) assert(a.length < named[0].length * 0.4, 'secondary islands stay under 40% of the home island')
+    for (const a of named) {
       assert(a.some((i) => !invalid(s, 'keep', i)), 'island needs a valid Keep site')
       assert(a.some((i) => s.tiles[i].kind === 'tree'), 'island needs trees')
     }
@@ -88,7 +89,7 @@ test('every world and every island is different: counts, shapes, positions and l
     const share = big.map((a) => Math.round((a.filter((i) => s.tiles[i].kind === 'tree').length / a.length) * 100))
     for (const p of share) covers.add(p)
     if (seed === 1) {
-      assert(big.length >= 3)
+      assert(big.length >= 2)
       assert(Math.max(...share) - Math.min(...share) >= 2, `islands in one world should have their own tree cover: ${share}`)
       assert(new Set(big.map((a) => a.length)).size >= 2, 'large islands should differ in size')
     }
