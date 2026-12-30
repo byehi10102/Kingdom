@@ -269,7 +269,7 @@ const seaMaterial = new T.ShaderMaterial({
     T.UniformsLib.fog,
     {
       uTime: { value: 0 },
-      uDeep: { value: new T.Color(0x2c7f9d) },
+      uDeep: { value: new T.Color(0x246f92) },
       uMid: { value: new T.Color(0x46a5b8) },
       uShallow: { value: new T.Color(0x77d1d9) },
       uShoalCol: { value: new T.Color(0xbdf0e7) },
@@ -302,15 +302,16 @@ const seaMaterial = new T.ShaderMaterial({
     #include <fog_pars_fragment>
     void main() {
       vec2 w = vWorld;
-      vec2 u = (w + 0.5) / 192.0;
+      vec2 u = (w + 0.5) / ${N}.0;
       vec4 m = texture2D(uSea, clamp(u, 0.0, 1.0));
-      // Beyond the 192x192 sea field the ocean is simply deep open water.
+      // Beyond the N-by-N sea field the ocean is simply deep open water.
       float inside = step(0.0, u.x) * step(0.0, u.y) * step(u.x, 1.0) * step(u.y, 1.0);
       float dist = mix(30.0, m.g * 30.0, inside);
       float inland = smoothstep(0.35, 0.65, m.b) * inside;
       // Open sea: deep water far out, bright shallows close in, pale shoal water right at the beach.
       vec3 col = uDeep;
-      col = mix(uMid, col, smoothstep(9.0, 21.0, dist));
+      // Deep water starts 8 tiles from land, so the open sea turns dark blue just past the coastal shallows.
+      col = mix(uMid, col, smoothstep(6.0, 12.0, dist));
       col = mix(uShallow, col, smoothstep(2.4, 8.0, dist));
       col = mix(uShoalCol, col, smoothstep(0.55, 2.2, dist));
       // Gentle rolling swell across the open water.
@@ -423,15 +424,14 @@ export function batch() {
 }
 
 // Ground colours: one plain flat colour per tile — no blending — brighter than the trees, while still
-// reading fertility at a glance: deeper green = fertile soil, light yellow-green = ordinary, tan = dry/barren.
+// reading fertility at a glance: dark green = very fertile, green = fertile, yellow = barren. Unusable
+// stone is dark rock.
 const TILE = {
   green: 0x9bbf6b,
-  fertile: 0x73a652,
-  dry: 0xd3b97c,
-  sand: 0xf0d8a3,
-  highland: 0x84a75d,
+  fertile: 0x6fa24c,
+  dry: 0xdcc36e,
   rock: 0x9b9d93,
-  cliff: 0xa59c8b,
+  cliff: 0x615f59,
   snow: 0xe9eff2,
   deep: 0x336f7d,
 }
@@ -442,15 +442,11 @@ const tileHex = (t, winter) =>
       ? (winter ? TILE.snow : TILE.cliff)
       : winter
         ? TILE.snow
-        : t.kind === 'sand'
-          ? TILE.sand
-          : t.h > 0.4
-            ? TILE.highland
-            : (t.soil ?? 1) === 0
-              ? TILE.dry
-              : (t.soil ?? 1) === 2
-                ? TILE.fertile
-                : TILE.green
+        : (t.soil ?? 1) === 0
+          ? TILE.dry
+          : (t.soil ?? 1) === 2
+            ? TILE.fertile
+            : TILE.green
 
 // Sea field for the sea shader, one texel per tile: R = land, G = shore distance (0..30 tiles),
 // B = inland water (lakes and narrow streams). The distance transform runs in two chamfer passes (O(N^2)).

@@ -445,7 +445,7 @@ export function passable(s, i, enemy = false) {
       (!boarding.includes(b.type) || ready(b))
     )
   }
-  return t.kind === 'grass' || t.kind === 'sand'
+  return t.kind === 'grass'
 }
 export function settlement(seed = 71, mode = 'Summon', woods = 1, pioneer = false) {
   const s = {

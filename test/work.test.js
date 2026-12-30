@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { index, distance, X, Z } from '../src/world.js'
+import { index, distance, X, Z, N } from '../src/world.js'
 const at = (s, dx, dz) => index(s.home.x + dx, s.home.z + dz)
 import { settlement, all, stock, capacity, stores, count, passable, place, invalid, build } from '../src/town.js'
 import { harvest, labor } from '../src/work.js'
@@ -85,29 +85,29 @@ test('trees in a solid clump can be marked and felled from the nearest open tile
   // Find a 5x5 block of open ground on the home island so the 3x3 clump has open land around it.
   let home = -1
   for (let i = 0; i < s.tiles.length && home < 0; i++) {
-    const x = i % 192,
-      z = Math.floor(i / 192)
+    const x = i % N,
+      z = Math.floor(i / N)
     if (Math.abs(x - s.home.x) > 18 || Math.abs(z - s.home.z) > 18) continue
     let ok = true
     for (let dz = -2; dz <= 2 && ok; dz++)
       for (let dx = -2; dx <= 2 && ok; dx++) {
-        const t = s.tiles[i + dx + 192 * dz]
+        const t = s.tiles[i + dx + N * dz]
         if (!t || t.h < 0.3 || t.b || !['grass', 'tree'].includes(t.kind)) ok = false
       }
     if (ok) home = i
   }
   assert(home >= 0)
   for (let dz = -1; dz <= 1; dz++)
-    for (let dx = -1; dx <= 1; dx++) Object.assign(s.tiles[home + dx + 192 * dz], { kind: 'tree', left: 12, b: 0 })
+    for (let dx = -1; dx <= 1; dx++) Object.assign(s.tiles[home + dx + N * dz], { kind: 'tree', left: 12, b: 0 })
   // The centre tree has no open neighbour at all, yet it can be marked and felled.
   assert.equal(invalid(s, 'cut', home), '')
   let n = 0
   for (let dz = -1; dz <= 1; dz++)
-    for (let dx = -1; dx <= 1; dx++) if (place(s, 'cut', home + dx + 192 * dz)) n++
+    for (let dx = -1; dx <= 1; dx++) if (place(s, 'cut', home + dx + N * dz)) n++
   assert.equal(n, 9, 'every tree in the box is marked')
   assign(s)
   for (let i = 0; i < 240 * 4; i++) tick(s)
-  const standing = [-1, 0, 1].flatMap((dz) => [-1, 0, 1].map((dx) => s.tiles[home + dx + 192 * dz].kind === 'tree')).filter(Boolean).length
+  const standing = [-1, 0, 1].flatMap((dz) => [-1, 0, 1].map((dx) => s.tiles[home + dx + N * dz].kind === 'tree')).filter(Boolean).length
   assert.equal(s.tiles[home].kind, 'grass', 'the boxed-in centre tree was felled')
   assert.equal(standing, 0, 'every tree in the clump was felled')
 })

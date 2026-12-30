@@ -1,7 +1,7 @@
 // Large island: radius 18 tiles (area >= 1018). The picker, rival placement and tests all use r >= 18.
 const BIG_RADIUS = 18
 export const BIG_ISLAND = Math.ceil(Math.PI * BIG_RADIUS * BIG_RADIUS)
-export const N = 192,
+export const N = 256,
   mid = (N - 1) / 2,
   SHOAL_MAX = 90
 // Water classes, following the Kingdoms and Castles Tiles reference: fresh water (rivers and lakes), salt water
@@ -34,27 +34,23 @@ const SMALL_ISLAND = 30, // landmasses this size or smaller get no Keep pad
   PAD_NEAR_R = 8, // no trees, rocks or ore within this radius of a pad centre
   WARP_FREQ = 0.02, // domain-warp noise frequency
   CELL = 8, // bump bucket size for the heightfield pass
-  FLAT_H = 0.32, // ground height of level grass (plateau, pads, opened cliffs)
-  SAND_H = 0.18,
-  HIGHLAND_H = 0.44,
+  FLAT_H = 0.32, // ground height of all grass (plateau, pads, opened cliffs)
   CLIFF_H = 0.56,
-  HOME_MIN_SIZE = 2828, // the home landmass must reach r >= 30 (area pi * 30^2) so it stays the main island
+  HOME_MIN_SIZE = 2828, // the home landmass must reach r >= 30 (area pi * 30^2)
   HOME_MIN_FLAT = 190, // level buildable tiles on the home plateau
   KEEP_OPEN_TARGET = 86, // keep opening cliff bands until this many tiles are reachable ...
   KEEP_WALK_BIG = 85, // ... and a large island must end up with at least this many
   KEEP_WALK_SMALL = 55, // small islets only need a walkable clearing and shore
-  BIG_MIN = 2, // the home island plus at least one large island for Greyhaven and the island picker
-  BIG_MAX = 4,
-  ISLAND_MIN = 3, // landmasses bigger than 25 tiles on the map
-  ISLAND_MAX = 5,
-  HOME_SHARE_MIN = 0.552, // home island share of all land (tests assert 0.55-0.70)
-  HOME_SHARE_MAX = 0.698,
-  SECONDARY_MAX = 0.4, // a secondary island is at most 40% of the home island
-  HOME_ELONG_MIN = 1.45, // long axis / short axis of the home island
+  MAIN_ISLANDS = 4, // landmasses bigger than SMALL_ISLAND: four similar main islands, none dominant
+  EDGE_KEEP = 6, // no land tile lies closer than this to the map border
+  MAIN_SHARE_MIN = 0.19, // each main island's share of all land (tests assert 0.19-0.31)
+  MAIN_SHARE_MAX = 0.31,
+  MAIN_RATIO_MAX = 1.6, // largest main island / smallest main island
+  ISLAND_ELONG_MIN = 1.3, // long axis / short axis of every main island
   BAY_DEPTH_MIN = 0.35, // a deep bay reaches this share of the island's width toward its centre
   CHANNEL_MAX = 14, // clustered islands: nearest coast-to-coast water gap, in tiles
-  LAND_MIN = 0.32, // share of the map covered by land
-  LAND_MAX = 0.45,
+  LAND_MIN = 0.24, // share of the map covered by land
+  LAND_MAX = 0.36,
   TREE_MIN = 0.25, // share of land covered by trees at the default land character
   TREE_MAX = 0.45,
   ROCK_MIN = 300, // stone outcrop tiles on the map
@@ -175,15 +171,10 @@ function rollCharacter(s) {
   // Octave weights come from makeFbm; here the warp, sea level, noise strength and home size all roll too.
   // Warm up the LCG so neighbouring seeds do not start with near-identical rolls.
   for (let i = 0; i < 6; i++) roll()
-  // The home island carries 55-70% of the land, so its scale follows the rolled land share; the hamlet sits
-  // anywhere well inside the map, and every seed rolls a different spot.
-  const hx = pickInt(58, 134),
-    hz = pickInt(58, 134),
-    landTarget = rnd(0.36, 0.4),
-    shareTarget = rnd(0.595, 0.625),
-    homeR = clamp(Math.sqrt((landTarget * shareTarget * N * N) / 6.0), 28, 42),
-    secStyle = roll(),
-    nSec = secStyle < 0.2 ? 2 : secStyle < 0.82 ? 3 : 4,
+  // Four similar main islands share the rolled land target, so the base radius of every island follows it;
+  // the hamlet spot and each island's place and heading come from the planner in step 2.
+  const landTarget = rnd(0.27, 0.31),
+    mainR = clamp(Math.sqrt((landTarget * N * N) / (MAIN_ISLANDS * 3.0)), 34, 42),
     seaLevel = rnd(0.16, 0.2),
     noiseAmp = rnd(0.55, 0.78),
     warpAmp = rnd(3.5, 6),
@@ -201,16 +192,14 @@ function rollCharacter(s) {
     nMeander = valueNoise(Math.floor(roll() * 2147483647)),
     highT = rnd(0.3, 0.36),
     cliffT = highT + rnd(0.13, 0.18),
-    slopeT = rnd(0.022, 0.032),
-    sandT = rnd(0.08, 0.11)
-  setHome(hx, hz)
+    slopeT = rnd(0.022, 0.032)
   return {
     roll,
     rnd,
     pickInt,
-    home: { x: hx, z: hz },
-    homeR,
-    nSec,
+    home: { x: 0, z: 0 },
+    homeLake: null,
+    mainR,
     seaLevel,
     noiseAmp,
     warpAmp,
@@ -225,15 +214,14 @@ function rollCharacter(s) {
     highT,
     cliffT,
     slopeT,
-    sandT,
   }
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Step 2: plan the landmasses. One dominant, elongated and bent home island (an anisotropic main bump with
-// bent arms of elongated lobes, turning 40-100 degrees in total) and a deep bay cut between its arms;
-// then 2-4 clearly smaller bent islands clustered close to other coast (narrow channels), each with its own
-// bay or lake where it is big enough, plus 1-3 tiny skerries. Land may run off the map edges.
+// Step 2: plan the landmasses. Four similar, elongated and bent main islands (an anisotropic main bump with
+// bent arms of elongated lobes, turning 40-100 degrees in total), one in each quadrant around a central sea,
+// each with a deep bay cut between its arms and a cove on the solid side. Every planned coast keeps a safety
+// margin from the map edge, so no island is ever cut off by the border. 0-2 tiny skerries fill open water.
 // ---------------------------------------------------------------------------------------------------------
 const TAU = Math.PI * 2,
   COAST = 0.83 // where a lone bump's contribution meets sea level, as a share of its ellipse radii
@@ -349,7 +337,6 @@ function bentBody(P, g, x, z, ang, r, o) {
         step = (prev.rx + lr * lsx) * o.step * rnd(0.9, 1.1),
         nx = prev.x + Math.cos(theta) * step,
         nz = prev.z + Math.sin(theta) * step
-      if (nx < -lr * 0.2 || nz < -lr * 0.2 || nx > N - 1 + lr * 0.2 || nz > N - 1 + lr * 0.2) break
       const cand = stretched(nx, nz, lr, bumpAmp * rnd(0.9, 1.0), theta, lsx, lsz)
       g.bumps.push(cand)
       prev = cand
@@ -377,31 +364,80 @@ function cutBay(P, g, main, depth, halfW, amp = 1) {
   if (bx < -rz || bz < -rz || bx > N - 1 + rz || bz > N - 1 + rz) return null
   const bay = stretched(bx, bz, 1, -bumpAmp * amp * rnd(0.96, 1.12), ang, rx, rz)
   g.bumps.push(bay)
+  // A wider funnel at the mouth turns the slot into a natural V-shaped bay.
+  const fx = main.x + vx * (reach + 0.03 * depth),
+    fz = main.z + vz * (reach + 0.03 * depth)
+  g.bumps.push(stretched(fx, fz, 1, -bumpAmp * amp * rnd(0.5, 0.62), ang, Math.max(2.4, depth * 0.2), halfW * rnd(1.8, 2.3)))
   return bay
 }
 
+// The home island's first lake lies at most this many tiles from the hamlet (centre), so a Noria can reach
+// fresh water from the starting Keep.
+const HOME_LAKE_NEAR = 26
+
+// Sum of the bump kernel at (x, z) over the bumps already placed: the height those bumps alone would give
+// there, before noise and sea level.
+function bumpSum(bumps, x, z) {
+  let m = 0
+  for (const b of bumps) {
+    const dx = x - b.x,
+      dz = z - b.z,
+      lx = (dx * b.c + dz * b.s) / b.rx,
+      lz = (-dx * b.s + dz * b.c) / b.rz,
+      q = lx * lx + lz * lz
+    if (q < 1) {
+      const f = 1 - q
+      m += b.a * f * Math.sqrt(f)
+    }
+  }
+  return m
+}
+
 // Inland lake basin: a deep negative hollow on the solid part of the main bump, away from the hamlet, the bay
-// and the outer sea. Returns true when a basin was placed.
+// and the outer sea. A basin is kept only when its whole rim lies inside the main bump (so the lake never
+// breaks through to the sea) and its hollow clearly outweighs the bumps already placed at its centre (so the
+// heightfield really drops below sea level there instead of leaving dry ground). `opts.near` also keeps the
+// lake within that many tiles of the hamlet. Returns the lake bump, or null when no basin was placed.
 function addLake(P, g, main, W, opts = {}) {
   const { rnd, bumpAmp, roll } = P
-  for (let t = 0; t < 16; t++) {
+  for (let t = 0; t < (opts.near ? 64 : 24); t++) {
     const ang = roll() * TAU,
       cos = Math.cos(ang),
       sin = Math.sin(ang),
       r = clamp(W * rnd(0.065, 0.1), 2.2, 5.2),
-      dist = rnd(0.28, 0.56) * coastReach(main, cos, sin),
+      reach = coastReach(main, cos, sin),
+      dist = rnd(0.28, 0.56) * reach,
       nx = main.x + cos * dist,
       nz = main.z + sin * dist
     if (nx < r + 2 || nz < r + 2 || nx > N - 3 - r || nz > N - 3 - r) continue
+    if (dist + r * 1.25 + 5 > reach) continue
     if (Math.hypot(nx - HOME.cx, nz - HOME.cz) < Math.max(HOME.rx, HOME.rz) + 5 + r * 1.3) continue
+    if (opts.near && Math.hypot(nx - HOME.cx, nz - HOME.cz) > opts.near) continue
     if (opts.bay && Math.hypot(nx - opts.bay.x, nz - opts.bay.z) < r * 1.2 + Math.hypot(opts.bay.rx, opts.bay.rz) * 0.55) continue
     if (opts.avoid && opts.avoid.some((l) => Math.hypot(nx - l.x, nz - l.z) < r + l.r * 1.6 + 3)) continue
-    const lake = stretched(nx, nz, r, -bumpAmp * rnd(0.95, 1.15), ang + Math.PI / 2, rnd(0.95, 1.25), rnd(0.78, 1.0))
+    const amp = bumpAmp * rnd(0.95, 1.15),
+      lsx = rnd(0.95, 1.25),
+      lsz = rnd(0.78, 1.0)
+    // Below sea level * 0.35 the noise gate is closed, so the basin fills with water whatever the noise rolls.
+    if (bumpSum(g.bumps, nx, nz) - amp > P.seaLevel * 0.35 - 0.05) continue
+    const lake = stretched(nx, nz, r, -amp, ang + Math.PI / 2, lsx, lsz)
     g.bumps.push(lake)
     ;(g.lakes ??= []).push(lake)
-    return true
+    return lake
   }
-  return false
+  return null
+}
+
+// Open meadow rim around the home island's first lake: the tiles of the lake bump grown by 4 tiles. No
+// trees or outcrops grow there, so the fresh-water shore beside the hamlet stays clear for a Noria.
+function onHomeLakeShore(P, x, z) {
+  const l = P.homeLake
+  if (!l) return false
+  const dx = x - l.x,
+    dz = z - l.z,
+    lx = (dx * l.c + dz * l.s) / (l.rx + 4),
+    lz = (-dx * l.s + dz * l.c) / (l.rz + 4)
+  return lx * lx + lz * lz <= 1
 }
 
 // Coarse check of the planned bump field (no noise): what share of the sampled land sits in the largest
@@ -473,159 +509,159 @@ function keepWhole(P, g, bay) {
   return bay
 }
 
-// Home island: a bent, elongated body whose main bump carries the hamlet plateau on its solid side. A deep
-// bay cuts in between the arms on the +v side; 1-2 lakes sit in the body. P.homeR sets the scale.
-function planHomeIsland(P, groups) {
-  const { roll, rnd, pickInt, homeR, bumpAmp } = P
-  const g = { bumps: [], home: true }
-  groups.push(g)
-  const ang = roll() * TAU,
-    vx = -Math.sin(ang),
-    vz = Math.cos(ang),
-    off = rnd(3, 5),
-    cx = P.home.x - vx * off,
-    cz = P.home.z - vz * off
-  const main = bentBody(P, g, cx, cz, ang, homeR, {
-    sx: rnd(1.62, 1.88),
-    sz: rnd(0.84, 0.96),
-    lobe: rnd(0.66, 0.8),
-    step: rnd(0.42, 0.5),
-    bend: rnd(0.42, 0.62),
-    shrink: 0.87,
-    forward: pickInt(2, 3),
-    back: pickInt(1, 2),
-    backScale: 0.9,
-  })
-  const W = coastFrame(g).width,
-    // Keep a land bridge of at least 15 tiles behind the bay tip so the island never splits in two.
-    bridge = 15,
-    reachV = coastReach(main, Math.cos(ang + Math.PI / 2), Math.sin(ang + Math.PI / 2)),
-    bayDepth = Math.min(W * rnd(0.44, 0.52), 2 * reachV - bridge),
-    bay = cutBay(P, g, main, Math.max(bayDepth, W * 0.36), clamp(W * rnd(0.075, 0.12), 4.5, 11), rnd(0.98, 1.1))
-  keepWhole(P, g, bay)
-  // A smaller cove on the solid side of the island, so both sides of the coast have water features.
-  const side = roll() < 0.5 ? 1 : -1,
-    cang = ang - Math.PI / 2 + side * rnd(0.45, 0.85),
-    cdx = Math.cos(cang),
-    cdz = Math.sin(cang),
-    creach = coastReach(main, cdx, cdz)
-  g.bumps.push(
-    stretched(main.x + cdx * (creach + 0.03 * W), main.z + cdz * (creach + 0.03 * W), 1, -bumpAmp * rnd(0.82, 1.0), cang, W * rnd(0.07, 0.11), W * rnd(0.05, 0.075)),
-  )
-  for (let k = 0, n = roll() < 0.8 ? 1 : 2; k < n; k++) addLake(P, g, main, W, { bay, avoid: g.lakes })
+// Planned coast ellipses keep PLAN_EDGE tiles from the map border: noise and domain warp push the real
+// coast a few tiles past the ellipse, and the finished map must keep EDGE_KEEP tiles of sea around the land.
+const PLAN_EDGE = 13,
+  // Farthest point of a bump ellipse from its centre along the x or z axis (support function).
+  supportX = (b) => Math.hypot(b.rx * b.c, b.rz * b.s),
+  supportZ = (b) => Math.hypot(b.rx * b.s, b.rz * b.c)
+// True when every bump of a planned group keeps `edge` tiles from the map border: positive bumps are measured
+// at their coast ellipse (COAST of the bump radius) and bays and lakes at their full ellipse.
+function planFits(g, edge) {
+  for (const b of g.bumps) {
+    const k = b.a > 0 ? COAST : 1,
+      rx = k * supportX(b),
+      rz = k * supportZ(b)
+    if (b.x - rx < edge || b.z - rz < edge || b.x + rx > N - 1 - edge || b.z + rz > N - 1 - edge) return false
+  }
+  return true
 }
 
-// Place one secondary island: a smaller bent body with its bay side (+v) facing away from its anchor, anchored
-// gapMin-gapMax coast tiles from the home island or another secondary so channels stay narrow. Returns null
-// when no position fits.
-function planIsland(P, groups, r, opts) {
-  const { roll, rnd, pickInt } = P
-  for (let attempt = 0; attempt < 800; attempt++) {
-    const anchor = groups[opts.anchor === 'any' ? pickInt(0, groups.length - 1) : 0],
-      aMain = anchor.bumps[0],
-      ang = roll() * TAU,
-      cos = Math.cos(ang),
-      sin = Math.sin(ang),
-      gap = rnd(opts.gapMin, opts.gapMax),
-      dist = coastReach(aMain, cos, sin) + r * 1.15 + gap,
-      x = aMain.x + cos * dist,
-      z = aMain.z + sin * dist
-    if (x < r * 0.5 || z < r * 0.5 || x > N - 1 - r * 0.5 || z > N - 1 - r * 0.5) continue
-    // The bay side of the new island faces away from the anchor, turned by a random angle.
-    const away = Math.atan2(z - aMain.z, x - aMain.x),
-      bayDir = away + (roll() < 0.5 ? 1 : -1) * rnd(0.2, 0.9),
-      mainAng = bayDir - Math.PI / 2
-    const g = { bumps: [], island: true }
-    const main = bentBody(P, g, x, z, mainAng, r, {
-      sx: rnd(1.42, 1.72),
-      sz: rnd(0.78, 0.94),
-      lobe: rnd(0.56, 0.72),
-      step: rnd(0.42, 0.52),
-      bend: rnd(0.38, 0.58),
-      shrink: 0.85,
-      forward: pickInt(2, 3),
-      back: pickInt(0, 2),
-      others: groups,
-      keepGap: 3,
+// One main island: a bent, elongated body near (qx, qz) with its long axis along `baseAng`, a deep bay cut in
+// between the arms on the +v side, a cove on the solid side and 0-2 inland lakes (3 when the cove closes). The
+// home island also carries the hamlet tile on the solid side of its main bump. Returns null when 160 tries find no body that
+// leaves open water to every island already planned and stays inside the map.
+function planMainIsland(P, groups, qx, qz, baseAng, r, isHome) {
+  const { roll, rnd, pickInt, bumpAmp } = P
+  for (let attempt = 0; attempt < 160; attempt++) {
+    const cx = qx + rnd(-6, 6),
+      cz = qz + rnd(-6, 6),
+      ang = baseAng + rnd(-0.2, 0.2),
+      g = { bumps: [], main: true }
+    const main = bentBody(P, g, cx, cz, ang, r * rnd(0.95, 1.05), {
+      sx: rnd(1.42, 1.64),
+      sz: rnd(0.84, 0.96),
+      lobe: rnd(0.5, 0.62),
+      step: rnd(0.34, 0.4),
+      bend: rnd(0.6, 0.85),
+      shrink: 0.8,
+      forward: pickInt(1, 2),
+      back: 1,
+      backScale: 0.8,
     })
-    // Check the channel is narrow to the anchor and every island stays separate.
-    let ok = true,
-      gapAnchor = 1e9
-    for (const o of groups) {
-      const cg = coastGap(g, o)
-      if (o === anchor) gapAnchor = cg
-      if (cg < (o === anchor ? opts.gapMin - 1.5 : 3)) {
-        ok = false
-        break
-      }
+    if (groups.some((o) => coastGap(g, o) < 7)) continue
+    // Home island: the hamlet tile sits on the solid side of the main bump, opposite the bay.
+    let homeTile = null
+    if (isHome) {
+      const vx = -Math.sin(ang),
+        vz = Math.cos(ang),
+        off = rnd(3, 5)
+      homeTile = { x: Math.round(main.x - vx * off), z: Math.round(main.z - vz * off) }
+      if (homeTile.x < 28 || homeTile.z < 28 || homeTile.x > N - 29 || homeTile.z > N - 29) continue
+      setHome(homeTile.x, homeTile.z)
     }
-    if (!ok || gapAnchor > opts.gapMax + 3) continue
-    const W = coastFrame(g).width
-    let bay = null
-    if (opts.bay) {
-      const reachV = coastReach(main, Math.cos(mainAng + Math.PI / 2), Math.sin(mainAng + Math.PI / 2)),
-        depth = Math.min(W * rnd(0.48, 0.56), 2 * reachV - 8)
-      bay = cutBay(P, g, main, Math.max(depth, W * 0.38), clamp(W * rnd(0.085, 0.13), 3.5, 9), rnd(1.04, 1.16))
-      bay = keepWhole(P, g, bay)
+    const fr = coastFrame(g),
+      W = fr.width
+    // Every main island must read as an elongated island, not a disc.
+    if (fr.length / W < 1.6) continue
+    const bridge = 16, // land bridge behind the bay tip: noise must never split the island in two
+      reachV = coastReach(main, Math.cos(ang + Math.PI / 2), Math.sin(ang + Math.PI / 2)),
+      bayDepth = Math.min(W * rnd(0.46, 0.56), 2 * reachV - bridge),
+      bay = cutBay(P, g, main, Math.max(bayDepth, W * 0.36), clamp(W * rnd(0.09, 0.135), 5, 11), rnd(1.02, 1.14))
+    keepWhole(P, g, bay)
+    // A smaller cove on the solid side of the island, so both sides of the coast have water features.
+    const side = roll() < 0.5 ? 1 : -1,
+      cang = ang - Math.PI / 2 + side * rnd(0.45, 0.85),
+      cdx = Math.cos(cang),
+      cdz = Math.sin(cang),
+      creach = coastReach(main, cdx, cdz)
+    g.bumps.push(
+      stretched(main.x + cdx * (creach + 0.07 * W), main.z + cdz * (creach + 0.07 * W), 1, -bumpAmp * rnd(0.82, 1.0), cang, W * rnd(0.07, 0.11), W * rnd(0.05, 0.075)),
+    )
+    // The home island always gets a lake within reach of the hamlet, so a Noria can draw fresh water near
+    // the first Keep; every other main island rolls 0-2 lakes.
+    const lakeRoll = roll(),
+      lakeN = isHome ? (lakeRoll < 0.7 ? 1 : 2) : lakeRoll < 0.3 ? 0 : lakeRoll < 0.85 ? 1 : 2
+    let homeLake = null
+    for (let k = 0; k < lakeN; k++) {
+      const lake = addLake(P, g, main, W, { bay, avoid: g.lakes, near: isHome && k === 0 ? HOME_LAKE_NEAR : 0 })
+      if (isHome && k === 0) homeLake = lake
     }
-    else if (roll() < 0.6) {
-      // Small islands get a modest cove instead of a full bay.
-      const side = roll() < 0.5 ? 1 : -1,
-        cang = mainAng + Math.PI / 2 + side * rnd(0.5, 1.0),
-        cdx = Math.cos(cang),
-        cdz = Math.sin(cang),
-        creach = coastReach(main, cdx, cdz)
-      g.bumps.push(
-        stretched(main.x + cdx * (creach + 0.02 * W), main.z + cdz * (creach + 0.02 * W), 1, -P.bumpAmp * rnd(0.82, 1.0), cang, W * rnd(0.07, 0.1), W * rnd(0.05, 0.08)),
-      )
+    if (!planFits(g, PLAN_EDGE)) continue
+    if (isHome) {
+      P.home = homeTile
+      P.homeLake = homeLake
     }
-    if (opts.lakes && roll() < opts.lakes) addLake(P, g, main, W, { bay, avoid: g.lakes })
     return g
   }
   return null
 }
 
+// Four main islands on a loose, staggered 2x2 lattice turned by a small rolled angle. All four long axes run
+// along the lattice columns, so the elongated bodies pack like four cards in a box: narrow sea lanes between
+// the rows and columns, open sea all around and a wide margin to the map border on every side. 0-2 tiny
+// skerries fill gaps in open water. Returns null when the four islands cannot be packed.
 function planArchipelago(P) {
-  const { roll, rnd, pickInt, homeR, nSec } = P
-  const groups = []
-  planHomeIsland(P, groups)
-  // Radius of each secondary bump as a share of the home bump: area scales with the square, so these give
-  // 20-35%, 12-25%, 8-17% and 4-10% of the home island. Every secondary stays under 40% of the home island.
-  // Observed area grows with roughly 0.77 * ratio^2 of the home island, so these give about 28-35%,
-  // 17-22%, 10-14% and 5-8% of the home island: the home keeps 58-68% of the land, every secondary stays
-  // well under 40% of the home island.
-  const ratios = {
-    2: [rnd(0.64, 0.69), rnd(0.5, 0.56)],
-    3: [rnd(0.63, 0.68), rnd(0.5, 0.55), rnd(0.38, 0.43)],
-    4: [rnd(0.6, 0.65), rnd(0.48, 0.53), rnd(0.38, 0.43), rnd(0.28, 0.33)],
-  }[nSec]
-  for (let k = 0; k < nSec; k++) {
-    const big = k === 0,
-      r = homeR * ratios[k]
-    const g = planIsland(P, groups, r, {
-      anchor: k === 0 ? 'home' : 'any',
-      gapMin: 6,
-      gapMax: 12,
-      bay: r >= 11,
-      lakes: big ? 0.85 : 0.35,
-    })
+  const { roll, rnd, pickInt, mainR } = P
+  const groups = [],
+    rot = rnd(-0.24, 0.24) + (roll() < 0.5 ? 0 : Math.PI / 2),
+    su = rnd(3, 8), // rows are staggered sideways by su ...
+    sv = rnd(3, 7), // ... and columns up or down by sv, so the four islands never sit on a plain grid
+    ux = Math.cos(rot),
+    uz = Math.sin(rot),
+    vx = -Math.sin(rot),
+    vz = Math.cos(rot),
+    hw = mainR * rnd(1.08, 1.2), // half width of an island across its short axis (with room for its arms)
+    hl = mainR * rnd(1.34, 1.46), // half length along its long axis
+    gx = hw + rnd(0.2, 1.5), // half the centre-to-centre distance between the two columns
+    gz = hl + rnd(0.2, 1.5), // half the centre-to-centre distance between the two rows
+    corners = [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ],
+    home = pickInt(0, MAIN_ISLANDS - 1)
+  // The home island takes a rolled corner; the others fill the remaining corners in order, each with its bay
+  // side turned to prefer one of the two sea lanes beside it.
+  for (let k = 0; k < corners.length; k++) {
+    const c = corners[(home + k) % corners.length],
+      a = rot + Math.PI / 2, // long axis along the lattice columns
+      prefer = roll() < 0.6 ? 1 : -1
+    let g = null
+    for (let t = 0; t < 4 && !g; t++) {
+      const s = 1 - 0.015 * t,
+        cu = c[0] * gx * (t < 2 ? 1 : 0.98) + c[1] * su,
+        cv = c[1] * gz * s + c[0] * sv,
+        px = mid + cu * ux + cv * vx,
+        pz = mid + cu * uz + cv * vz,
+        turn = t % 2 ? -prefer : prefer,
+        g2 = planMainIsland(P, groups, px, pz, a + (turn < 0 ? Math.PI : 0), mainR * (k === 0 ? rnd(0.99, 1.04) : rnd(0.96, 1.04)) * (t < 2 ? 1 : 0.97), k === 0)
+      g = g2
+      if (!g) continue
+    }
     if (!g) return null
     groups.push(g)
   }
-  // A few tiny skerries (each well under 25 tiles, so they never count as islands).
-  for (let k = 0, skerries = pickInt(1, 3); k < skerries; k++) {
+  // A cluster must be a cluster: at least one pair of main islands is about 12 planned coast tiles apart or less.
+  let near = 1e9
+  for (let a = 0; a < groups.length; a++)
+    for (let b = a + 1; b < groups.length; b++) near = Math.min(near, coastGap(groups[a], groups[b]))
+  if (near > 11.5) return null
+  // A few tiny skerries (each well under 25 tiles, so they never count as islands), well inside the map.
+  for (let k = 0, skerries = pickInt(0, 2); k < skerries; k++) {
     const r = rnd(1.3, 1.95)
-    for (let t = 0; t < 200; t++) {
-      const anchor = groups[pickInt(0, groups.length - 1)].bumps[0],
+    for (let t = 0; t < 250; t++) {
+      const anchor = groups[pickInt(0, MAIN_ISLANDS - 1)].bumps[0],
         ang = roll() * TAU,
         cos = Math.cos(ang),
         sin = Math.sin(ang),
-        dist = coastReach(anchor, cos, sin) + r * 1.2 + rnd(2, 6),
+        dist = coastReach(anchor, cos, sin) + r * 1.2 + rnd(3, 7),
         x = anchor.x + cos * dist,
         z = anchor.z + sin * dist
-      if (x < 1.5 || z < 1.5 || x > N - 2.5 || z > N - 2.5) continue
+      if (x < PLAN_EDGE + r || z < PLAN_EDGE + r || x > N - 1 - PLAN_EDGE - r || z > N - 1 - PLAN_EDGE - r) continue
       const b = makeBump(P, x, z, r, P.bumpAmp * rnd(1.5, 1.8), false)
-      if (groups.every((o) => coastSeparated({ bumps: [b] }, o, 2))) {
+      if (groups.every((o) => coastSeparated({ bumps: [b] }, o, 3))) {
         groups.push({ bumps: [b], tiny: true })
         break
       }
@@ -686,13 +722,14 @@ function shapeHeightfield(w, groups) {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Step 4: terrain tiers from the same field (beach sand, grass, highland grass, steep/high cliff rock), then
-// the home hamlet plateau: forced dry, level grass with a soft grassy rim.
+// Step 4: terrain kinds from the same field: grass on all land (its fertility shows in the soil colour:
+// yellow barren, green fertile, dark green very fertile) and dark unusable stone on the highest, steepest
+// ground where nothing can be built. Then the home hamlet plateau: forced level grass with a soft grassy rim.
 // ---------------------------------------------------------------------------------------------------------
 function paintTerrain(w) {
   const { P, H, elev, tiles } = w
-  const { sandT, cliffT, highT, slopeT } = P
-  const raw = new Uint8Array(N * N) // 0 grass, 1 sand, 2 high cliff, 3 slope cliff, 4 highland
+  const { cliffT, highT, slopeT } = P
+  const raw = new Uint8Array(N * N) // 0 grass, 2 high cliff, 3 slope cliff
   for (let z = 0; z < N; z++)
     for (let x = 0; x < N; x++) {
       const i = x + N * z,
@@ -707,27 +744,20 @@ function paintTerrain(w) {
       const gx = (elev[i + (x < N - 1 ? 1 : 0)] - elev[i - (x > 0 ? 1 : 0)]) * 0.5,
         gz = (elev[i + (z < N - 1 ? N : 0)] - elev[i - (z > 0 ? N : 0)]) * 0.5,
         slope = Math.sqrt(gx * gx + gz * gz)
-      if (e < sandT) {
-        kind = 'sand'
-        th = SAND_H
-        flag = 1
-      } else if (e > cliffT) {
+      if (e > cliffT + 0.06) {
         kind = 'cliff'
         th = CLIFF_H
         flag = 2
-      } else if (e > highT && slope > slopeT && H[i] > 0.3) {
+      } else if (e > highT + 0.06 && slope > slopeT * 1.75 && H[i] > 0.34) {
         kind = 'cliff'
         th = CLIFF_H
         flag = 3
-      } else if (e > highT) {
-        th = HIGHLAND_H
-        flag = 4
       }
       tiles.push({ kind, h: th, soil: 0, left: 0, b: 0 })
       raw[i] = flag
     }
-  // Cliff cleanup: slope cliffs need a cliff neighbour and lone high specks drop to highland, so cliffs read
-  // as connected plateau rims instead of noise.
+  // Cliff cleanup: slope cliffs need a cliff neighbour and lone high specks drop to grass, so cliffs read as
+  // connected rock patches instead of noise.
   for (let z = 1; z < N - 1; z++)
     for (let x = 1; x < N - 1; x++) {
       const i = x + N * z
@@ -739,31 +769,8 @@ function paintTerrain(w) {
       if ((raw[i] === 3 && n < 2) || (raw[i] === 2 && n === 0)) {
         const t = tiles[i]
         t.kind = 'grass'
-        t.h = elev[i] > highT ? HIGHLAND_H : FLAT_H
-        raw[i] = elev[i] > highT ? 4 : 0
-      }
-    }
-  // Wide pale beach on gentle coasts: grass within three tiles of the shore on low ground becomes sand.
-  for (let z = 1; z < N - 1; z++)
-    for (let x = 1; x < N - 1; x++) {
-      const i = x + N * z,
-        t = tiles[i]
-      if (t.kind !== 'grass' || t.h !== FLAT_H || raw[i] !== 0 || inHome(x, z)) continue
-      if (elev[i] > sandT * 2.1) continue
-      let nearWater = false
-      for (let dz = -3; dz <= 3 && !nearWater; dz++)
-        for (let dx = -3; dx <= 3; dx++) {
-          const xx = x + dx,
-            zz = z + dz
-          if (xx < 0 || zz < 0 || xx >= N || zz >= N) continue
-          if (Math.abs(dx) + Math.abs(dz) <= 3 && tiles[xx + N * zz].kind === 'water') {
-            nearWater = true
-            break
-          }
-        }
-      if (nearWater) {
-        t.kind = 'sand'
-        t.h = SAND_H
+        t.h = FLAT_H
+        raw[i] = 0
       }
     }
   // Flatten only the hamlet plateau and soften its rim: the coast keeps all of its noise and bays.
@@ -1067,14 +1074,56 @@ function markWaterNear(tiles) {
   return waterNear
 }
 
+// Unusable stone: 2-4 small dark rock patches on every main island, grown on high ground, spread out and kept
+// off the home plateau and Keep pads. They are the one land obstacle that has to be cleared with Rock Removal.
+function scatterCliffs(w) {
+  const { P, tiles, elev, compOf, comps, padNear } = w
+  const { rnd, pickInt } = P
+  const lists = comps.map(() => [])
+  for (let i = 0; i < N * N; i++) if (compOf[i] >= 0 && tiles[i].kind === 'grass' && !tiles[i].left) lists[compOf[i]].push(i)
+  for (const c of comps) {
+    if (c.size <= SMALL_ISLAND) continue
+    const list = lists[c.id],
+      placed = []
+    for (let k = 0, n = pickInt(2, 4); k < n; k++) {
+      const r = rnd(2.1, 3.6),
+        density = rnd(0.55, 0.78)
+      let spot = null
+      for (let pass = 0; pass < 80 && !spot; pass++) {
+        const i = list[Math.floor(rnd(0, list.length))],
+          x = X(i),
+          z = Z(i)
+        if (tiles[i].kind !== 'grass' || padNear[i] || nearHome(x, z)) continue
+        if (placed.some((q) => Math.hypot(q.x - x, q.z - z) < r + q.r + 3)) continue
+        // High ground is preferred; a low spot still gets a patch every few tries.
+        if (pass < 40 && rnd(0, 1) > 0.2 + (elev[i] - 0.3) * 2.4) continue
+        spot = { x, z, r, i }
+      }
+      if (!spot) continue
+      placed.push(spot)
+      for (let dz = -Math.ceil(r); dz <= Math.ceil(r); dz++)
+        for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++) {
+          const j = index(spot.x + dx, spot.z + dz)
+          if (j < 0 || compOf[j] !== c.id) continue
+          const t = tiles[j],
+            d = Math.hypot(dx, dz) / r
+          if (t.kind !== 'grass' || t.left || padNear[j] || nearHome(X(j), Z(j)) || d > 1) continue
+          if (rnd(0, 1) > density + (0.75 - d) * 0.35) continue
+          t.kind = 'cliff'
+          t.h = CLIFF_H
+        }
+    }
+  }
+}
+
 // Per-island tree cover rolled from the seed so each island has its own character.
 function rollCover(w) {
   const { P, comps, homeId } = w
   const { rnd } = P
   const coverOf = new Float32Array(comps.length)
   for (const c of comps) {
-    if (c.id === homeId) coverOf[c.id] = rnd(0.32, 0.375)
-    else if (c.size >= BIG_ISLAND) coverOf[c.id] = rnd(0.28, 0.36)
+    if (c.id === homeId) coverOf[c.id] = rnd(0.3, 0.36)
+    else if (c.size >= BIG_ISLAND) coverOf[c.id] = rnd(0.27, 0.36)
     else if (c.size > SMALL_ISLAND) coverOf[c.id] = rnd(0.22, 0.31)
     else coverOf[c.id] = rnd(0.15, 0.28)
   }
@@ -1118,17 +1167,16 @@ function scatterOutcrops(w) {
     const big = c.size >= BIG_ISLAND,
       crad = Math.sqrt(c.size / Math.PI),
       maxR = Math.min(5, Math.max(2.8, crad * 0.3)),
-      // The home island is much larger than before and there are fewer small islands, so the big landmasses
-      // carry more clusters: stone 300-600 and iron 150-350 tiles per map.
-      stoneN = c.id === homeId ? pickInt(10, 12) : big ? pickInt(6, 8) : pickInt(4, 5),
-      oreN = c.id === homeId ? pickInt(7, 9) : big ? pickInt(3, 5) : pickInt(2, 4),
+      // Four similar main islands share the outcrops: stone 300-600 and iron 150-350 tiles per map.
+      stoneN = big ? pickInt(6, 9) : pickInt(4, 5),
+      oreN = big ? pickInt(3, 5) : pickInt(2, 4),
       gap = crad * 0.7
     placed.length = 0
     const same = (kind) => placed.filter((q) => q.kind === kind),
       isOpen = (i) => {
         const x = X(i),
           z = Z(i)
-        return tiles[i].kind === 'grass' && !inHome(x, z) && !nearHome(x, z) && !padNear[i]
+        return tiles[i].kind === 'grass' && !inHome(x, z) && !nearHome(x, z) && !padNear[i] && !onHomeLakeShore(P, x, z)
       },
       // Is (x,z) far enough from every placed cluster? Same kind needs the full gap, other kind a
       // narrower one; neither may touch. f scales the gap (1 full, 0.5 for a tight fit, 0 off).
@@ -1279,7 +1327,7 @@ function scatterOutcrops(w) {
               j = index(x, z)
             if (j < 0 || compOf[j] !== c.id || !tiles[j].h) continue
             const t = tiles[j]
-            if (t.kind !== 'grass' || inHome(x, z) || nearHome(x, z) || padNear[j]) continue
+            if (t.kind !== 'grass' || inHome(x, z) || nearHome(x, z) || padNear[j] || onHomeLakeShore(P, x, z)) continue
             const d = Math.hypot(dx, dz),
               jitter = (hash2(x, z, 401 + (kind === 'ore' ? 17 : 0)) - 0.5) * 0.5
             if (d / rad + jitter > 1) continue
@@ -1320,7 +1368,7 @@ function scatterFlora(w, { coverOf }, waterNear) {
       if (!t.h) continue
       const m = fbmMoist(x, z) + (waterNear[i] ? 0.38 : 0)
       moist[i] = m
-      if (t.kind !== 'grass' || inHome(x, z) || padNear[i]) continue
+      if (t.kind !== 'grass' || inHome(x, z) || padNear[i] || onHomeLakeShore(P, x, z)) continue
       if (compOf[i] < 0) continue
       // Forest districts and clumps dominate; only a small per-tile jitter keeps edges from being straight.
       score[i] = fbmForest(x, z) * 0.58 + fbmClump(x, z) * 0.3 + m * 0.35 + (hash2(x, z, 777) - 0.5) * 0.05
@@ -1376,7 +1424,7 @@ function scatterFlora(w, { coverOf }, waterNear) {
 function openHomeWalkways(w) {
   const { tiles, compOf, homeId } = w
   if (homeId < 0) return
-  const openTile = (t) => t.kind === 'grass' || t.kind === 'sand',
+  const openTile = (t) => t.kind === 'grass',
     blockedTile = (t) => t.h > 0 && !openTile(t),
     start = index(HOME.cx | 0, HOME.cz | 0)
   for (let round = 0; round < 80; round++) {
@@ -1413,6 +1461,7 @@ function openHomeWalkways(w) {
       const t = tiles[j]
       if (t.h > 0 && !openTile(t)) {
         t.kind = 'grass'
+        t.h = FLAT_H
         t.left = 0
       }
     }
@@ -1431,7 +1480,7 @@ function placeStarterDeposits(w) {
         const d = Math.hypot(dx, dz)
         if (j < 0 || Math.max(Math.abs(dx), Math.abs(dz)) <= (p.big ? PAD_BIG_R : PAD_SMALL_R) || d > 10.6) continue
         const t = tiles[j]
-        if ((t.kind === 'grass' || t.kind === 'sand') && t.h < 0.45 && !t.left && !inHome(p.x + dx, p.z + dz))
+        if (t.kind === 'grass' && t.h < 0.45 && !t.left && !inHome(p.x + dx, p.z + dz))
           open.push([d, j])
       }
     open.sort((a, b) => a[0] - b[0] || a[1] - b[1])
@@ -1625,7 +1674,7 @@ function checkKeepClearing(c, p, tiles, compOf) {
         const r = k === 0 ? (x < N - 1 ? j + 1 : -1) : k === 1 ? (x > 0 ? j - 1 : -1) : k === 2 ? (z < N - 1 ? j + N : -1) : z > 0 ? j - N : -1
         if (r < 0 || seen[r] || compOf[r] !== c.id) continue
         const t = tiles[r]
-        if (t.kind !== 'grass' && t.kind !== 'sand') continue
+        if (t.kind !== 'grass') continue
         seen[r] = 1
         q.push(r)
       }
@@ -1649,7 +1698,7 @@ function countHomeFlat(tiles) {
       const i = index(HOME_TILE.x + 1 + dx, HOME_TILE.z + 1 + dz)
       if (i < 0) continue
       const t = tiles[i]
-      if (t.h === FLAT_H && (t.kind === 'grass' || t.kind === 'sand') && !t.left) flat++
+      if (t.h === FLAT_H && t.kind === 'grass' && !t.left) flat++
     }
   return flat
 }
@@ -1903,7 +1952,7 @@ function markWaterClasses(w, lakes) {
   }
 }
 
-// Validate every gameplay invariant and the mapgen v3 composition targets, then build the save-ready state.
+// Validate every gameplay invariant and the mapgen v4 composition targets, then build the save-ready state.
 // Returns null when the map must be re-rolled. The river paths and lake bodies are returned beside the state
 // for tests only; they are not part of the game state.
 function finishWorld(w, lakes) {
@@ -1918,16 +1967,23 @@ function finishWorld(w, lakes) {
     const cid = final.compOf[index(p.x, p.z)]
     if (cid >= 0 && !padded.has(cid)) padded.set(cid, p)
   }
-  const islands = final.comps.filter((c) => c.size > 25).sort((a, b) => b.size - a.size)
-  if (islands.length < ISLAND_MIN || islands.length > ISLAND_MAX) return null
-  if (islands[0].id !== homeComp.id) return null
-  for (const c of final.comps) {
-    if (c.id === homeComp.id || c.size <= SMALL_ISLAND) continue
-    if (!checkKeepClearing(c, padded.get(c.id), tiles, final.compOf)) return null
+  // Four main islands (all larger than SMALL_ISLAND); every other landmass is a tiny skerry.
+  const islands = final.comps.filter((c) => c.size > SMALL_ISLAND).sort((a, b) => b.size - a.size)
+  if (islands.length !== MAIN_ISLANDS) return null
+  if (final.comps.length - islands.length > 3) return null
+  for (const c of islands) {
+    // Every main island can host the island picker and Greyhaven (r >= 18) ...
+    if (c.size < BIG_ISLAND) return null
+    // ... and every island except the home one has a level Keep clearing with open ground around it.
+    if (c.id !== homeComp.id && !checkKeepClearing(c, padded.get(c.id), tiles, final.compOf)) return null
   }
-  let bigCount = 0
-  for (const c of final.comps) if (c.size >= BIG_ISLAND) bigCount++
-  if (bigCount < BIG_MIN || bigCount > BIG_MAX) return null
+  // No island is cut off by the map border: the whole coast of every landmass sits inside the map.
+  for (const c of final.comps)
+    for (const i of c.list) {
+      const x = X(i),
+        z = Z(i)
+      if (x < EDGE_KEEP || z < EDGE_KEEP || x > N - 1 - EDGE_KEEP || z > N - 1 - EDGE_KEEP) return null
+    }
   let land = 0,
     trees = 0,
     rock = 0,
@@ -1941,20 +1997,23 @@ function finishWorld(w, lakes) {
   }
   const share = land / (N * N)
   if (share < LAND_MIN || share > LAND_MAX) return null
-  const homeShare = homeComp.size / land
-  if (homeShare < HOME_SHARE_MIN || homeShare > HOME_SHARE_MAX) return null
-  for (const c of islands) if (c.id !== homeComp.id && c.size >= homeComp.size * SECONDARY_MAX) return null
-  if (compPca(homeComp).elong < HOME_ELONG_MIN) return null
-  // Big negative shapes: 1-2 deep bays reaching >= 35% of the width on every large island, and at most 2 lakes.
+  // Four comparable main islands: no dominant island, each holds 19-31% of the land, the largest is at most
+  // 1.6x the smallest, and every one of them is elongated.
+  for (const c of islands) {
+    const f = c.size / land
+    if (f < MAIN_SHARE_MIN || f > MAIN_SHARE_MAX) return null
+    if (compPca(c).elong < ISLAND_ELONG_MIN) return null
+  }
+  if (islands[0].size > islands[islands.length - 1].size * MAIN_RATIO_MAX) return null
+  // Big negative shapes: 1-2 deep bays reaching >= 35% of the width on every main island, and at most 2 lakes.
   const sea = seaMaskOf(tiles)
   for (const c of islands) {
-    if (c.size < BIG_ISLAND) continue
     const bay = bayMetrics(tiles, c, sea)
     if (bay.depth < BAY_DEPTH_MIN || bay.deep < 1 || bay.deep > 2) return null
     const n = lakes.filter((body) => lakeOwner(final, body, tiles) === c.id).length
-    if (n > 2) return null
+    if (n > 3) return null
   }
-  // Clustered land: every island is 2-14 coast tiles from its nearest neighbour (narrow channels, never joined).
+  // Clustered land: every main island is 2-14 coast tiles from its nearest neighbour (narrow channels, never joined).
   for (let a = 0; a < islands.length; a++) {
     let nearest = 1e9
     for (let b = 0; b < islands.length; b++) {
@@ -2001,6 +2060,7 @@ function build(seedIn, woods) {
   w.homeId = w.compOf[index(HOME.cx | 0, HOME.cz | 0)]
   if (w.homeId < 0) return null
   if (!clearKeepPads(w)) return null
+  scatterCliffs(w)
   const waterNear = markWaterNear(w.tiles)
   const cover = rollCover(w)
   scatterOutcrops(w)
@@ -2048,7 +2108,7 @@ export function ground(s, area, water = false) {
       !s.tiles[i].b &&
       (water
         ? isWater(s.tiles[i]) && s.tiles[i].water !== WATER_DEEP
-        : ['grass', 'sand'].includes(s.tiles[i].kind)) &&
+        : s.tiles[i].kind === 'grass') &&
       s.tiles[i].h === s.tiles[area[0]].h,
   )
 }

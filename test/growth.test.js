@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { game, tick } from '../src/game.js'
 import { place, all, stock, invalid, hasTreasury } from '../src/town.js'
 import { book } from '../src/catalog.js'
-import { index, cells, X, Z } from '../src/world.js'
+import { index, cells, X, Z, N, distance } from '../src/world.js'
 
 test('every catalog building has a valid plot given prerequisites, resources and no road', () => {
   const s = game(71, 'Paxlon')
@@ -19,20 +19,26 @@ test('every catalog building has a valid plot given prerequisites, resources and
   for (const d of Object.values(book)) if (d.requires)
     s.buildings[id--] = { id, type: d.requires, work: 0, level: 1, area: [], i: index(hx, hz + 1), paused: false }
   s.buildings[-200] = { id: -200, type: 'reservoir', work: 0, level: 1, area: [], i: index(hx, hz + 1), paused: false }
-  // A few fake docks on the home coast so ships can satisfy their 5-tile dock requirement.
-  let docks = 0
-  for (let z = Math.max(4, hz - 13); z <= Math.min(187, hz + 27) && docks < 20; z++)
-    for (let x = Math.max(4, hx - 19); x <= Math.min(187, hx + 31) && docks < 20; x++) {
+  // A few fake docks on the nearest home coast so ships can satisfy their 5-tile dock requirement.
+  const R = 36,
+    hi = index(hx, hz),
+    shore = []
+  for (let z = Math.max(4, hz - R); z <= Math.min(N - 5, hz + R); z++)
+    for (let x = Math.max(4, hx - R); x <= Math.min(N - 5, hx + R); x++) {
       const j = index(x, z)
       if (s.tiles[j].kind !== 'water') continue
       if (![index(x + 1, z), index(x - 1, z), index(x, z + 1), index(x, z - 1)].some((k) => k >= 0 && s.tiles[k].kind === 'grass')) continue
-      const jid = -300 - docks++
-      s.tiles[j].b = jid
-      s.buildings[jid] = { id: jid, type: 'dock', work: 0, level: 1, area: [j], i: j, paused: false }
+      shore.push(j)
     }
+  shore.sort((a, b) => distance(a, hi) - distance(b, hi))
+  for (const j of shore.slice(0, 20)) {
+    const jid = -300 - j
+    s.tiles[j].b = jid
+    s.buildings[jid] = { id: jid, type: 'dock', work: 0, level: 1, area: [j], i: j, paused: false }
+  }
   const region = []
-  for (let z = Math.max(4, hz - 15); z <= Math.min(187, hz + 29); z++)
-    for (let x = Math.max(4, hx - 19); x <= Math.min(187, hx + 31); x++) region.push(index(x, z))
+  for (let z = Math.max(4, hz - R); z <= Math.min(N - 5, hz + R); z++)
+    for (let x = Math.max(4, hx - R); x <= Math.min(N - 5, hx + R); x++) region.push(index(x, z))
   for (const type in book) {
     if (type === 'keep') continue
     const ok = region.find((i) => !invalid(s, type, i))

@@ -1,9 +1,9 @@
 // Mapgen inspection tool: renders top-down PNGs and prints composition stats for the island generator.
-// Usage: node scripts/mapgen-sheet.mjs [--before] [--no-png] [--seeds=1,5,7,42,71,128,2024,31337] [--tag=after]
+// Usage: node scripts/mapgen-sheet.mjs [--no-png] [--seeds=1,5,7,42,71,128,2024,31337] [--tag=after]
 // Pure Node (zlib PNG writer), no external dependencies.
 import { deflateSync } from 'node:zlib'
 import { writeFileSync, mkdirSync } from 'node:fs'
-import { worldDetails, world, N, X, Z, BIG_ISLAND } from '../src/world.js'
+import { worldDetails, N, X, Z, BIG_ISLAND, WATER_FRESH, WATER_DEEP } from '../src/world.js'
 
 const args = process.argv.slice(2)
 const opt = (name, def) => {
@@ -11,8 +11,9 @@ const opt = (name, def) => {
   return a ? a.slice(name.length + 3) : def
 }
 const seeds = opt('seeds', '1,5,7,42,71,128,2024,31337').split(',').map(Number)
-const tag = opt('tag', args.includes('--before') ? 'before' : 'after')
+const tag = opt('tag', 'after')
 const noPng = args.includes('--no-png')
+const SMALL = 30
 
 // ---------------------------------------------------------------------------------------------
 // Geometry helpers
@@ -85,6 +86,7 @@ function convexHull(points) {
   upper.pop()
   return lower.concat(upper)
 }
+
 // Deep bay metric: sea water inside the island's convex hull. A bay is water that the hull bridges over.
 // Penetration = distance from a water tile to the hull edge (tiles). Depth ratio = max penetration / island
 // width W (extent across the PCA minor axis): 0.35 means an inlet reaching 35% of the width into the island.
@@ -161,7 +163,7 @@ function bays(w, comp, { sea }) {
     if (r >= 0.2) bayList.push(r)
     if (r > maxRatio) maxRatio = r
   }
-  return { depthRatio: maxRatio, count: bayList.length, bayDepths: bayList.sort((a, b) => b - a), width: W, elongation: pa.elongation }
+  return { depthRatio: maxRatio, count: bayList.length, width: W, elongation: pa.elongation }
 }
 
 // Sea-connected water (4-way flood from the map border water); lakes are excluded.
@@ -185,12 +187,11 @@ function seaMask(w) {
   return sea
 }
 
-// Minimum channel width between two land components: BFS over water from all tiles of a until b is hit.
+// Minimum channel width between two land components: BFS over water from all coast tiles of a until b is hit.
 function minChannel(w, a, b) {
   const owner = new Int32Array(N * N).fill(-1)
   for (const i of a.list) owner[i] = 0
   for (const i of b.list) owner[i] = 1
-  // 8-connected distance transform over water (tiles) seeded from a's coast tiles.
   const dist = new Int16Array(N * N).fill(-1),
     q = []
   for (const i of a.list) {
@@ -221,7 +222,6 @@ function minChannel(w, a, b) {
         if (xx < 0 || zz < 0 || xx >= N || zz >= N) continue
         const r = xx + N * zz
         if (owner[r] === 1) {
-          // water steps between coasts = d (8-connected steps minus the shared edge)
           const gap = d
           if (gap < best) best = gap
           if (best === 0) return 0
@@ -233,34 +233,6 @@ function minChannel(w, a, b) {
       }
   }
   return best
-}
-
-// Sand band width: for each sand tile, distance (4-way land steps) to the nearest water tile.
-function sandBand(w) {
-  const dist = new Int16Array(N * N).fill(-1),
-    q = []
-  for (let i = 0; i < N * N; i++) {
-    if (w.tiles[i].h) continue
-    dist[i] = 0
-    q.push(i)
-  }
-  for (let k = 0; k < q.length; k++) {
-    const j = q[k],
-      x = X(j),
-      z = Z(j)
-    for (const r of [x < N - 1 ? j + 1 : -1, x > 0 ? j - 1 : -1, z < N - 1 ? j + N : -1, z > 0 ? j - N : -1])
-      if (r >= 0 && dist[r] < 0) (dist[r] = dist[j] + 1), q.push(r)
-  }
-  const widths = []
-  let sand = 0
-  for (let i = 0; i < N * N; i++)
-    if (w.tiles[i].kind === 'sand') {
-      sand++
-      widths.push(dist[i])
-    }
-  widths.sort((a, b) => a - b)
-  const at = (p) => widths[Math.min(widths.length - 1, Math.floor(p * (widths.length - 1)))] || 0
-  return { sand, p50: at(0.5), p75: at(0.75), p90: at(0.9), max: widths[widths.length - 1] || 0 }
 }
 
 // Forest boundary cleanliness: 8-neighbour tree counts.
@@ -291,7 +263,7 @@ function plateauFlat(w) {
         z = h.z + dz
       if (x < 0 || z < 0 || x >= N || z >= N) continue
       const t = w.tiles[x + N * z]
-      if (t.h === 0.32 && (t.kind === 'grass' || t.kind === 'sand') && !t.left) flat++
+      if (t.h === 0.32 && t.kind === 'grass' && !t.left) flat++
     }
   return flat
 }
@@ -302,7 +274,7 @@ function plateauFlat(w) {
 export function stats(seed) {
   const { world: w, lakes } = worldDetails(seed, 1)
   const comps = components(w),
-    big = comps.filter((c) => c.size > 25),
+    main = comps.filter((c) => c.size > SMALL),
     land = comps.reduce((n, c) => n + c.size, 0)
   const home = comps.find((c) => c.list.includes((w.home?.x ?? 31) + N * (w.home?.z ?? 31))) || comps[0]
   const owner = new Int32Array(N * N).fill(-1)
@@ -315,31 +287,31 @@ export function stats(seed) {
     }
     return -1
   }
-  const lakesOnHome = lakes.filter((b) => compAt(b) === comps.indexOf(home)).length
-  const lakesPerBig = comps.filter((c) => c.size >= 1018).map((c) => lakes.filter((b) => compAt(b) === comps.indexOf(c)).length)
-  const homePca = pca(home)
+  const pcaOf = new Map(main.map((c) => [c, pca(c)]))
   const sea = seaMask(w)
-  const homeBays = bays(w, home, { sea })
-  const bigComps = comps.filter((c) => c.size >= 1018)
-  const bayOf = new Map(bigComps.map((c) => [c, bays(w, c, { sea })]))
+  const baysOf = new Map(main.map((c) => [c, bays(w, c, { sea })]))
+  const lakesOf = (c) => lakes.filter((b) => compAt(b) === comps.indexOf(c)).length
   const channels = []
-  for (let a = 0; a < big.length; a++) {
+  for (let a = 0; a < main.length; a++) {
     let nearest = 1e9
-    for (let b = 0; b < big.length; b++) {
+    for (let b = 0; b < main.length; b++) {
       if (a === b) continue
-      const g = minChannel(w, big[a], big[b])
+      const g = minChannel(w, main[a], main[b])
       if (g < nearest) nearest = g
       if (a < b) channels.push({ a: a + 1, b: b + 1, gap: g })
     }
     channels.push({ a: a + 1, nearest })
   }
-  const sand = sandBand(w)
   const forest = forestStats(w)
   let rock = 0,
     ore = 0,
     cliff = 0,
-    cliffLinked = 0
+    cliffLinked = 0,
+    fresh = 0,
+    edge = 1e9
   const isCliff = (x, z) => x >= 0 && z >= 0 && x < N && z < N && w.tiles[x + N * z].kind === 'cliff'
+  for (const c of comps)
+    for (const i of c.list) edge = Math.min(edge, X(i), Z(i), N - 1 - X(i), N - 1 - Z(i))
   for (let z = 0; z < N; z++)
     for (let x = 0; x < N; x++) {
       const t = w.tiles[x + N * z]
@@ -350,46 +322,35 @@ export function stats(seed) {
         let n = 0
         for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if ((dx || dz) && isCliff(x + dx, z + dz)) n++
         if (n >= 2) cliffLinked++
-      }
+      } else if (t.kind === 'water' && t.water === WATER_FRESH) fresh++
     }
   const cliffLinkedShare = cliff ? +(cliffLinked / cliff).toFixed(2) : 0
-  const h = w.home || { x: 31, z: 31 }
+  const sizes = main.map((c) => c.size)
   return {
     seed,
     landPct: +(100 * land / (N * N)).toFixed(1),
-    islands: big.length,
-    sizes: big.slice(0, 8).map((c) => c.size),
-    homeSharePct: +(100 * home.size / land).toFixed(1),
-    secondaryMaxPctOfHome: +(
-      100 *
-      Math.max(0, ...big.filter((c) => c !== home).map((c) => c.size)) /
-      home.size
-    ).toFixed(1),
-    homeR: +Math.sqrt(home.size / Math.PI).toFixed(1),
-    homeElong: +homePca.elongation.toFixed(2),
-    homeCenter: `${h.x},${h.z}`,
-    homeCenterLand: `${home.cx.toFixed(0)},${home.cz.toFixed(0)}`,
-    homeBayDepth: +homeBays.depthRatio.toFixed(2),
-    homeBays: homeBays.count,
-    bays: [...bayOf.values()].map((b) => `${b.depthRatio.toFixed(2)}/${b.count}`).join(' '),
-    lakes: lakes.length,
-    homeLakes: lakesOnHome,
-    lakesPerBig: lakesPerBig.join('/'),
+    islands: main.length,
+    skerries: comps.length - main.length,
+    home: main.indexOf(home) + 1,
+    shares: main.map((c) => +(100 * c.size / land).toFixed(1)),
+    sizeRatio: +(Math.max(...sizes) / Math.min(...sizes)).toFixed(2),
+    elongs: main.map((c) => +pcaOf.get(c).elongation.toFixed(2)),
+    minElong: +Math.min(...main.map((c) => pcaOf.get(c).elongation)).toFixed(2),
+    bays: main.map((c) => `${baysOf.get(c).depthRatio.toFixed(2)}/${baysOf.get(c).count}`),
+    lakes: main.map(lakesOf).join('/'),
+    fresh,
     trees: forest.tree,
     treePct: +(100 * forest.tree / land).toFixed(1),
     rock,
     ore,
     cliff,
     cliffLinked: cliffLinkedShare,
-    sand: sand.sand,
-    sandP50: sand.p50,
-    sandP90: sand.p90,
     forestInterior: +forest.interiorShare.toFixed(2),
     forestIsolated: +forest.isolatedShare.toFixed(3),
     channels: channels.map((c) => c.nearest ?? c.gap).filter((g) => g < 1000),
-    minChannel: Math.min(...channels.filter((c) => c.nearest != null).map((c) => c.nearest)),
-    bigIslands: bigComps.length,
-    secondaryElongs: big.filter((c) => c !== home).map((c) => +pca(c).elongation.toFixed(2)).join('/'),
+    nearest: channels.filter((c) => c.nearest != null).map((c) => c.nearest),
+    pairGaps: channels.filter((c) => c.gap != null).map((c) => c.gap),
+    minEdge: edge,
     plateau: plateauFlat(w),
   }
 }
@@ -457,36 +418,38 @@ function shoreDist(w) {
   return dist
 }
 const hex = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255]
+// Colours follow the Kingdoms and Castles tile list: yellow barren ground, green fertile ground, dark green
+// very fertile ground, dark rock for unusable stone, dark blue deep water, mid blue fresh water, pale blue
+// salt water.
 const COL = {
-  deep: hex(0x14303f),
-  mid: hex(0x1d4558),
-  shallow: hex(0x2f6a7a),
-  shoal: hex(0x4d8b90),
-  sand: hex(0xe4d193),
-  grass: hex(0x6f9a4a),
-  grassDry: hex(0x9aa356),
-  high: hex(0x879953),
-  cliff: hex(0x8f8b80),
+  deep: hex(0x1d5873),
+  salt: hex(0x2f7f97),
+  shallow: hex(0x4398ad),
+  shoal: hex(0x8fd0d0),
+  fresh: hex(0x3a86c0),
+  freshLight: hex(0x5aa6d4),
+  dry: hex(0xd0bb63),
+  grass: hex(0x7fa650),
+  veryFertile: hex(0x5c8c3c),
+  cliff: hex(0x5e5c57),
   tree: hex(0x2f5a30),
   treeDark: hex(0x23462a),
   rock: hex(0xbdb9aa),
   ore: hex(0xa55a3a),
-  meadow: hex(0x84a94f),
 }
-function tileColor(w, i, sd, soilVary) {
+function tileColor(w, i, sd) {
   const t = w.tiles[i]
   if (!t.h) {
     const d = sd[i]
+    if (t.water === WATER_FRESH) return d <= 1.5 ? COL.freshLight : COL.fresh
+    if (t.water === WATER_DEEP) return COL.deep
     if (d <= 1.5) return COL.shoal
     if (d <= 3) return COL.shallow
-    if (d <= 6) return COL.mid
-    return COL.deep
+    return COL.salt
   }
   switch (t.kind) {
-    case 'sand':
-      return COL.sand
     case 'tree':
-      return soilVary[i] > 0.55 ? COL.treeDark : COL.tree
+      return COL[((X(i) * 7 + Z(i) * 13) % 5) === 0 ? 'treeDark' : 'tree']
     case 'rock':
       return COL.rock
     case 'ore':
@@ -496,25 +459,16 @@ function tileColor(w, i, sd, soilVary) {
     case 'shoal':
       return COL.shoal
     default:
-      if (t.h === 0.44) return COL.high
-      return soilVary[i] > 0.5 ? COL.meadow : soilVary[i] < -0.4 ? COL.grassDry : COL.grass
+      return t.soil === 0 ? COL.dry : t.soil === 2 ? COL.veryFertile : COL.grass
   }
 }
 function renderWorld(w, px = 3) {
   const sd = shoreDist(w),
     size = N * px,
     rgb = Buffer.alloc(size * size * 3)
-  // Light deterministic variation from soil + tile coords, so regions read like the game.
-  const vary = new Float32Array(N * N)
   for (let z = 0; z < N; z++)
     for (let x = 0; x < N; x++) {
-      const i = x + N * z,
-        t = w.tiles[i]
-      vary[i] = (t.soil === 2 ? 0.4 : t.soil === 0 ? -0.6 : 0) + Math.sin(x * 0.21 + z * 0.17) * 0.5
-    }
-  for (let z = 0; z < N; z++)
-    for (let x = 0; x < N; x++) {
-      const c = tileColor(w, x + N * z, sd, vary)
+      const c = tileColor(w, x + N * z, sd)
       for (let dz = 0; dz < px; dz++) {
         let off = ((z * px + dz) * size + x * px) * 3
         for (let dx = 0; dx < px; dx++) {
@@ -541,26 +495,30 @@ if (!noPng || process.argv[1].endsWith('mapgen-sheet.mjs')) {
   const rows = []
   for (const seed of seeds) rows.push(stats(seed))
   const keys = [
-    'seed', 'landPct', 'islands', 'homeSharePct', 'secondaryMaxPctOfHome', 'homeR', 'homeElong', 'homeCenter',
-    'homeBayDepth', 'homeBays', 'bays', 'lakes', 'homeLakes', 'lakesPerBig', 'trees', 'treePct', 'rock', 'ore', 'cliff', 'cliffLinked',
-    'sand', 'sandP50', 'sandP90', 'forestInterior', 'forestIsolated', 'minChannel', 'channels', 'bigIslands', 'secondaryElongs', 'plateau', 'sizes',
+    'seed', 'landPct', 'islands', 'skerries', 'home', 'shares', 'sizeRatio', 'elongs', 'minElong', 'bays', 'lakes', 'fresh',
+    'trees', 'treePct', 'rock', 'ore', 'cliff', 'cliffLinked', 'forestInterior', 'forestIsolated', 'nearest', 'pairGaps', 'minEdge', 'plateau',
   ]
   console.log(keys.join('\t'))
   for (const r of rows) console.log(keys.map((k) => (Array.isArray(r[k]) ? r[k].join('/') : r[k])).join('\t'))
   const avg = (k) => (rows.reduce((n, r) => n + r[k], 0) / rows.length).toFixed(2)
   console.log(
-    `AVG land ${avg('landPct')}% share ${avg('homeSharePct')}% elong ${avg('homeElong')} bayDepth ${avg('homeBayDepth')} ` +
-      `treePct ${avg('treePct')} sandP90 ${avg('sandP90')} forestInterior ${avg('forestInterior')} minChannel ${avg('minChannel')}`,
+    `AVG land ${avg('landPct')}% treePct ${avg('treePct')} rock ${avg('rock')} ore ${avg('ore')} cliff ${avg('cliff')} ` +
+      `minElong ${avg('minElong')} nearest ${avg('minEdge')} forestInterior ${avg('forestInterior')}`,
   )
   const fails = []
   for (const r of rows) {
-    if (r.landPct < 32 || r.landPct > 45) fails.push(`seed ${r.seed}: land ${r.landPct}%`)
-    if (r.islands < 3 || r.islands > 5) fails.push(`seed ${r.seed}: islands ${r.islands}`)
-    if (r.homeSharePct < 55 || r.homeSharePct > 70) fails.push(`seed ${r.seed}: home share ${r.homeSharePct}%`)
-    if (r.secondaryMaxPctOfHome >= 40) fails.push(`seed ${r.seed}: secondary ${r.secondaryMaxPctOfHome}% of home`)
-    if (r.rock < 300 || r.rock > 600) fails.push(`seed ${r.seed}: rock ${r.rock}`)
-    if (r.ore < 150 || r.ore > 350) fails.push(`seed ${r.seed}: ore ${r.ore}`)
-    if (r.treePct < 25 || r.treePct > 45) fails.push(`seed ${r.seed}: trees ${r.treePct}%`)
+    const bad = (msg) => fails.push(`seed ${r.seed}: ${msg}`)
+    if (r.islands !== 4) bad(`islands ${r.islands}`)
+    if (r.landPct < 24 || r.landPct > 36) bad(`land ${r.landPct}%`)
+    if (Math.min(...r.shares) < 19 || Math.max(...r.shares) > 31) bad(`shares ${r.shares.join('/')}`)
+    if (r.sizeRatio > 1.6) bad(`size ratio ${r.sizeRatio}`)
+    if (r.minElong < 1.3) bad(`elong ${r.minElong}`)
+    if (r.rock < 300 || r.rock > 600) bad(`rock ${r.rock}`)
+    if (r.ore < 150 || r.ore > 350) bad(`ore ${r.ore}`)
+    if (r.treePct < 25 || r.treePct > 45) bad(`trees ${r.treePct}%`)
+    if (r.minEdge < 6) bad(`edge ${r.minEdge}`)
+    if (Math.max(...r.nearest) > 14) bad(`nearest ${r.nearest.join('/')}`)
+    if (Math.min(...r.pairGaps) < 2) bad(`gap ${r.pairGaps.join('/')}`)
   }
   console.log('FAILS:', fails.length ? fails.join(' | ') : 'none')
   if (!noPng) {
