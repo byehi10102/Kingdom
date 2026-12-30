@@ -43,6 +43,8 @@ test('gate excludes raiders, a staffed ballista with Chamber of War fires, defen
   assert.equal(s.shots.length, 1)
   assert(s.enemies.every((e) => e.hp <= 0))
   const post = place(s, 'barracks', index(23, 26), 0, true)
+  const keep = all(s).find((b) => b.type === 'keep')
+  Object.assign(keep.stock, { gold: (keep.stock.gold || 0) + 10, armaments: (keep.stock.armaments || 0) + 5 })
   const free = resident(s)
   assert(recruit(s, post))
   assert(s.people.some((p) => p.guard === post.id))

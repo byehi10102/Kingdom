@@ -59,6 +59,8 @@ test('priority reassigns work and preserves cargo; an archer cannot be hired twi
   const a = instant(s, 'archery', 4, 4),
     p = resident(s)
   a.active = true
+  const keep = all(s).find((b) => b.type === 'keep')
+  Object.assign(keep.stock, { gold: (keep.stock.gold || 0) + 10, armaments: (keep.stock.armaments || 0) + 5 })
   assert(recruit(s, a))
   assert(!recruit(s, a))
   assign(s)

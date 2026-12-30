@@ -235,6 +235,11 @@ export function labor(s, p, b, dt) {
     p.returning = false
   }
   if (b.work) return construct(s, p, b, dt)
+  // A crew whose yearly wage was not paid stops work until the wage is paid.
+  if (b.unpaid) {
+    p.status = 'Wages unpaid'
+    return
+  }
   for (const [k, n] of Object.entries(d.input || {})) {
     const missing = n - (p.cargo[k] || 0)
     if (missing > 0) {
@@ -296,12 +301,14 @@ export function labor(s, p, b, dt) {
     b.boost = 6
   // Nothing is made while every store that accepts the output is full: the worker waits, so goods never
   // vanish into an overflowing store. The Keep is a general store and accepts every output.
-  const outKeys = Object.keys(d.out || {})
+  const outKeys = [...Object.keys(d.out || {}), ...Object.keys(d.altOut || {})]
   if (outKeys.length && !outKeys.some((k) => stores(s).some((v) => accepts(v, k) && count(v.stock) < capacity(v)))) {
     p.status = 'Storage full'
     return
   }
-  b.progress += dt * (b.boost ? rules.gearBonus : 1)
+  // Improved Bread Ovens (Great Library research) makes bakers 25% faster.
+  const speed = b.type === 'bakery' && s.research?.bakery ? 0.75 : 1
+  b.progress += dt * speed * (b.boost ? rules.gearBonus : 1)
   if (b.progress < d.cycle) return
   b.progress = 0
   if (b.type === 'nursery') {
@@ -329,7 +336,13 @@ export function labor(s, p, b, dt) {
     record(s, k, -p.cargo[k])
     delete p.cargo[k]
   }
-  for (const [k, value] of Object.entries(d.out || {})) {
+  // A Blacksmith forges tools and armaments in turn (one batch of each).
+  let produced = d.out || {}
+  if (d.altOut) {
+    b.makeArm = !b.makeArm
+    if (b.makeArm) produced = d.altOut
+  }
+  for (const [k, value] of Object.entries(produced)) {
     let n = value * b.level + (d.adjBonus ? depositBonus(s, b) : 0)
     if (d.source) {
       const t = s.tiles[b.source]

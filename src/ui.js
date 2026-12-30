@@ -1,11 +1,12 @@
 import { icon, pic, crest } from './icons.js'
 import { rules, goods, groups, book, amounts, describe, foes, fleetPeriod, familyOf } from './catalog.js'
 import { X, Z, N, distance, isWater, WATER_FRESH, WATER_DEEP } from './world.js'
-import { all, stock, ready, capacity, count, stores, size, hasTreasury, hasBuilding, soil, soilName, reach, revealMap } from './town.js'
+import { all, stock, ready, capacity, count, stores, size, hasTreasury, hasBuilding, soil, soilName, reach, revealMap, costOf } from './town.js'
 import { meals, beds, enlisted, variety, crewMax, crewTarget, sectorInfo, workforce, pantryMeals, pantryTotal, pantryCap, pantryFood, blockedReport } from './people.js'
-import { tier, neighborhood, foodReport, waterfront } from './council.js'
+import { tier, neighborhood, foodReport, waterfront, libraryCap } from './council.js'
 import { harvest, masterAt, adjacentDeposits, depositBonus } from './work.js'
 import { defended } from './combat.js'
+import { research, hasResearch, achievements, advisors, feastCost, yearlyUpkeep, moodJoy, annualTax, taxPenalty } from './kingdom.js'
 
 const $ = (id) => document.getElementById(id)
 // A home has clean water when a Well (5 tiles), Fountain (8) or Large Fountain (12) covers it.
@@ -26,6 +27,16 @@ const metric = (k, v, label, act = 'ledger') => btn(act, pic(k) + `<span>${v}</s
 const bar = (n, max) => `<div class="bar"><i style="width:${Math.min(100, (100 * n) / max)}%"></i></div>`
 const frame = (title, body) => `<div class="head"><h2>${title}</h2>${ib('close', 'X', 'Close')}</div>${body}`
 const day = (s) => Math.floor(s.time / rules.day) + 1
+// Fire risk (wiki): 1 within 2 tiles of a Well, Fountain or Large Fountain, 2 at 3 tiles, 3 at 4, 4 at 5, 5 at 6+.
+const fireRisk = (s, b) => {
+  const wells = all(s).filter((w) => ready(w) && !w.paused && ['well', 'fountain', 'bigfountain'].includes(w.type))
+  const d = Math.min(99, ...wells.map((w) => distance(w.i, b.i)))
+  return d <= 2 ? 1 : d <= 3 ? 2 : d <= 4 ? 3 : d <= 5 ? 4 : 5
+}
+const fireBar = (risk) =>
+  `<div class="riskbar" title="Fire risk ${risk} of 5"><i style="left:${((risk - 1) / 4) * 100}%"></i></div><div class="risklegend"><span>Low</span><b>Fire Risk ${'▮'.repeat(risk)}</b><span>High</span></div>`
+const facility = (ok, label, glyph) =>
+  `<span class="facility ${ok ? 'ok' : 'no'}" title="${label}: ${ok ? 'yes' : 'no'}">${icon(glyph)}<i>${ok ? '✓' : '✕'}</i></span>`
 // Current town problem shown in the top-left alarm (clicking it runs main.js fixTownIssue()).
 export function townIssue(s) {
   const t = stock(s),
@@ -100,7 +111,7 @@ function ledger(s, t) {
             `<div class="goods"><span>${k}</span><b>${t[k]}</b><b class="green">${f.made[k] || '–'}</b><b>${f.used[k] || '–'}</b>${btn('drop:' + k, '−', 'Discard ' + k, 'tiny', !t[k])}</div>`,
         )
         .join('') +
-      `<hr>${row('Food on hand', `${meals(t) + pantryMeals(s)} <small>(${meals(t)} extra in stores · ${pantryMeals(s)} taken home to pantries)</small>`)}${row('Last winter exposure loss', s.winterLoss || 0)}${row(
+      `<hr>${row('Food on hand', `${meals(t) + pantryMeals(s)} <small>(${meals(t)} extra in stores · ${pantryMeals(s)} taken home to pantries)</small>`)}${row('Yearly upkeep (wages)', `${yearlyUpkeep(s)} gold`)}${row('Last winter exposure loss', s.winterLoss || 0)}${row(
         'In transit',
         amounts(
           s.people.reduce((a, p) => {
@@ -121,6 +132,34 @@ function panel(s, u, t) {
   switch (u.panel) {
     case 'ledger':
       return ledger(s, t)
+    case 'advisors': {
+      // The three advisors who live in the Keep, as in Kingdoms and Castles: Agriculture, City, Military.
+      const roster = advisors(s)
+      return frame(
+        'Advisors',
+        `<p>Your advisors live in the Keep. They report on food, the city and the defence of the realm.</p>` +
+          roster
+            .map(
+              (a) =>
+                `<div class="advisor"><div class="advisor-face">${icon(a.id === 'agriculture' ? 'Wheat' : a.id === 'city' ? 'Users' : 'Swords')}</div><div><h3>${a.name}</h3>${a.lines.map((l) => `<p>“${l}”</p>`).join('')}</div></div>`,
+            )
+            .join(''),
+      )
+    }
+    case 'achievements': {
+      const got = s.achievements || {}
+      const count = achievements.filter((a) => got[a.id]).length
+      return frame(
+        'Achievements',
+        `<p><b>${count} / ${achievements.length}</b> unlocked.</p>` +
+          achievements
+            .map(
+              (a) =>
+                `<div class="ach ${got[a.id] ? 'got' : ''}"><b>${got[a.id] ? '★' : '☆'} ${a.name}</b><small>${a.info}</small></div>`,
+            )
+            .join(''),
+      )
+    }
     case 'jobs': {
       // Fields only: people counts on top as stat tiles, then one card per field with a worker bar and − / +
       // controls. Everything is read live from the town, so newcomers and reassignments show up right away.
@@ -178,6 +217,16 @@ function panel(s, u, t) {
           `<div class="job-total"><span>In stores</span><b>${rep.storeFood}</b><span>In pantries</span><b>${rep.pantryFood}</b><span>Taverns eat</span><b>${rep.taverns} / yr</b></div>` +
           `<p>${s.lastYear ? 'Last year' : 'This year so far'}: produced <b>${rep.produced}</b> · eaten <b>${rep.eaten}</b> · lost to exposure <b class="${rep.exposure ? 'danger' : 'green'}">${rep.exposure}</b> · surplus <b class="${surplus >= 0 ? 'green' : 'danger'}">${surplus}</b>. A new house fills its pantry once: Hovel 6, Cottage 51, Manor 80 (upgrades double the pantry).</p>` +
           (rep.healthy ? `<p>${rep.reasons[0]}</p>` : `<p class="job-alert">Food is running low. Here is why:</p><ul class="food-why">${rep.reasons.map((r) => `<li>${r}</li>`).join('')}</ul>`) +
+          (() => {
+            const y = s.lastYear || s.yearBook || { made: {}, eaten: 0, exposure: 0 }
+            const lines = [
+              ...['grain', 'bread', 'fruit', 'fish', 'fillets', 'meat'].map((k) => `+ ${y.made?.[k] || 0} ${k} from farms, fishing and kitchens`),
+              `- ${y.eaten || 0} eaten by homes and taverns`,
+              `- ${y.exposure || 0} lost to exposure`,
+              `- ${rep.taverns} eaten by taverns (a year)`,
+            ]
+            return `<h3>Last Year's Report</h3><div class="report">${lines.map((l) => `<span class="${l.startsWith('+') ? 'green' : 'danger'}">${l}</span>`).join('')}<b>${surplus >= 0 ? '+' : ''}${surplus} total change last year</b></div>`
+          })() +
           (rep.healthy && rep.reasons.length > 1 ? `<h3>Notes</h3><ul class="food-why">${rep.reasons.slice(1).map((r) => `<li>${r}</li>`).join('')}</ul>` : '') +
           (rep.advice.length ? `<h3>${rep.healthy ? 'Good to know' : 'What to do'}</h3><ul class="food-tips">${rep.advice.map((r) => `<li>${r}</li>`).join('')}</ul>` : '') +
           '<p>When stores run low you get a warning only — Kingdoms never changes your job counts for you. Change how many people work Food in Job Priority (J).</p>' +
@@ -189,13 +238,15 @@ function panel(s, u, t) {
       const taxes = hasTreasury(s)
       return frame(
         'Town council',
-        `${row('Residents', `${n} / ${beds(s)} beds`)}${row('Children', s.people.filter((p) => p.baby).length)}${row('Visitors looking around', (s.guests || []).reduce((a, g) => a + g.n, 0))}${row('Homes without water', all(s).filter((b) => ready(b) && book[b.type].beds && b.residents > 0 && !waterAt(s, b)).length)}${row('Idle workers', free)}${btn('jobs', icon('Hammer') + ' Job priority · J')}${row('Happiness', s.joy + '%')}${row('Health', Math.round(s.people.reduce((a, p) => a + p.hp, 0) / Math.max(n, 1)) + '%')}${row('Sick', s.people.filter((p) => p.sick).length)}${row('Awaiting burial', s.corpses?.length || 0)}${row('Tax per day', taxes ? Math.floor((n * s.tax) / 25) + ' gold' : 'Build throne room')}<div class="line">Tax rate <div>${btn('tax:-5', '−', 'Lower taxes', 'tiny', !taxes || !s.tax)} <b>${s.tax}%</b> ${btn('tax:5', '+', 'Raise taxes', 'tiny', !taxes || s.tax >= (rules.taxMax || 40))}</div></div><p>Each 1% of tax lowers happiness by 1 — right now taxes cost <b>−${s.tax}</b> happiness.</p><h3>What affects happiness</h3>${(() => {
+        `${row('Residents', `${n} / ${beds(s)} beds`)}${row('Children', s.people.filter((p) => p.baby).length)}${row('Visitors looking around', (s.guests || []).reduce((a, g) => a + g.n, 0))}${row('Homes without water', all(s).filter((b) => ready(b) && book[b.type].beds && b.residents > 0 && !waterAt(s, b)).length)}${row('Idle workers', free)}${btn('jobs', icon('Hammer') + ' Job priority · J')}${btn('advisors', icon('BookOpen') + ' Advisors')}${btn('achievements', icon('Crown') + ' Achievements')}${row('Happiness', s.joy + '%')}${row('Health', Math.round(s.people.reduce((a, p) => a + p.hp, 0) / Math.max(n, 1)) + '%')}${row('Sick', s.people.filter((p) => p.sick).length)}${row('Awaiting burial', s.corpses?.length || 0)}${row('Tax per day', taxes ? Math.round(annualTax(s) / 12) + ' gold' : 'Build throne room')}${row('Yearly upkeep', yearlyUpkeep(s) + ' gold')}<div class="line">Tax rate <div>${btn('tax:-5', '−', 'Lower taxes', 'tiny', !taxes || !s.tax)} <b>${s.tax}%</b> ${btn('tax:5', '+', 'Raise taxes', 'tiny', !taxes || s.tax >= (rules.taxMax || 40))}</div></div><p>Taxes come from each home: Hovel 1.25, Cottage 2.5 and Manor 6.25 gold per 5% a year. Unhappiness: 5% −3, 10% −7, 15% −12, 20% −18, 25% −30, 30% −40. At ${s.tax}% taxes cost <b>−${taxPenalty(s.tax)}</b> happiness.</p><h3>What affects happiness</h3>${(() => {
           const jw = s.joyWhy || {}
           const names = [
             ['Base mood', 'base'], ['Taxes', 'tax'], ['Services', 'services'], ['Neighborhood', 'neighborhood'],
             ['Waterfront homes (next to water)', 'waterfront'],
-            ['Festival', 'festival'], ['Food variety', 'diet'], ['Hunger', 'hunger'], ['Unmet demands', 'demands'],
-            ['Housing quality', 'housing'], ['Homeless', 'homeless'], ['Unemployed', 'jobless'], ['Sickness', 'sick'], ['Low health', 'health'],
+            ['Festivals (stacked)', 'festival'], ['Food variety', 'diet'], ['Hunger', 'hunger'], ['Unmet demands', 'demands'],
+            ['Housing quality', 'housing'], ['No charcoal for heating (Cottage −8, Manor −16)', 'fuel'],
+            ['Dragon news (worried −15, slain +20, driven off +10, attack −25)', 'events'],
+            ['Homeless', 'homeless'], ['Unemployed', 'jobless'], ['Sickness', 'sick'], ['Low health', 'health'],
           ]
           const rows = names.filter(([, k]) => jw[k]).map(([label, k]) => row(label, `<b class="${jw[k] > 0 ? 'green' : 'danger'}">${jw[k] > 0 ? '+' : ''}${jw[k]}</b>`)).join('')
           return rows || '<p>No mood modifiers yet.</p>'
@@ -222,7 +273,7 @@ function panel(s, u, t) {
     case 'military':
       return frame(
         'Coast guard',
-        `${row('Guards', s.people.filter((p) => p.guard).length)}${row('Archers', s.people.filter((p) => p.archer).length)}${row('Invaders', s.enemies.length)}${row('Defences', defended(s) ? 'Ready' : 'None yet')}${row('Ready towers', all(s).filter((b) => book[b.type].range && b.active).length)}${row('Next fleet', fleet(s))}<p>Raiders only come once your settlement has <b>${rules.threatAt} residents</b> (peak) and you have raised real defences — an Archer Tower, Barracks, Archer School, Ballista or Greek Fire Tower — and you always get a ${rules.raidNotice}-second fleet warning. Staff towers and train guards at a barracks. Raiders attack homes, ogres breach defenses and flying drakes target granaries. Burning buildings can be saved: villagers carry water from a nearby Well, or run to the sea if there is none.</p>${s.enemies.map((e) => btn('locate:' + e.i, `${icon('Crosshair')} ${e.kind} · ${Math.ceil(e.hp)} / ${foes[e.kind].hp}`)).join('')}${btn('group:Defense', icon('Shield') + ' Build defenses')}`,
+        `${row('Guards', s.people.filter((p) => p.guard).length)}${row('Archers', s.people.filter((p) => p.archer).length)}${row('Invaders', s.enemies.length)}${row('Defences', defended(s) ? 'Ready' : 'None yet')}${row('Ready towers', all(s).filter((b) => book[b.type].range && b.active).length)}${row('Next fleet', fleet(s))}${row('Next dragon', s.nextDragon != null ? Math.max(1, Math.ceil((s.nextDragon - s.time) / rules.year)) + ' years' : rules.danger[s.mode] ? `After ${s.mode === 'Vintar' ? 40 : 70} residents` : 'None')}${row('Yearly upkeep', yearlyUpkeep(s) + ' gold')}<p>Raiders only come once your settlement has <b>${rules.threatAt} residents</b> (peak) and you have raised real defences — an Archer Tower, Barracks, Archer School, Ballista or Greek Fire Tower — and you always get a ${rules.raidNotice}-second fleet warning. Staff towers and train guards at a barracks. Raiders attack homes, ogres breach defenses and flying drakes target granaries. Burning buildings can be saved: villagers carry water from a nearby Well, or run to the sea if there is none.</p>${s.enemies.map((e) => btn('locate:' + e.i, `${icon('Crosshair')} ${e.kind} · ${Math.ceil(e.hp)} / ${foes[e.kind].hp}`)).join('')}${btn('group:Defense', icon('Shield') + ' Build defenses')}`,
       )
     case 'log':
       return frame('Chronicle', s.log.map((l) => `<p><b>Day ${day(l)}</b> · ${l.text}</p>`).join(''))
@@ -309,10 +360,15 @@ function panel(s, u, t) {
       const d = book[b.type],
         workers = s.people.filter((p) => p.job === b.id || enlisted(p) === b.id),
         level = b.level
+      const hpMax = d.hp * level
       let text =
         `<p>${describe(d)}</p>` +
-        row('Condition', `${Math.ceil(b.hp)} / ${d.hp * level}${b.fire ? ' · On fire' : ''}`) +
-        bar(b.hp, d.hp * level)
+        `<div class="split2"><div><label>Health</label><div class="hpbar"><i style="width:${Math.min(100, (100 * b.hp) / hpMax)}%"></i><b>${Math.ceil(b.hp)} / ${hpMax}</b></div></div>` +
+        (d.fireproof
+          ? '<div class="fir-proof"><label>Fire Risk</label><b>Fireproof</b></div>'
+          : `<div><label>Fire Risk</label>${fireBar(fireRisk(s, b))}</div>`) +
+        `</div>` +
+        (b.fire ? '<p class="job-alert">On fire!</p>' : '')
       if (!ready(b)) {
         // Materials delivered / required for this site, plus the building progress bar.
         const mats = Object.entries(d.cost || {}).map(([k, n]) => {
@@ -346,20 +402,22 @@ function panel(s, u, t) {
           const p0 = b.pantry || {},
             fam = (f) => Object.entries(p0).reduce((n, [k, v]) => n + (familyOf(k) === f ? v : 0), 0)
           text +=
-            row('Pantry', `${pantryTotal(b)} / ${pantryCap(b)}`) +
+            row('In Pantry', `${pantryTotal(b)} / ${pantryCap(b)}`) +
             bar(pantryTotal(b), pantryCap(b)) +
-            `<p>${Object.entries(d.pantry).map(([f, n]) => `${f}: ${fam(f)} / ${n}`).join(' · ')}</p>`
+            Object.entries(d.pantry)
+              .map(
+                ([f, n]) =>
+                  `<div class="line pantry"><span>${pic(f === 'grain' ? 'bread' : f)} ${f === 'grain' ? 'wheat / bread' : f}</span><b class="${fam(f) ? '' : 'bad'}">${fam(f)} / ${n * level}${fam(f) ? '' : ' - None available'}</b></div>`,
+              )
+              .join('')
         }
         if (d.annualFood)
           text += row('Food use', `${d.annualFood} a year (${d.annualFood / 2} grain + ${d.annualFood / 2} fruit) · ${b.ale > s.time ? 'supplied' : 'not supplied'}`)
         if (d.beds) {
           const h = neighborhood(s, b)
           text +=
-            row('Road', h.street ? 'Yes' : 'No') +
-            row('Waterfront', waterfront(s, b) ? 'Yes · +5 happiness' : 'No') +
-            row('Neighbors', h.neighbor ? 'Yes' : 'No') +
-            row('Heating', h.warm ? 'Warm' : 'Needs charcoal') +
-            row('Kiln smoke', h.smoke ? 'Nearby' : 'Clear')
+            `<div class="facilities">${facility(h.warm, 'Has access to charcoal (+5 happiness)', 'Flame')}${facility(h.neighbor, 'Has neighbours (+3)', 'House')}${facility(h.street, 'Road access (+3)', 'Compass')}${facility(waterAt(s, b), 'Drinkable water (+5 to +10)', 'Droplets')}</div>` +
+            `<p class="fac-note">${h.warm ? 'Heated with charcoal: +5. ' : `No charcoal: ${b.type === 'hovel' ? 'no penalty for a Hovel' : b.type === 'manor' ? '−16 happiness' : '−8 happiness'}. `}${h.smoke ? 'Kiln smoke nearby: −6. ' : ''}${waterfront(s, b) ? 'Waterfront: +5.' : ''}</p>`
         }
         if (d.range) text += row('Current range', reach(b) + ' tiles')
         if (d.grass) {
@@ -369,7 +427,31 @@ function panel(s, u, t) {
             (b.progress > 0 ? row('Next harvest', Math.min(99, Math.round(b.progress * 100)) + '%') : '')
         }
         if (b.type === 'well') text += row('Water range', `${book.well.radius} tiles · homes, farms & firefighting`)
-        if (b.type === 'keep') text += btn('jobs', 'Job priority') + btn('council', 'Town council')
+        if (b.type === 'keep')
+          text += btn('advisors', icon('BookOpen') + ' Advisors') + btn('jobs', 'Job priority') + btn('council', 'Town council')
+        if (d.upkeep && ready(b))
+          text +=
+            row('Upkeep', `${d.upkeep * level} gold a year`) +
+            (b.unpaid ? '<p class="job-alert">Wages unpaid: this crew stopped work until a year is paid.</p>' : '')
+        if (b.type === 'library' && ready(b)) text += row('Knowledge', `${b.knowledge || 1} / ${libraryCap(s, b)} (up to +${libraryCap(s, b)} happiness)`)
+        if (b.type === 'greathall' && ready(b)) {
+          const fc = feastCost(s)
+          text +=
+            b.feastUntil > s.time
+              ? row('Great Feast', Math.ceil(b.feastUntil - s.time) + 's left · +20 happiness in range')
+              : btn('feast', `Hold Great Feast · ${fc.grain} grain, ${fc.fruit} fruit`)
+        }
+        if (b.type === 'greatlibrary' && ready(b)) {
+          text +=
+            '<h3>Research <small>permanent, needs staffed librarians</small></h3>' +
+            research
+              .map((r) =>
+                hasResearch(s, r.id)
+                  ? `<div class="ach got"><b>★ ${r.name}</b><small>${r.info}</small></div>`
+                  : `<div class="ach"><b>${r.name}</b><small>${r.info} · ${r.cost} gold</small>${btn('research:' + r.id, `Research · ${r.cost} gold`, '', 'tiny', !b.staff || b.paused)}</div>`,
+              )
+              .join('')
+        }
         if (b.type === 'cemetery') text += row('Burials', `${b.burials || 0} / ${book.cemetery.burialCap || 9}`)
         if (b.type === 'dock')
           text +=
@@ -398,9 +480,9 @@ function panel(s, u, t) {
             'recruit',
             b.type === 'archery'
               ? b.active
-                ? 'Train archer · 8 gold, 1 tool'
+                ? 'Train archer · 2 gold, 1 armament'
                 : 'Waiting for an instructor'
-              : 'Recruit guard · 8 gold, 1 tool',
+              : 'Recruit guard · 2 gold, 1 armament',
             '',
             '',
             b.type === 'archery' && !b.active,
@@ -566,7 +648,8 @@ export function renderUI(s, u, v) {
     raids = rules.danger[s.mode] && (s.peak || 0) >= rules.threatAt,
     invaders = s.enemies.length,
     warn = invaders || (raids && parseInt(fleet(s)) <= 45),
-    issue = townIssue(s)
+    issue = townIssue(s),
+    goldCap = built.reduce((n, b) => n + (ready(b) && (!book[b.type].accepts || book[b.type].accepts.includes('gold')) ? capacity(b) : 0), 0)
   replace(
     'title',
     btn(
@@ -594,19 +677,22 @@ export function renderUI(s, u, v) {
         <div>${btn('tax:-5', '◀', 'Lower taxes', 'kc-arrow', !taxes || !s.tax)}<b>${s.tax}%</b>${btn('tax:5', '▶', taxes ? 'Raise taxes' : 'Build a Treasure Room first', 'kc-arrow', !taxes || s.tax >= rules.taxMax)}</div>
       </div>
     </div>
-    <div class="kc-res">
+    <div class="kc-res kc-res-main">
       ${metric('wood', t.wood, 'Wood')}
       ${metric('stone', t.stone, 'Stone')}
       ${metric('coal', t.coal, 'Charcoal')}
+      ${metric('meals', meals(t) + pantryMeals(s), `Food: ${meals(t)} extra in stores + ${pantryMeals(s)} already taken home to pantries — click for the Food supply report`, 'food')}
       ${metric('iron', t.iron, 'Iron')}
       ${metric('tools', t.tools, 'Tools')}
-      ${metric('gold', t.gold, 'Gold')}
+      ${metric('armaments', t.armaments, 'Armaments: forged by a Blacksmith from iron and charcoal; used to train guards and archers')}
+      ${metric('gold', t.gold, `Gold ${t.gold} of ${goldCap} storage — click for stores`)}
+    </div>
+    <div class="kc-res kc-res-food">
       ${metric('grain', t.grain, `Extra grain in stores (people already took ${pf.grain} home to pantries) — click for stores`)}
       ${metric('bread', t.bread, `Extra bread in stores (people already took ${pf.bread} home to pantries) — click for stores`)}
       ${metric('fruit', t.fruit, `Extra fruit in stores (people already took ${pf.fruit} home to pantries) — click for stores`)}
       ${metric('fish', (t.fish || 0) + (t.fillets || 0), `Extra fish and fillets in stores (people already took ${pf.fish + pf.fillets} home to pantries) — click for stores`)}
       ${metric('meat', t.meat, `Extra meat in stores (people already took ${pf.meat} home to pantries) — click for stores`)}
-      ${metric('meals', meals(t) + pantryMeals(s), `Food: ${meals(t)} extra in stores + ${pantryMeals(s)} already taken home to pantries — click for the Food supply report`, 'food')}
       ${warn || issue ? `<button class="kc-alert" data-act="${invaders ? 'military' : 'fixtown'}" title="${invaders ? 'Invaders!' : issue} — click to fix" aria-label="${invaders ? 'Invaders!' : issue}">!</button>` : ''}
     </div>`,
   )

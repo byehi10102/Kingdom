@@ -28,10 +28,11 @@ test('service radius, taxation, treatment and daily accounting', () => {
   assert(s.joy > low)
   s.time = 60
   council(s)
-  assert(stock(s).gold > 18)
-  assert.equal(s.last.made.gold, 14)
+  // Wiki tax rule: each Hovel pays 1.25 gold per 5% of tax a year; 3 hovels at 35% = 26.25 gold a year → 2 a day.
+  assert.equal(stock(s).gold, 20)
+  assert.equal(s.last.made.gold, 2)
   discard(s, 'gold')
-  assert.equal(stock(s).gold, 22)
+  assert.equal(stock(s).gold, 10)
 })
 test('council records the breakdown of happiness and health modifiers', () => {
   const s = start()
@@ -42,7 +43,7 @@ test('council records the breakdown of happiness and health modifiers', () => {
   place(s, 'throne', at(s, 4, 4), 0, true)
   s.tax = 20
   council(s)
-  assert.equal(s.joyWhy.tax, -20, 'taxes are listed as a happiness modifier')
+  assert.equal(s.joyWhy.tax, -18, 'taxes use the wiki table: 20% tax lowers happiness by 18')
   assert(s.healthWhy.clean > 0, 'residents covered by the village well are counted as having clean water')
 })
 test('food report explains low food and recommends a fix without changing job counts', () => {

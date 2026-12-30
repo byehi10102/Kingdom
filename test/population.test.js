@@ -164,7 +164,7 @@ test('idle villagers with a home rest inside it instead of walking around', () =
   assert(worker && worker.insideHome === false, 'a newly employed resident goes out to work')
   // Recruiting an idle resident into the guard also brings them back out of the house.
   const keep = all(s).find((b) => b.type === 'keep')
-  Object.assign(keep.stock, { gold: (keep.stock.gold || 0) + 100, tools: (keep.stock.tools || 0) + 10 })
+  Object.assign(keep.stock, { gold: (keep.stock.gold || 0) + 100, tools: (keep.stock.tools || 0) + 10, armaments: (keep.stock.armaments || 0) + 10 })
   const spot = s.tiles.findIndex((t) => t.kind === 'grass' && !t.b)
   const barracks = place(s, 'barracks', spot, 0, true)
   const idleAtHome = s.people.find((p) => !p.job && !p.baby && p.home && p.insideHome && p !== worker)
