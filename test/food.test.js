@@ -17,7 +17,7 @@ import {
 import { harvest, masterAt } from '../src/work.js'
 import { foodReport, council } from '../src/council.js'
 import { rules, book } from '../src/catalog.js'
-import { index, distance } from '../src/world.js'
+import { index, distance, N } from '../src/world.js'
 
 const freeze = (s) => {
   for (const p of s.people) p.meal = 99999
@@ -115,7 +115,7 @@ test('heads of household fill a cottage pantry to 51 in loads of 8 and never ove
     bd = 1e9
   for (let i = 0; i < s.tiles.length; i++) {
     if (invalid(s, 'cottage', i)) continue
-    const d = Math.hypot((i % 192) - (s.capital % 192), Math.floor(i / 192) - Math.floor(s.capital / 192))
+    const d = Math.hypot((i % N) - (s.capital % N), Math.floor(i / N) - Math.floor(s.capital / N))
     if (d < bd) {
       bd = d
       best = i

@@ -5,7 +5,7 @@ import { place, all, remove, build, invalid, soil, stock } from '../src/town.js'
 import { beds, population, assign, resident, adjustCrew, recruit, pantryTotal, pantryCap } from '../src/people.js'
 import { council } from '../src/council.js'
 import { rules } from '../src/catalog.js'
-import { index, neighbors } from '../src/world.js'
+import { index, neighbors, N } from '../src/world.js'
 
 test('a finished house adds its beds; visitors stay only when they enjoy their visit', () => {
   const s = game(71, 'Paxlon')
@@ -69,7 +69,7 @@ test('without a well nearby villagers run to the sea and put a fire out', () => 
   s.tiles.forEach((t, i) => {
     if (t.kind !== 'grass' || t.h !== 0.32 || t.b || invalid(s, 'hovel', i)) return
     if (!neighbors(i).some((j) => !s.tiles[j].h)) return
-    const d = Math.hypot((i % 192) - (s.capital % 192), Math.floor(i / 192) - Math.floor(s.capital / 192))
+    const d = Math.hypot((i % N) - (s.capital % N), Math.floor(i / N) - Math.floor(s.capital / N))
     if (d < best) {
       best = d
       spot = i
@@ -91,9 +91,9 @@ test('without a well nearby villagers run to the sea and put a fire out', () => 
 test('a well waters homes, farms and fires only within its limited range', () => {
   const s = game(71, 'Paxlon')
   const well = all(s).find((b) => b.type === 'well')
-  const wx = well.i % 192,
-    wz = Math.floor(well.i / 192)
-  const dist = (i) => Math.hypot((i % 192) - wx, Math.floor(i / 192) - wz)
+  const wx = well.i % N,
+    wz = Math.floor(well.i / N)
+  const dist = (i) => Math.hypot((i % N) - wx, Math.floor(i / N) - wz)
   const near = s.tiles.findIndex((t, i) => i !== well.i && t.kind === 'grass' && t.h === 0.32 && !t.b && dist(i) <= 4)
   const far = s.tiles.findIndex((t, i) => t.kind === 'grass' && t.h === 0.32 && !t.b && dist(i) > 7 && dist(i) < 12)
   assert(near >= 0 && far >= 0)
@@ -122,7 +122,7 @@ test('villagers with nothing to do are Idle and wait by the Keep', () => {
   let best = -1, bd = 1e9
   for (let i = 0; i < s.tiles.length; i++) {
     if (invalid(s, 'keep', i)) continue
-    const d = Math.hypot((i % 192) - s.home.x, Math.floor(i / 192) - s.home.z)
+    const d = Math.hypot((i % N) - s.home.x, Math.floor(i / N) - s.home.z)
     if (d < bd) { bd = d; best = i }
   }
   assert(found(s, best))

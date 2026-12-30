@@ -38,7 +38,9 @@ test('wolves are gone from the game and old saves drop them', () => {
 
 test('felling wood is never lost when every store is full, and it arrives once space frees', () => {
   const s = game(71, 'Paxlon', 1, true)
-  const spot = nearKeep(s, 'keep')
+  // Found the Keep on the home hamlet, where the starter groves put plenty of trees within reach.
+  const spot = index(s.home.x, s.home.z)
+  assert.equal(invalid(s, 'keep', spot), '', 'the hamlet is a valid Keep site')
   assert(found(s, spot))
   for (const p of s.people) p.meal = 99999
   const keep = all(s).find((b) => b.type === 'keep')
@@ -246,14 +248,16 @@ test('an empire name is kept in saves and loaded with the kingdom', () => {
 })
 
 test('a Keep on split ground never causes a false Blocked path: villagers walk through its courtyard', () => {
-  // Seed 1 had the nearest Keep site beside a beach split into pockets. Building a hovel and marking the
-  // trees around it used to leave builders and cutters on "No path" even with open ground beside them.
+  // The Keep site nearest the home hamlet, where the starter groves meet the irregular home coast. Building
+  // a hovel and marking the trees around it used to leave builders and cutters on "No path" even with open
+  // ground beside them.
   const s = game(1, 'Summon', 1, true)
   let best = -1,
     bd = 1e9
+  const home = index(s.home.x, s.home.z)
   for (let i = 0; i < s.tiles.length; i++) {
     if (invalid(s, 'keep', i)) continue
-    const d = distance(i, s.capital)
+    const d = distance(i, home)
     if (d < bd) (bd = d), (best = i)
   }
   assert(found(s, best), 'the Keep is founded')

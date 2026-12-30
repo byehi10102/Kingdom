@@ -267,7 +267,7 @@ function startChoosing() {
   u.detail = ''
   // The picker shows the whole map without fog; the world is larger than the screen, so pan to explore islands.
   s.fogOff = true
-  v.setPose({ x: 46, z: 46, ...CHOOSE_POSE })
+  v.setPose({ x: s.home.x, z: s.home.z, ...CHOOSE_POSE })
   $('ui').classList.add('choosing')
   dirty = true
 }
@@ -603,7 +603,7 @@ function click(e) {
       return
     }
   }
-  if (tile.left || ['grass', 'shoal', 'water', 'cliff', 'sand'].includes(tile.kind)) show('tile', i)
+  if (tile.left || ['grass', 'shoal', 'water', 'cliff'].includes(tile.kind)) show('tile', i)
   else if (tile.kind === 'rival') show('diplomacy')
   else close()
 }

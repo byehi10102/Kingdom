@@ -110,9 +110,12 @@ export function harvest(s, b) {
 // Construction has no crew cap: every builder can fetch and carry their own batch of materials, so the
 // more builders a site has, the faster the loads arrive and the faster it rises.
 function construct(s, p, b, dt) {
+  // A Rock Removal order is hauled to the nearest open ground beside the rock (the same spot the worker
+  // clears it from, openSpot), so a rock boxed in by other rocks or cliffs can still be hauled to.
+  const site = b.type === 'remove' ? openSpot(s, b.i) : null
   if (p.haul?.site === b.id) {
     p.status = `Hauling ${p.haul.n} ${p.haul.k}`
-    if (!walk(s, p, entrances(s, b), `unload${b.id}`, dt)) return
+    if (!walk(s, p, site == null ? entrances(s, b) : [site], `unload${b.id}`, dt)) return
     p.haul = null
     return
   }
