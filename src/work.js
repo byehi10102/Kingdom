@@ -18,6 +18,7 @@ import {
   remove,
   deposit,
   log,
+  openSpot,
 } from './town.js'
 import { walk, entrances, nearest, route } from './routes.js'
 
@@ -83,8 +84,9 @@ export function masterAt(s, b) {
   return s.people.some((p) => p.job === b.id && p.craft === b.type && (p.craftTime || 0) >= rules.masterAt)
 }
 // Annual yield of a farm or orchard at full crew, following the Kingdoms and Castles numbers:
-// Farm: 4 base, +1 fertile soil or +2 very fertile soil, +3 beside a staffed Windmill, +1 irrigated or
-// beside a Well, +1 for a master farmer — 5 to 11 grain a year.
+// Farm: 4 base, +1 fertile soil, +2 very fertile soil (the tile's own richness — barren soil gives no
+// richness bonus even when irrigated), +3 beside a staffed Windmill, +1 irrigated or beside a Well, +1 for
+// a master farmer.
 // Orchard (2×2): 18 base, +1 per fertile tile (+2 very fertile), +4 irrigated or beside a Well, +4 for a
 // master orchardist — 22 to 34 fruit a year. Orchards never flood.
 export function harvest(s, b) {
@@ -94,7 +96,9 @@ export function harvest(s, b) {
     return (18 + b.area.reduce((n, i) => n + soil(s, i), 0) + (wet ? 4 : 0) + (masterAt(s, b) ? 4 : 0)) * level
   const soils = b.area.map((i) => soil(s, i))
   if (soils.includes(0)) return 0
-  const richness = soils.reduce((n, v) => n + v, 0) / soils.length
+  // Irrigation only lets barren soil grow: the richness bonus comes from the raw soil (barren +0, fertile +1,
+  // very fertile +2), so an irrigated barren farm yields 4 base + 1 for irrigation.
+  const richness = b.area.reduce((n, i) => n + (s.tiles[i]?.soil ?? 1), 0) / b.area.length
   const mill =
     b.type === 'farm' &&
     all(s).some(
@@ -128,9 +132,22 @@ function construct(s, p, b, dt) {
     return
   }
   if (load) return // a load is still listed but empty; wait for the next tick to re-check
+  // Trees, rocks, ore and unusable stone need only their own tile: the worker stands on the nearest open
+  // ground they can walk to (openSpot), even when the target is boxed in by trees or sits on a cliff.
+  if (b.type === 'cut' || b.type === 'remove') {
+    if (p.cutFor !== b.id || p.cutRev !== s.revision) {
+      p.cutFor = b.id
+      p.cutRev = s.revision
+      p.cutGoal = openSpot(s, b.i)
+    }
+    if (p.cutGoal == null) {
+      p.status = 'No path'
+      return
+    }
+  }
   if (b.type === 'remove') {
     p.status = 'Clearing rock'
-    if (!walk(s, p, entrances(s, b), `clear${b.id}`, dt)) return
+    if (!walk(s, p, [p.cutGoal], `clear${b.id}:${p.cutGoal}`, dt)) return
     b.active = true
     b.work = Math.max(0, b.work - dt)
     if (b.work <= 0) {
@@ -145,31 +162,7 @@ function construct(s, p, b, dt) {
   }
   if (b.type === 'cut') {
     p.status = 'Felling tree'
-    let goals = entrances(s, b)
-    // Choose a reachable chopping spot once per job/revision. A tree inside a thick clump may have no
-    // reachable neighbour, so chop it from the nearest reachable open tile on a ring around the tree.
-    if (p.cutFor !== b.id || p.cutRev !== s.revision) {
-      p.cutFor = b.id
-      p.cutRev = s.revision
-      p.cutGoal = goals.find((j) => route(s, p.i, [j])) ?? null
-      if (p.cutGoal == null)
-        search: for (let r = 2; r <= 8; r++) {
-          const ring = []
-          for (let dz = -r; dz <= r; dz++)
-            for (let dx = -r; dx <= r; dx++) {
-              if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue
-              const j = index(X(b.i) + dx, Z(b.i) + dz)
-              if (j >= 0 && passable(s, j)) ring.push(j)
-            }
-          for (const j of ring)
-            if (route(s, p.i, [j])) {
-              p.cutGoal = j
-              break search
-            }
-        }
-    }
-    if (p.cutGoal != null) goals = [p.cutGoal]
-    if (!walk(s, p, goals, `build${b.id}:${goals[0] ?? 0}`, dt)) return
+    if (!walk(s, p, [p.cutGoal], `build${b.id}:${p.cutGoal}`, dt)) return
   } else {
     p.status = 'Building'
     if (!walk(s, p, entrances(s, b), `build${b.id}`, dt)) return

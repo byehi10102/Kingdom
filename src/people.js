@@ -1,6 +1,22 @@
 import { index, random, distance, neighbors, X, Z } from './world.js'
 import { book, food, rules, familyOf } from './catalog.js'
-import { all, ready, count, log, settlement, stores, record, stock, spend, passable, accepts, capacity } from './town.js'
+import {
+  all,
+  ready,
+  count,
+  log,
+  settlement,
+  stores,
+  record,
+  stock,
+  spend,
+  passable,
+  accepts,
+  capacity,
+  openSpot,
+  walkReach,
+  colony,
+} from './town.js'
 import { entrances, walk, nearest, route, stepOut } from './routes.js'
 import { labor, deliver } from './work.js'
 
@@ -26,6 +42,69 @@ export function freeStuck(s) {
   let n = 0
   for (const p of s.people) if (stepOut(s, p)) n++
   return n
+}
+// Explain every blocked walker (status "No path"): who is stuck, what they try to reach, why the route
+// fails and what the player can do about it. The alarm panel, the person panel and the building panel all
+// read this list, so the game never only says "Blocked path".
+export function blockedReport(s) {
+  const out = []
+  let reach = null
+  const at = (i) => `(${X(i)}, ${Z(i)})`
+  for (const p of s.people) {
+    if (p.status !== 'No path') continue
+    reach ??= walkReach(s)
+    const job = s.buildings[p.job] || null,
+      home = s.buildings[p.home] || null
+    let target, where, why, advice
+    if (job && job.type === 'cut') {
+      const spot = openSpot(s, job.i)
+      target = 'the marked tree'
+      where = `Tree at ${at(job.i)}`
+      why =
+        spot == null
+          ? 'No open tile touches this tree: cliffs, water or buildings cut it off from open ground, so a cutter has nowhere to stand.'
+          : `${p.name} stands at ${at(p.i)} and cannot walk to the chopping spot at ${at(spot)}: walls, buildings, cliffs or water are in the way.`
+      advice =
+        spot == null
+          ? 'Cancel this felling order from its panel and mark trees that touch open ground instead. Rock Removal clears unusable stone.'
+          : 'Clear the obstacle on the way, or cancel this felling order from its panel.'
+    } else if (job && job.type === 'remove') {
+      const spot = openSpot(s, job.i)
+      target = 'the rock'
+      where = `Rock at ${at(job.i)}`
+      why =
+        spot == null
+          ? 'No open tile touches this rock: cliffs, water or buildings cut it off from open ground, so a builder has nowhere to stand.'
+          : `${p.name} stands at ${at(p.i)} and cannot walk to the clearing spot at ${at(spot)}: walls, buildings, cliffs or water are in the way.`
+      advice =
+        spot == null
+          ? 'Cancel this clearing order from its panel; Rock Removal needs a rock that touches open ground.'
+          : 'Clear the obstacle on the way, or cancel this clearing order from its panel.'
+    } else if (job && !ready(job)) {
+      const name = book[job.type].name,
+        doors = entrances(s, job)
+      target = `the ${name} site`
+      where = `Site at ${at(job.i)}`
+      why =
+        !doors.some((j) => reach.has(j))
+          ? `The ${name} site has no door a villager can walk to from your Keep: walls, buildings, cliffs or water block it${colony(s, job.i) ? '' : ', and it stands on an island without a bridge'}.`
+          : `${p.name} stands at ${at(p.i)} in a closed-off spot: no walking route leads from there to the ${name} site.`
+      advice = 'Clear walls or buildings around the site, or remove the site from its panel to get its materials back.'
+    } else if (job) {
+      const name = book[job.type].name
+      target = `their workplace (${name})`
+      where = `Workplace at ${at(job.i)}`
+      why = `${p.name} cannot walk between their workplace and where they stand at ${at(p.i)}: walls, buildings, cliffs or water block the route.`
+      advice = 'Clear the obstacle, or move the worker to another job from the Job Priority panel.'
+    } else {
+      target = home ? 'home' : 'open ground'
+      where = home ? `Home at ${at(home.i)}` : ''
+      why = `${p.name} stands at ${at(p.i)} and has no walking route to ${home ? 'home or the stores' : 'open ground'}: walls, buildings, cliffs or water block the way.`
+      advice = 'Clear the obstacle around where they stand, or use Fix to move them out to open ground.'
+    }
+    out.push({ p, target, title: `${p.name} cannot reach ${target}`, where, why, advice })
+  }
+  return out
 }
 const familyUsed = (pantry, f) => Object.entries(pantry || {}).reduce((n, [k, v]) => n + (familyOf(k) === f ? v : 0), 0)
 const familyRoom = (home, k) =>

@@ -1,11 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { game, tick, found, restore } from '../src/game.js'
-import { settlement, place, stock, invalid, all, build, capacity, stores, count, accepts, passable, remove } from '../src/town.js'
-import { start, assign, population, freeStuck, pantryFood, pantryMeals, meals, adjustCrew } from '../src/people.js'
+import { settlement, place, stock, invalid, all, build, capacity, stores, count, accepts, passable, remove, ready, openSpot } from '../src/town.js'
+import { start, assign, population, freeStuck, pantryFood, pantryMeals, meals, adjustCrew, blockedReport } from '../src/people.js'
 import { book, foes } from '../src/catalog.js'
 import { labor, adjacentDeposits, depositBonus } from '../src/work.js'
-import { index, distance, X, Z, neighbors } from '../src/world.js'
+import { index, distance, X, Z, neighbors, N, isWater, worldDetails, WATER_FRESH, WATER_SALT, WATER_DEEP } from '../src/world.js'
+import { route } from '../src/routes.js'
+import { council, waterfront } from '../src/council.js'
+import { townIssue } from '../src/ui.js'
 
 const nearKeep = (s, type) => {
   let best = -1,
@@ -156,18 +159,19 @@ test('a building site is paid for once, and its builders neither rest nor pay ag
 
 test('residents stuck on unwalkable ground step out by themselves and can be freed by hand', () => {
   const s = start()
-  const keep = all(s).find((b) => b.type === 'keep')
+  // Tree tiles are unwalkable ground (the Keep courtyard is open now: villagers walk through it).
+  const trees = s.tiles.map((t, i) => (t.kind === 'tree' && !t.b ? i : -1)).filter((i) => i >= 0)
+  assert(trees.length >= 2, 'the home island has trees')
   const p = s.people.find((v) => !v.guard && !v.archer && !v.baby)
-  p.i = keep.area[0]
+  p.i = trees[0]
   p.dest = null
   p.path = null
-  assert(!passable(s, p.i))
+  assert(!passable(s, p.i), 'a tree tile cannot be walked on')
   population(s, 0.25)
   assert(passable(s, p.i), 'a stuck resident steps out to open ground on the next tick')
   const t = start()
-  const k2 = all(t).find((b) => b.type === 'keep')
-  t.people[0].i = k2.area[0]
-  t.people[1].i = k2.area[1]
+  t.people[0].i = trees[0]
+  t.people[1].i = trees[1]
   assert.equal(freeStuck(t), 2, 'the manual fix frees every stuck resident')
   assert(t.people.every((q) => passable(t, q.i)))
 })
@@ -239,4 +243,188 @@ test('an empire name is kept in saves and loaded with the kingdom', () => {
   s.kingdom = 'Nova Reach'
   const a = restore(JSON.stringify(s))
   assert.equal(a.kingdom, 'Nova Reach')
+})
+
+test('a Keep on split ground never causes a false Blocked path: villagers walk through its courtyard', () => {
+  // Seed 1 had the nearest Keep site beside a beach split into pockets. Building a hovel and marking the
+  // trees around it used to leave builders and cutters on "No path" even with open ground beside them.
+  const s = game(1, 'Summon', 1, true)
+  let best = -1,
+    bd = 1e9
+  for (let i = 0; i < s.tiles.length; i++) {
+    if (invalid(s, 'keep', i)) continue
+    const d = distance(i, s.capital)
+    if (d < bd) (bd = d), (best = i)
+  }
+  assert(found(s, best), 'the Keep is founded')
+  for (const p of s.people) p.meal = 99999
+  const keep = all(s).find((b) => b.type === 'keep')
+  assert(passable(s, keep.area[0]), 'villagers walk through the Keep courtyard')
+  const ring = keep.area.flatMap(neighbors).filter((j) => passable(s, j))
+  assert(ring.length >= 2, 'the Keep has open ground beside it')
+  assert(ring.every((j) => j === ring[0] || route(s, ring[0], [j])), 'every open tile beside the Keep connects through it')
+  const hovel = place(s, 'hovel', nearKeep(s, 'hovel'))
+  assert(hovel, 'a hovel site is placed beside the Keep')
+  const trees = []
+  for (let i = 0; i < s.tiles.length && trees.length < 20; i++)
+    if (s.tiles[i].kind === 'tree' && !s.tiles[i].b && distance(i, s.capital) <= 12 && place(s, 'cut', i)) trees.push(i)
+  assert(trees.length >= 12, 'trees around the Keep are marked')
+  assign(s)
+  let blocked = 0
+  for (let sec = 0; sec < 60; sec++)
+    for (let k = 0; k < 4; k++) {
+      tick(s)
+      if (s.people.some((p) => p.status === 'No path')) blocked++
+    }
+  assert.equal(blocked, 0, 'nobody reports No path around a Keep on split ground')
+  assert(ready(hovel), 'the hovel is built')
+  assert(trees.some((i) => s.tiles[i].kind !== 'tree'), 'the marked trees are felled')
+})
+
+test('a marked tree needs only its own tile, even in the middle of a solid clump', () => {
+  const s = game(71, 'Paxlon')
+  Object.assign(all(s).find((b) => b.type === 'keep').stock, { wood: 900, stone: 900, gold: 900, tools: 90 })
+  // A solid 9×9 block of trees on open land near the Keep.
+  let c = -1
+  for (let i = 0; i < s.tiles.length && c < 0; i++) {
+    const x = X(i),
+      z = Z(i)
+    if (distance(i, s.capital) < 6 || distance(i, s.capital) > 12 || x < 6 || z < 6 || x > N - 7 || z > N - 7) continue
+    c = i
+  }
+  assert(c >= 0)
+  for (let dz = -4; dz <= 4; dz++)
+    for (let dx = -4; dx <= 4; dx++) {
+      const j = index(X(c) + dx, Z(c) + dz),
+        id = s.tiles[j].b
+      if (id && s.buildings[id]) {
+        delete s.buildings[id]
+        s.tiles[j].b = 0
+      }
+      Object.assign(s.tiles[j], { kind: 'tree', left: 12, h: 0.32, soil: 1, b: 0, stump: false })
+    }
+  s.revision++
+  const spot = openSpot(s, c)
+  assert(spot != null && passable(s, spot), 'the cutter stands on the nearest open ground')
+  assert.equal(invalid(s, 'cut', c), '', 'the centre tree can be marked without any room around it')
+  const order = place(s, 'cut', c)
+  assert(order)
+  const p = { i: spot, cargo: {}, returning: false, dest: null, path: null, step: 0, rev: -1 }
+  for (let n = 0; n < 20000 && s.tiles[c].kind === 'tree'; n++) labor(s, p, order, 0.25)
+  assert.notEqual(s.tiles[c].kind, 'tree', 'the centre of the clump is felled from outside it')
+  assert.equal(p.cargo.wood, 12, 'one tree gives 12 wood')
+})
+
+test('Rock Removal clears rocks and unusable stone (cliffs) and leaves grass', () => {
+  const s = game(71, 'Paxlon')
+  Object.assign(all(s).find((b) => b.type === 'keep').stock, { wood: 900, stone: 900, gold: 900, tools: 90 })
+  for (const kind of ['rock', 'cliff']) {
+    let t = -1
+    for (let i = 0; i < s.tiles.length && t < 0; i++)
+      if (s.tiles[i].kind === kind && !s.tiles[i].b && invalid(s, 'remove', i) === '') t = i
+    assert(t >= 0, `a ${kind} tile can be cleared`)
+    const order = place(s, 'remove', t)
+    assert(order, `the ${kind} clearing order is placed`)
+    const p = { i: openSpot(s, t), cargo: {}, returning: false, dest: null, path: null, step: 0, rev: -1 }
+    for (let n = 0; n < 40000 && s.tiles[t].kind !== 'grass'; n++) labor(s, p, order, 0.25)
+    assert.equal(s.tiles[t].kind, 'grass', `the ${kind} becomes grass`)
+    assert(passable(s, t), `the cleared ${kind} tile can be walked on`)
+    assert(s.tiles[t].soil >= 1, 'the cleared tile is fertile enough for a farm')
+  }
+  assert.equal(book.remove.cost.gold, 45, 'Rock Removal costs 30 wood, 45 gold and 10 tools')
+  assert.equal(invalid(s, 'remove', s.tiles.findIndex((t) => t.kind === 'grass')), 'Choose a rock, ore or unusable stone tile')
+})
+
+test('water is fresh, salt or deep: no buildings on deep water and Norias need fresh water', () => {
+  const s = game(71, 'Paxlon')
+  const det = worldDetails(71)
+  const count = (k) => s.tiles.filter((t) => isWater(t) && t.water === k).length
+  assert(count(WATER_FRESH) > 0 && count(WATER_SALT) > 0 && count(WATER_DEEP) > 0, 'the map has fresh, salt and deep water')
+  assert(s.tiles.every((t) => !isWater(t) || [WATER_FRESH, WATER_SALT, WATER_DEEP].includes(t.water)), 'every water tile has a class')
+  assert(det.rivers.flat().every((i) => det.world.tiles[i].water === WATER_FRESH), 'rivers are fresh water')
+  assert(det.lakes.flat().every((i) => det.world.tiles[i].water === WATER_FRESH), 'lakes are fresh water')
+  const deep = s.tiles.findIndex((t) => t.water === WATER_DEEP)
+  assert.equal(invalid(s, 'pier', deep), 'Needs empty shallow water', 'no Pier on deep water')
+  assert.equal(invalid(s, 'bridge', deep), 'Needs empty shallow water', 'no Bridge on deep water')
+  const coast = s.tiles.findIndex((t, i) => t.kind === 'water' && t.water === WATER_SALT && neighbors(i).some((j) => s.tiles[j].h))
+  assert(coast >= 0 && !/shallow water/.test(invalid(s, 'pier', coast)), 'salt water next to the bank is buildable')
+  Object.assign(all(s).find((b) => b.type === 'keep').stock, { wood: 900, stone: 900, gold: 900, tools: 90 })
+  let noria = -1
+  for (let i = 0; i < s.tiles.length && noria < 0; i++) if (/fresh water/.test(invalid(s, 'noria', i))) noria = i
+  assert(noria >= 0, 'a coastal plot is refused for a Noria with the fresh-water reason')
+  assert.match(invalid(s, 'noria', noria), /Needs fresh water touching it — a river or lake, not the sea/)
+  assert.equal(place(s, 'noria', noria), null, 'no Noria on salt water')
+  const w = neighbors(noria).find((j) => isWater(s.tiles[j]))
+  const was = s.tiles[w].water
+  s.tiles[w].water = WATER_FRESH
+  s.revision++
+  assert.equal(invalid(s, 'noria', noria), '', 'the same plot works beside fresh water')
+  assert(place(s, 'noria', noria), 'the Noria is placed beside fresh water')
+  s.tiles[w].water = was
+})
+
+test('homes beside any water get +5 happiness', () => {
+  const s = game(71, 'Paxlon')
+  for (const p of s.people) p.meal = 99999
+  Object.assign(all(s).find((b) => b.type === 'keep').stock, { wood: 900, stone: 900, gold: 900, tools: 90 })
+  const hovel = (wet) => {
+    for (let i = 0; i < s.tiles.length; i++) {
+      if (invalid(s, 'hovel', i)) continue
+      if (neighbors(i).some((j) => isWater(s.tiles[j])) === wet) return place(s, 'hovel', i)
+    }
+    return null
+  }
+  const seafront = hovel(true),
+    inland = hovel(false)
+  assert(seafront && inland, 'a waterfront and an inland hovel are placed')
+  assert.equal(waterfront(s, seafront), true, 'a house next to water is a waterfront home')
+  assert.equal(waterfront(s, inland), false, 'an inland house is not')
+  for (const p of s.people) p.home = seafront.id
+  seafront.residents = s.people.length
+  council(s)
+  assert.equal(s.joyWhy.waterfront, 5, 'waterfront homes add +5 happiness')
+  for (const p of s.people) p.home = inland.id
+  inland.residents = s.people.length
+  council(s)
+  assert.equal(s.joyWhy.waterfront, 0, 'inland homes get no waterfront bonus')
+})
+
+test('a blocked walker is explained: who, where, why and what to do', () => {
+  const s = game(71, 'Paxlon')
+  for (const p of s.people) p.meal = 99999
+  Object.assign(all(s).find((b) => b.type === 'keep').stock, { wood: 900, stone: 900, gold: 900, tools: 90 })
+  const site = place(s, 'hovel', nearKeep(s, 'hovel'))
+  assign(s)
+  const builder = s.people.find((p) => p.job === site.id)
+  assert(builder, 'a builder works on the hovel site')
+  // Wall the builder into a pocket of cliffs: the site door is fine, the builder is cut off.
+  let pocket = -1
+  for (let i = 0; i < s.tiles.length && pocket < 0; i++) {
+    const x = X(i),
+      z = Z(i)
+    if (distance(i, s.capital) < 5 || distance(i, s.capital) > 9 || x < 3 || z < 3 || x > N - 4 || z > N - 4) continue
+    if (passable(s, i) && !s.tiles[i].b && neighbors(i).every((j) => !s.tiles[j].b)) pocket = i
+  }
+  assert(pocket >= 0, 'found open ground near the Keep for the pocket')
+  for (const j of neighbors(pocket)) Object.assign(s.tiles[j], { kind: 'cliff', h: 0.56, soil: 0, left: 0, b: 0 })
+  s.revision++
+  builder.i = pocket
+  builder.rev = -1
+  builder.dest = null
+  builder.path = null
+  assign(s)
+  let blocked = null
+  for (let i = 0; i < 8 && !blocked; i++) {
+    tick(s)
+    blocked = blockedReport(s)[0]
+  }
+  assert(blocked, 'the stuck builder is reported')
+  assert.equal(blocked.p, builder)
+  assert.equal(blocked.target, 'the Hovel site', 'the report names what the walker is trying to reach (shown in the alarm)')
+  assert.match(blocked.title, /cannot reach the Hovel site/, 'the report names who is stuck and what they cannot reach')
+  assert.match(blocked.where, /Site at \(\d+, \d+\)/, 'the report names the target tile')
+  assert.match(blocked.why, /closed-off spot|no door/, 'the report explains why the way is blocked')
+  assert.match(blocked.advice, /Clear walls|remove the site/, 'the report says what to do')
+  assert.equal(s.people.filter((p) => p.status === 'No path').length, blockedReport(s).length, 'every blocked walker is listed')
+  assert.equal(townIssue(s), 'Blocked path', 'the alarm shows the blocked path')
 })

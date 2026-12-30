@@ -264,6 +264,11 @@ test('farm and orchard yearly yields follow soil, water, windmill and master wor
   const res = place(s, 'reservoir', wSpot, 0, true)
   assert(res, 'the reservoir is built')
   assert.equal(harvest(s, farm), 10, '4 base + 2 soil + 3 windmill + 1 water')
+  // Barren soil keeps no soil bonus when irrigated: only the +1 for irrigation is added.
+  s.tiles[farm.i].soil = 0
+  assert.equal(harvest(s, farm), 8, '4 base + 3 windmill + 1 irrigated barren soil')
+  s.tiles[farm.i].soil = 2
+  assert.equal(harvest(s, farm), 10, 'fertile soil again')
   // Orchard: 18 base + 1 per fertile tile (+2 very fertile) + 4 watered + 4 master orchardist.
   const soilSum = () => orchard.area.reduce((n, i) => n + soil(s, i), 0)
   const oWet = () => (orchard.area.some((i) => hasWater(s, i)) ? 4 : 0)

@@ -26,7 +26,7 @@ test('seed, coast, occupied and off-map plots', () => {
   s.tiles[plot[1]].b = 1
   assert(!ground(s, plot))
   assert(!ground(s, cells(index(N - 1, 31), 2)))
-  assert(ground(s, [0], true))
+  assert(ground(s, [s.shoals[0]], true))
 })
 test('archipelago is large: a few big landmasses plus small islands, each settleable', () => {
   assert.equal(N, 192)
