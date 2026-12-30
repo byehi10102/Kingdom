@@ -4,6 +4,13 @@ export const BIG_ISLAND = Math.ceil(Math.PI * BIG_RADIUS * BIG_RADIUS)
 export const N = 192,
   mid = (N - 1) / 2,
   SHOAL_MAX = 90
+// Water classes, following the Kingdoms and Castles Tiles reference: fresh water (rivers and lakes), salt water
+// (coastal sea shallows you can build on, bridge across and fish) and deep water (open sea: no buildings at all).
+export const WATER_FRESH = 0,
+  WATER_SALT = 1,
+  WATER_DEEP = 2
+const DEEP_WATER = 8 // sea water further than this many tiles from land is deep water (channels stay bridgeable)
+export const isWater = (t) => !!t && (t.kind === 'water' || t.kind === 'shoal')
 export const index = (x, z) => (x < 0 || z < 0 || x >= N || z >= N ? -1 : x + N * z)
 export const X = (i) => i % N,
   Z = (i) => Math.floor(i / N)
@@ -1855,6 +1862,47 @@ function lakeOwner(final, body, tiles) {
   return -1
 }
 
+// Tag every water tile with its class: fresh (rivers and lakes), salt (coastal sea) or deep (open sea).
+// Distance to land uses a two-pass chamfer pass, so a channel up to 2 * DEEP_WATER tiles wide can still be bridged.
+function markWaterClasses(w, lakes) {
+  const { tiles, river } = w
+  const total = N * N
+  const fresh = new Uint8Array(total)
+  if (river) for (let i = 0; i < total; i++) if (river[i] && !tiles[i].h) fresh[i] = 1
+  for (const body of lakes) for (const j of body) if (!tiles[j].h) fresh[j] = 1
+  const dist = new Float32Array(total)
+  const INF = 1e6,
+    DIAG = Math.SQRT2
+  for (let i = 0; i < total; i++) dist[i] = tiles[i].h ? 0 : INF
+  for (let z = 0; z < N; z++)
+    for (let x = 0; x < N; x++) {
+      const i = x + N * z
+      let d = dist[i]
+      if (d === 0) continue
+      if (x > 0) d = Math.min(d, dist[i - 1] + 1)
+      if (z > 0) d = Math.min(d, dist[i - N] + 1)
+      if (x > 0 && z > 0) d = Math.min(d, dist[i - N - 1] + DIAG)
+      if (x < N - 1 && z > 0) d = Math.min(d, dist[i - N + 1] + DIAG)
+      dist[i] = d
+    }
+  for (let z = N - 1; z >= 0; z--)
+    for (let x = N - 1; x >= 0; x--) {
+      const i = x + N * z
+      let d = dist[i]
+      if (d === 0) continue
+      if (x < N - 1) d = Math.min(d, dist[i + 1] + 1)
+      if (z < N - 1) d = Math.min(d, dist[i + N] + 1)
+      if (x < N - 1 && z < N - 1) d = Math.min(d, dist[i + N + 1] + DIAG)
+      if (x > 0 && z < N - 1) d = Math.min(d, dist[i + N - 1] + DIAG)
+      dist[i] = d
+    }
+  for (let i = 0; i < total; i++) {
+    const t = tiles[i]
+    if (t.h) continue
+    t.water = fresh[i] ? WATER_FRESH : dist[i] > DEEP_WATER ? WATER_DEEP : WATER_SALT
+  }
+}
+
 // Validate every gameplay invariant and the mapgen v3 composition targets, then build the save-ready state.
 // Returns null when the map must be re-rolled. The river paths and lake bodies are returned beside the state
 // for tests only; they are not part of the game state.
@@ -1926,6 +1974,7 @@ function finishWorld(w, lakes) {
   s.home = { x: P.home.x, z: P.home.z }
   s.shoals = shoals
   s.isles = islands.map((c) => ({ cx: c.cx, cz: c.cz, r: Math.sqrt(c.size / Math.PI) }))
+  markWaterClasses(w, lakes)
   return { world: s, rivers: w.riverPaths.map((p) => p.slice()), lakes: lakes.map((b) => b.slice()) }
 }
 
@@ -1997,7 +2046,9 @@ export function ground(s, area, water = false) {
     (i) =>
       i >= 0 &&
       !s.tiles[i].b &&
-      (water ? s.tiles[i].kind === 'water' || s.tiles[i].kind === 'shoal' : ['grass', 'sand'].includes(s.tiles[i].kind)) &&
+      (water
+        ? isWater(s.tiles[i]) && s.tiles[i].water !== WATER_DEEP
+        : ['grass', 'sand'].includes(s.tiles[i].kind)) &&
       s.tiles[i].h === s.tiles[area[0]].h,
   )
 }

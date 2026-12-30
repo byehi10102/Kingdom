@@ -7,7 +7,7 @@ import { scenery, preview } from './models.js'
 import { game, step, restore, diplomacy, found, merchant } from './game.js'
 import { book, rules, amounts } from './catalog.js'
 import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach, all, ready, passable } from './town.js'
-import { assign, recruit, adjustSector, adjustCrew, autofillJobs, freeStuck } from './people.js'
+import { assign, recruit, adjustSector, adjustCrew, autofillJobs, freeStuck, blockedReport } from './people.js'
 import { celebrate, council } from './council.js'
 import { index, X, Z, N, mid, distance } from './world.js'
 import { setup, renderUI, slot, renderMarkers, setThumbnailer, townIssue } from './ui.js'
@@ -184,45 +184,54 @@ function fixTownIssue() {
     return
   }
   if (issue === 'Blocked path') {
-    // First free anyone standing on a tile that cannot be walked on (a plot change or a removed pier).
-    const freed = freeStuck(s)
-    const stuck = s.people.find((p) => p.status === 'No path')
-    if (!stuck) {
-      if (freed) {
-        s.revision++
-        dirty = true
-        notice(`Moved ${freed} stuck resident${freed === 1 ? '' : 's'} out to open ground.`)
-      } else notice('No blocked workers right now.')
-      return
-    }
-    const target = s.buildings[stuck.job] || s.buildings[stuck.home]
-    let removed = 0
-    if (target)
-      for (const b of [...all(s)])
-        if (['wall', 'woodwall', 'moat', 'gate', 'woodgate'].includes(b.type) && distance(b.i, target.i) <= 3) {
-          remove(s, b)
-          removed++
-        }
-    if (!removed) {
-      const site = s.buildings[stuck.job]
-      if (site && site.work) remove(s, site)
-      stuck.job = 0
-      stuck.dest = null
-      stuck.rev = -1
-      assign(s)
-    }
-    s.revision++
-    center(stuck.i)
+    // Show the full report first: who is stuck, what they try to reach, why the way is closed and what to do.
+    // Its "Clear the way for me" button runs unblock().
+    if (blockedReport(s).length) show('blocked')
+    else notice('No blocked workers right now — the way is clear.')
     dirty = true
-    const why = stuck.status === 'No path' && target?.work ? ' (no walking path from the Keep — build a bridge to that island next time)' : ''
-    notice(
-      removed
-        ? `Cleared ${removed} blocking wall${removed === 1 ? '' : 's'} around the ${book[target?.type]?.name || 'site'}.`
-        : `Cancelled the unreachable site and freed the stuck worker${why}.`,
-    )
     return
   }
   show('council')
+}
+// "Clear the way for me": the one-click fix in the Blocked path report. First frees anyone standing on a tile
+// that cannot be walked on (a plot change or a removed pier), then clears walls near the blocked target, or
+// cancels the unreachable site for free and reassigns its workers.
+function unblock() {
+  const freed = freeStuck(s)
+  const stuck = s.people.find((p) => p.status === 'No path')
+  if (!stuck) {
+    if (freed) {
+      s.revision++
+      dirty = true
+      notice(`Moved ${freed} stuck resident${freed === 1 ? '' : 's'} out to open ground.`)
+    } else notice('No blocked workers right now — the way is clear.')
+    return
+  }
+  const target = s.buildings[stuck.job] || s.buildings[stuck.home]
+  let removed = 0
+  if (target)
+    for (const b of [...all(s)])
+      if (['wall', 'woodwall', 'moat', 'gate', 'woodgate'].includes(b.type) && distance(b.i, target.i) <= 3) {
+        remove(s, b)
+        removed++
+      }
+  if (!removed) {
+    const site = s.buildings[stuck.job]
+    if (site && site.work) remove(s, site)
+    stuck.job = 0
+    stuck.dest = null
+    stuck.rev = -1
+    assign(s)
+  }
+  s.revision++
+  center(stuck.i)
+  dirty = true
+  const why = stuck.status === 'No path' && target?.work ? ' (no walking path from the Keep — build a bridge to that island next time)' : ''
+  notice(
+    removed
+      ? `Cleared ${removed} blocking wall${removed === 1 ? '' : 's'} around the ${book[target?.type]?.name || 'site'}.`
+      : `Cancelled the unreachable site and freed the stuck worker${why}.`,
+  )
 }
 function center(i = s.capital) {
   v.focus.set(X(i), 0, Z(i))
@@ -288,6 +297,7 @@ function action(cmd) {
     case 'food':
     case 'log':
     case 'diplomacy':
+    case 'blocked':
       show(u.panel === a ? '' : a)
       break
     case 'jobs':
@@ -461,6 +471,9 @@ function action(cmd) {
     case 'fixtown':
       fixTownIssue()
       break
+    case 'unblock':
+      unblock()
+      break
     case 'sector': {
       if (!adjustSector(s, extra, val === '+' ? 1 : -1))
         notice(val === '+' ? 'No more workers can be added to that job.' : 'No worker in that job to remove.')
@@ -590,7 +603,7 @@ function click(e) {
       return
     }
   }
-  if (tile.left || tile.kind === 'grass' || tile.kind === 'shoal') show('tile', i)
+  if (tile.left || ['grass', 'shoal', 'water', 'cliff', 'sand'].includes(tile.kind)) show('tile', i)
   else if (tile.kind === 'rival') show('diplomacy')
   else close()
 }

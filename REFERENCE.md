@@ -25,7 +25,7 @@ Placement reserves materials; every builder on a site hauls wood, stone and othe
 
 | Building | Group | Tiles | Cost | Build (s) | Jobs | Unlock | HP | Function and source notes |
 |---|---|---|---|---:|---:|---:|---:|---|
-| Keep | Castle | 3×3 | Free | 24 | 0 | – | 480 | Home and court. Starts with five peasants, 15 wood and 35 food. Gains towers as castle buildings are added.  200 storage |
+| Keep | Castle | 3×3 | Free | 24 | 0 | – | 480 | Home, court and general store (500 of every resource). Villagers walk through its courtyard, so land on both sides of the Keep is one connected area. Gains towers as castle buildings are added.  500 storage |
 | Road | Town | 1×1 | 1 wood | 1 | 0 | – | 60 | Peasants walk much faster on roads. Buildings do not need a road nearby. |
 | Stone Road | Town | 1×1 | 5 stone · 5 gold | 2 | 0 | – | 75 | Paved road. Peasants travel 50% faster than on a dirt road. |
 | Bridge | Maritime | 1×1 | 2 wood | 2 | 0 | – | 62 | Cross shallows on foot. Joins roads, bridges and piers. |
@@ -49,8 +49,8 @@ Placement reserves materials; every builder on a site hauls wood, stone and othe
 | Large Treasure Room | Castle | 2×1 | 20 wood · 70 stone · 20 gold | 12 | 0 | – | 330 | Holds more than two Treasure Rooms. Enables taxation.  2200 storage  Some values are documented Kingdoms approximations. Source note: Cost approximated from the 2023 update; capacity inferred. |
 | Great Hall | Castle | 2×3 | 35 wood · 150 stone | 18 | 1 | – | 420 | Grand hall for feasts. Raises morale for homes in a 12-tile radius.  +8 morale within 12 tiles |
 | Hall of Diplomacy | Castle | 2×3 | 40 wood · 65 stone · 50 gold | 16 | 1 | – | 310 | Trains envoys. Improves relations with Greyhaven while staffed.  +2 morale within 8 tiles  Some values are documented Kingdoms approximations. Source note: Exact cost and footprint unpublished; based on a Great Hall plot. |
-| Farm | Food | 1×1 | 3 wood | 6 | 1 | – | 60 | Grows wheat: about 4 grain a year, +1 on fertile soil (+2 on very fertile), +3 beside a staffed Windmill, +1 when irrigated or beside a Well, +1 from a master farmer (3 years on the job) — up to 11. Fallow in winter; farms within 2 tiles of water can flood in heavy rain.  Fertile grass only. |
-| Orchard | Food | 2×2 | 15 wood | 8 | 2 | – | 60 | Apple orchard on a 2×2 plot: 18 fruit a year, +1 per fertile tile (+2 very fertile), +4 when irrigated or beside a Well, +4 from a master orchardist (3 years on the job) — up to 34. Never floods. Fallow in winter.  Fertile grass only. |
+| Farm | Food | 1×1 | 3 wood | 6 | 1 | – | 60 | Grows wheat: about 4 grain a year, +1 on fertile soil (+2 on very fertile), +3 beside a staffed Windmill, +1 when irrigated or beside a Well, +1 from a master farmer (3 years on the job) — up to 11. Fallow in winter; farms within 2 tiles of water can flood in heavy rain. Villagers can walk across farms.  Fertile grass only. |
+| Orchard | Food | 2×2 | 15 wood | 8 | 2 | – | 60 | Apple orchard on a 2×2 plot: 18 fruit a year, +1 per fertile tile (+2 very fertile), +4 when irrigated or beside a Well, +4 from a master orchardist (3 years on the job) — up to 34. Never floods. Fallow in winter. Villagers can walk across orchards.  Fertile grass only. |
 | Fishing Hut | Food | 1×1 | 40 wood · 20 stone · 5 gold | 9 | 2 | – | 140 | Houses a fishing boat that sails to a fish shoal within 10 tiles, circles it and returns with 1 fish per trip: about 12 fish a year per worker (24 with two). Stores 20 fish. Shelters in storms; overfishing a shoal depletes it until it recovers.  20 storage  Needs shoal within 10 tiles.  1 fish / 60s  Build beside water. |
 | Small Granary | Food | 1×2 | 14 wood · 4 stone | 6 | 1 | – | 76 | Stores 200 grain and bread and protects it from winter exposure.  200 storage |
 | Granary | Food | 2×2 | 50 wood · 30 stone | 12 | 2 | – | 210 | Large grain store: 450 grain and bread protected through winter.  450 storage |
@@ -62,15 +62,15 @@ Placement reserves materials; every builder on a site hauls wood, stone and othe
 | Produce Storage | Food | 1×1 | 25 wood · 15 stone | 6 | 1 | – | 120 | Stores 125 fruit and protects apples through winter.  125 storage |
 | Large Produce Storage | Food | 2×1 | 45 wood · 25 stone | 9 | 1 | – | 180 | Stores more fruit than two Produce Storages.  280 storage  Some values are documented Kingdoms approximations. Source note: Capacity/cost approximated: wiki page unavailable. |
 | Small Market | Food | 1×1 | 15 wood · 7 stone · 10 gold | 7 | 1 | – | 96 | Small food and charcoal distribution stall for nearby households.  85 storage  +2 morale within 4 tiles |
-| Noria | Food | 2×1 | 45 wood · 85 stone · 75 gold | 14 | 2 | – | 360 | Waterwheel that lifts fresh water. Irrigates barren soil and feeds fountains.  +2 morale within 9 tiles  Build beside water.  Some values are documented Kingdoms approximations. Source note: Structure and range approximated. Requires fresh water. |
+| Noria | Food | 2×1 | 45 wood · 85 stone · 75 gold | 14 | 2 | – | 360 | Waterwheel that lifts fresh water from a river or lake. Irrigates barren soil and feeds fountains.  +2 morale within 9 tiles  Build beside water.  Some values are documented Kingdoms approximations. Source note: Structure and range approximated. Needs fresh water: a river or lake must touch its plot (the sea is too salty). |
 | Aqueduct | Food | 1×1 | 5 wood · 40 stone · 15 gold | 4 | 0 | – | 185 | Raised water channel connecting irrigation. Can be built over roads. |
 | Reservoir | Food | 1×1 | 5 wood · 15 stone | 5 | 0 | – | 110 | Irrigates barren tiles within 8 tiles. Allows farms with no fertility bonus. |
 | Large Reservoir | Food | 2×2 | 10 wood · 40 stone · 20 gold | 11 | 1 | – | 180 | Large cistern irrigating a much wider radius.  Some values are documented Kingdoms approximations. Source note: Radius/cost approximate from the 2023 update. |
 | Forester | Industry | 1×1 | 15 wood · 5 stone | 7 | 3 | – | 80 | Plants and replants trees for a renewable wood supply. One per grove.  Needs a grove: at least 3 trees within 2 tiles.  1 tree / 14s |
 | Woodcutter | Industry | 1×1 | 4 wood | 5 | 2 | – | 60 | Kingdoms extra: repeatedly fells nearby trees. Pair with a Forester.  Needs tree within 8 tiles.  Needs a grove: at least 3 trees within 2 tiles.  4 wood / 7s |
 | Fell tree | Industry | 1×1 | Free | 4 | 0 | – | 60 | Mark a tree for cutting. A worker brings the timber back. |
-| Quarry | Industry | 1×1 | 15 wood | 7 | 4 | – | 60 | Produces stone beside a pale rock deposit. Stores 45 stone.  45 storage  Must sit next to a rock deposit.  4 stone / 9s |
-| Large Quarry | Industry | 3×3 | 35 wood · 20 stone · 30 gold | 16 | 6 | – | 190 | Large quarry producing more stone than three small Quarries.  180 storage  Must sit next to a rock deposit.  12 stone / 9s  Some values are documented Kingdoms approximations. Source note: Cost/workers approximate. Footprint and placement from 2023 notes. |
+| Quarry | Industry | 1×1 | 15 wood | 7 | 4 | – | 60 | Produces 4 stone per batch beside one pale rock deposit. Each extra stone tile touching the Quarry adds +1 stone per batch (up to +3). Stores 45 stone.  45 storage  Must sit next to a rock deposit.  4 stone / 9s |
+| Large Quarry | Industry | 3×3 | 35 wood · 20 stone · 30 gold | 16 | 6 | – | 190 | Large quarry producing more stone than three small Quarries. Each extra stone tile touching it adds +2 stone per batch (up to +6).  180 storage  Must sit next to a rock deposit.  12 stone / 9s  Some values are documented Kingdoms approximations. Source note: Cost/workers approximate. Footprint and placement from 2023 notes. |
 | Iron Mine | Industry | 1×1 | 25 wood · 5 stone · 25 gold | 8 | 4 | – | 80 | Mines iron beside rust-coloured ore. Stores 27 iron.  27 storage  Must sit next to a ore deposit.  3 iron / 10s |
 | Large Iron Mine | Industry | 3×3 | 35 wood · 20 stone · 45 gold | 16 | 6 | – | 190 | Large mine producing more iron than three small Iron Mines.  120 storage  Must sit next to a ore deposit.  9 iron / 10s  Some values are documented Kingdoms approximations. Source note: Cost/workers approximate. Footprint and placement from 2023 notes. |
 | Charcoal Maker | Industry | 1×1 | 15 wood | 6 | 2 | – | 60 | Turns wood into charcoal for heating, baking and smithing. Needs a Forester; smoke lowers nearby morale.  45 storage  2 wood → 4 coal / 6s  Requires Forester. |
@@ -80,7 +80,7 @@ Placement reserves materials; every builder on a site hauls wood, stone and othe
 | Small Stockpile | Industry | 1×1 | 7 wood · 3 stone | 5 | 1 | – | 76 | Small local store for wood, stone, fuel, iron, tools and meat.  240 storage |
 | Storehouse | Industry | 2×1 | 10 wood · 2 stone | 8 | 0 | – | 68 | Kingdoms extra: general-purpose drop-off for every good.  180 storage |
 | Stockpile | Industry | 2×2 | 30 wood · 15 stone · 15 gold | 8 | 2 | – | 160 | Large industrial store: 990 units of wood, stone, fuel, iron, tools and meat.  990 storage |
-| Rock Removal | Industry | 1×1 | 30 wood · 45 gold · 10 tools | 10 | 0 | – | 90 | Temporary work order that clears a rock, ore or cave tile and leaves grass.  Some values are documented Kingdoms approximations. Source note: Current cost is unverified; older guide listed 30 wood/30 stone/10 tools. |
+| Rock Removal | Industry | 1×1 | 30 wood · 45 gold · 10 tools | 10 | 0 | – | 90 | Temporary work order that clears a rock, ore or unusable stone (cliff) tile and leaves grass. Unusable stone blocks building and walking until it is cleared. Source note: Costs 30 wood, 45 gold and 10 tools (Tiles reference). |
 | Town Square | Town | 2×2 | 20 wood · 10 stone | 6 | 1 | – | 100 | Gathering plaza. Hold a festival for 50 gold: +15 morale and more newcomers.  +3 morale within 14 tiles |
 | Market | Food | 2×2 | 25 wood · 25 stone · 10 gold | 10 | 2 | – | 160 | Large market distributing food and charcoal to surrounding homes.  180 storage  +4 morale within 8 tiles |
 | Tavern | Town | 1×2 | 25 wood · 15 stone | 9 | 1 | – | 120 | Drinks and company: +10 morale within nine tiles while staffed and supplied. Eats 14 food a year: 7 grain + 7 fruit.  20 storage  +10 morale within 9 tiles |
@@ -111,7 +111,7 @@ Placement reserves materials; every builder on a site hauls wood, stone and othe
 | Stone Bridge | Maritime | 1×1 | 3 wood · 35 stone · 25 gold | 4 | 0 | – | 160 | Faster stone crossing over shallow water. Blocks ships.  Build on shallow water. |
 | Sea Gate | Maritime | 1×1 | 20 wood · 60 stone · 40 gold | 8 | 0 | – | 220 | Harbour gate: blocks enemy ships while friendly vessels pass.  Build on shallow water.  Some values are documented Kingdoms approximations. Source note: Cost/workers approximate: wiki page unavailable. Added in AI Kingdoms update. |
 | Dock | Maritime | 2×2 | 30 wood · 5 stone · 25 gold | 10 | 2 | – | 160 | Port for merchant ships. Allows buying stone and selling charcoal.  400 storage  Build beside water. |
-| Outpost | Maritime | 3×3 | 100 wood · 200 stone · 250 gold | 24 | 0 | – | 380 | Distant settlement seed: stores supplies for a new island colony.  225 storage |
+| Outpost | Maritime | 3×3 | 100 wood · 200 stone · 250 gold | 24 | 0 | – | 380 | Distant settlement seed: stores supplies for a new island colony. Its courtyard is open ground you can walk through.  225 storage |
 | Transport Ship | Maritime | 1×1 | 45 wood · 50 gold | 8 | 0 | – | 100 | Cargo ship ordered at a dock. Carries up to 270 mixed resources between docks.  270 storage  Build on shallow water.  Some values are documented Kingdoms approximations. Source note: Kingdoms treats the ship as a floating dock store at a dock. |
 | Troop Transport Ship | Maritime | 1×1 | 60 wood · 150 gold | 10 | 0 | – | 150 | Sturdy transport for troops, envoys and siege engines.  Build on shallow water.  Some values are documented Kingdoms approximations. Source note: Unit approximated as a harbour building. Crew/worker counts unverified. |
 | Merchant Ship | Maritime | 1×1 | 45 wood · 10 stone · 90 gold | 10 | 0 | – | 110 | Player-built trading vessel for dock-to-dock commerce.  270 storage  Build on shallow water.  Some values are documented Kingdoms approximations. Source note: Cost unpublished. Uses dock-adjacent water placement in Kingdoms. |
@@ -153,12 +153,11 @@ These entries contain at least one unpublished or conflicting figure. The catalo
 - **Large Treasure Room** — Cost approximated from the 2023 update; capacity inferred.
 - **Hall of Diplomacy** — Exact cost and footprint unpublished; based on a Great Hall plot.
 - **Large Produce Storage** — Capacity/cost approximated: wiki page unavailable.
-- **Noria** — Structure and range approximated. Requires fresh water.
+- **Noria** — Structure and range approximated. Needs fresh water: a river or lake must touch its plot (the sea is too salty).
 - **Large Reservoir** — Radius/cost approximate from the 2023 update.
 - **Large Quarry** — Cost/workers approximate. Footprint and placement from 2023 notes.
 - **Large Iron Mine** — Cost/workers approximate. Footprint and placement from 2023 notes.
 - **Large Charcoal Maker** — Cost/workers approximate from the 2023 update.
-- **Rock Removal** — Current cost is unverified; older guide listed 30 wood/30 stone/10 tools.
 - **Large Fountain** — Cost/values approximate: wiki page unavailable.
 - **Sea Gate** — Cost/workers approximate: wiki page unavailable. Added in AI Kingdoms update.
 - **Transport Ship** — Kingdoms treats the ship as a floating dock store at a dock.
@@ -218,7 +217,6 @@ A landing occurs every 360s on Summon and every 211s on Vintar. Paxlon disables 
 | raider | 34 | 1.05 | 6 | 1.6 |
 | ogre | 145 | 0.63 | 24 | 2.5 |
 | drake | 104 | 1.4 | 10 | 2.8 |
-| wolf | 24 | 1.15 | 5 | 1.5 |
 
 Greyhaven trades 6 timber for 5 gold through Diplomacy, and gifts of 10 gold raise trust. At 70 trust allies share spare grain daily. Declaring war triggers a war party and may bring more every 120 seconds; peace costs 15 gold. A staffed Hall of Diplomacy slowly improves trust.
 

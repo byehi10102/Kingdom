@@ -1,6 +1,11 @@
 import { book, rules, food } from './catalog.js'
 import { all, ready, deposit, stock, log, spend, hasTreasury, irrigation, soil, stores, capacity, count } from './town.js'
-import { distance, random, neighbors } from './world.js'
+import { distance, random, neighbors, isWater } from './world.js'
+// Waterfront homes (Tiles reference): a house next to any water — fresh, salt or deep — gives its residents
+// +5 happiness.
+export function waterfront(s, b) {
+  return !!b && b.area.some((a) => neighbors(a).some((j) => isWater(s.tiles[j])))
+}
 import { meals, enlisted, variety, resident, crewMax, assign, pantryMeals, pantryTotal, foodReserve } from './people.js'
 // Settlement titles follow the original game's progression: Quiet Hamlet, Small Village, Burgeoning Town,
 // Bustling City, then the larger kingdom titles. Upper thresholds are Kingdoms's pacing.
@@ -258,7 +263,7 @@ export function council(s) {
       }
     }
   }
-  const why = { base: 0, tax: 0, services: 0, neighborhood: 0, festival: 0, diet: 0, hunger: 0, demands: 0, housing: 0, homeless: 0, jobless: 0, sick: 0, health: 0 }
+  const why = { base: 0, tax: 0, services: 0, neighborhood: 0, waterfront: 0, festival: 0, diet: 0, hunger: 0, demands: 0, housing: 0, homeless: 0, jobless: 0, sick: 0, health: 0 }
   let careN = 0,
     cleanN = 0,
     dietSum = 0,
@@ -289,6 +294,7 @@ export function council(s) {
       tax: -s.tax,
       services: bonus,
       neighborhood: districts.get(p.home)?.bonus || 0,
+      waterfront: home && waterfront(s, home) ? 5 : 0,
       festival: s.festival > s.time ? rules.festival.joy : 0,
       diet: Math.max(0, diet - 1) * 2,
       hunger: -hunger,

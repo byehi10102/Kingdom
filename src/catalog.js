@@ -73,8 +73,8 @@ function more(type, name, group, size, cost, work, extra = {}) {
 
 /* ── Castle and capital ─────────────────────────────────────────── */
 add('keep', 'Keep', 0, 33, 0, 0, rules.keepWork || 24, {
-  beds: 0, store: 500, hp: 480,
-  info: 'Home, court and general store (500 of every resource). Starts with five peasants, 15 wood and 35 food. Gains towers as castle buildings are added.',
+  beds: 0, store: 500, hp: 480, pass: true,
+  info: 'Home, court and general store (500 of every resource). Villagers walk through its courtyard, so land on both sides of the Keep is one connected area. Gains towers as castle buildings are added.',
 })
 add('road', 'Road', 0, 11, 1, 0, 1, { pass: true, info: 'Peasants walk much faster on roads. Buildings do not need a road nearby.' })
 more('stoneroad', 'Stone Road', 'Town', 11, { stone: 5, gold: 5 }, 2, { pass: true, fastRoad: true, info: 'Paved road. Peasants travel 50% faster than on a dirt road.' })
@@ -118,7 +118,7 @@ add('fishmonger', 'Fishmonger', 1, 12, 40, 10, 9, { jobs: 1, gold: 15, input: { 
 add('produce', 'Produce Storage', 1, 11, 25, 15, 6, { jobs: 1, store: 125, accepts: ['fruit'], info: 'Stores 125 fruit and protects apples through winter.' })
 more('bigproduce', 'Large Produce Storage', 'Food', 21, { wood: 45, stone: 25 }, 9, { jobs: 1, store: 280, accepts: ['fruit'], approx: true, note: 'Capacity/cost approximated: wiki page unavailable.', info: 'Stores more fruit than two Produce Storages.' })
 more('smallmarket', 'Small Market', 'Food', 11, { wood: 15, stone: 7, gold: 10 }, 7, { jobs: 1, joy: 2, radius: 4, store: 85, accepts: [...food, 'coal'], info: 'Small food and charcoal distribution stall for nearby households.' })
-more('noria', 'Noria', 'Food', 21, { wood: 45, stone: 85, gold: 75 }, 14, { jobs: 2, shore: true, radius: 9, irrigation: true, joy: 2, approx: true, note: 'Structure and range approximated. Requires fresh water.', info: 'Waterwheel that lifts fresh water. Irrigates barren soil and feeds fountains.' })
+more('noria', 'Noria', 'Food', 21, { wood: 45, stone: 85, gold: 75 }, 14, { jobs: 2, shore: true, fresh: true, radius: 9, irrigation: true, joy: 2, approx: true, note: 'Structure and range approximated. Needs fresh water: a river or lake must touch its plot (the sea is too salty).', info: 'Waterwheel that lifts fresh water from a river or lake. Irrigates barren soil and feeds fountains.' })
 more('aqueduct', 'Aqueduct', 'Food', 11, { wood: 5, stone: 40, gold: 15 }, 4, { pass: true, info: 'Raised water channel connecting irrigation. Can be built over roads.' })
 more('reservoir', 'Reservoir', 'Food', 11, { wood: 5, stone: 15 }, 5, { radius: 8, irrigation: true, jobs: 0, info: 'Irrigates barren tiles within 8 tiles. Allows farms with no fertility bonus.' })
 more('bigreservoir', 'Large Reservoir', 'Food', 22, { wood: 10, stone: 40, gold: 20 }, 11, { radius: 15, irrigation: true, jobs: 1, approx: true, note: 'Radius/cost approximate from the 2023 update.', hp: 180, info: 'Large cistern irrigating a much wider radius.' })
@@ -138,7 +138,7 @@ more('mason', 'Mason', 'Industry', 12, { wood: 10, stone: 20, gold: 45 }, 10, { 
 more('smallstockpile', 'Small Stockpile', 'Industry', 11, { wood: 7, stone: 3 }, 5, { jobs: 1, store: 240, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'meat', 'fillets', 'fish'], info: 'Small local store for wood, stone, fuel, iron, tools and meat.' })
 add('warehouse', 'Storehouse', 2, 21, 10, 2, 8, { store: 180, info: 'Kingdoms extra: general-purpose drop-off for every good.' })
 add('stockpile', 'Stockpile', 2, 22, 30, 15, 8, { jobs: 2, gold: 15, store: 990, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'meat', 'fillets', 'fish'], hp: 160, info: 'Large industrial store: 990 units of wood, stone, fuel, iron, tools and meat.' })
-more('remove', 'Rock Removal', 'Industry', 11, { wood: 30, gold: 45, tools: 10 }, 10, { approximate: true, approx: true, note: 'Current cost is unverified; older guide listed 30 wood/30 stone/10 tools.', info: 'Temporary work order that clears a rock, ore or cave tile and leaves grass.' })
+more('remove', 'Rock Removal', 'Industry', 11, { wood: 30, gold: 45, tools: 10 }, 10, { note: 'Costs 30 wood, 45 gold and 10 tools (Tiles reference).', info: 'Temporary work order that clears a rock, ore or unusable stone (cliff) tile and leaves grass. Unusable stone blocks building and walking until it is cleared.' })
 
 /* ── Town, faith, learning and health ───────────────────────────── */
 add('square', 'Town Square', 3, 22, 20, 10, 6, { jobs: 1, joy: 3, radius: 14, pass: true, info: 'Gathering plaza. Hold a festival for 50 gold: +15 morale and more newcomers.' })
@@ -173,7 +173,7 @@ more('drawbridge', 'Drawbridge', 'Maritime', 21, { wood: 5, stone: 15, gold: 25 
 more('stonebridge', 'Stone Bridge', 'Maritime', 11, { wood: 3, stone: 35, gold: 25 }, 4, { pass: true, waterBuild: true, fastRoad: true, hp: 160, info: 'Faster stone crossing over shallow water. Blocks ships.' })
 more('seagate', 'Sea Gate', 'Maritime', 11, { wood: 20, stone: 60, gold: 40 }, 8, { pass: false, waterBuild: true, hp: 220, approx: true, note: 'Cost/workers approximate: wiki page unavailable. Added in AI Kingdoms update.', info: 'Harbour gate: blocks enemy ships while friendly vessels pass.' })
 add('dock', 'Dock', 1, 22, 30, 5, 10, { jobs: 1, gold: 25, shore: true, hover: false, store: 400, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'grain', 'bread', 'fish', 'fruit', 'pigs', 'meat'], hp: 160, info: 'Port for merchant ships. Allows buying stone and selling charcoal.' })
-more('outpost', 'Outpost', 'Maritime', 33, { wood: 100, stone: 200, gold: 250 }, 24, { store: 225, accepts: ['wood', 'stone', 'grain', 'bread', 'fruit', 'tools', 'gold'], hp: 380, info: 'Distant settlement seed: stores supplies for a new island colony.' })
+more('outpost', 'Outpost', 'Maritime', 33, { wood: 100, stone: 200, gold: 250 }, 24, { store: 225, pass: true, accepts: ['wood', 'stone', 'grain', 'bread', 'fruit', 'tools', 'gold'], hp: 380, info: 'Distant settlement seed: stores supplies for a new island colony. Its courtyard is open ground you can walk through.' })
 more('cargoship', 'Transport Ship', 'Maritime', 11, { wood: 45, gold: 50 }, 8, { waterBuild: true, store: 270, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'grain', 'bread', 'fish', 'fruit', 'pigs', 'meat'], hp: 100, needsDock: true, approx: true, note: 'Kingdoms treats the ship as a floating dock store at a dock.', info: 'Cargo ship ordered at a dock. Carries up to 270 mixed resources between docks.' })
 more('troopship', 'Troop Transport Ship', 'Maritime', 11, { wood: 60, gold: 150 }, 10, { waterBuild: true, hp: 150, needsDock: true, approx: true, note: 'Unit approximated as a harbour building. Crew/worker counts unverified.', info: 'Sturdy transport for troops, envoys and siege engines.' })
 more('merchantship', 'Merchant Ship', 'Maritime', 11, { wood: 45, stone: 10, gold: 90 }, 10, { waterBuild: true, store: 270, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'grain', 'bread', 'fish', 'fruit', 'pigs', 'meat'], hp: 110, needsDock: true, approx: true, note: 'Cost unpublished. Uses dock-adjacent water placement in Kingdoms.', info: 'Player-built trading vessel for dock-to-dock commerce.' })

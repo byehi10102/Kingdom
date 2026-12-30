@@ -1,4 +1,4 @@
-import { world, index, cells, distance, ground, neighbors, X, Z, N } from './world.js'
+import { world, index, cells, distance, ground, neighbors, isWater, WATER_FRESH, X, Z, N } from './world.js'
 import { book, goods, modeName, rules } from './catalog.js'
 export const all = (s) => Object.values(s.buildings)
 export const ready = (b) => b && b.work <= 0
@@ -182,14 +182,40 @@ export function walkReach(s) {
         q.push(i)
       }
     }
+  // The Keep's (and an Outpost's) courtyard is open ground: villagers walk through it, so every open tile
+  // that touches the building joins one walking region, even when the Keep sits on a ridge or narrow shore.
   for (const b of all(s)) {
-    if (b.type !== 'keep') continue
-    const own = new Set(b.area)
-    for (const a of b.area) for (const j of neighbors(a)) if (!own.has(j)) add(j)
+    if (!['keep', 'outpost'].includes(b.type)) continue
+    for (const a of b.area) add(a)
   }
   for (let n = 0; n < q.length; n++) for (const j of neighbors(q[n])) add(j)
   reachCache.set(s, { rev: s.revision, set })
   return set
+}
+// Nearest open tile a worker can walk to from tile i (BFS over every tile, so cliffs, water and tree clumps
+// are only distance, never an obstacle): a marked tree, rock or unusable stone tile needs just its own tile.
+// Cached per revision beside walkReach, because placement previews call it every frame.
+const spotCache = new WeakMap()
+export function openSpot(s, i) {
+  let c = spotCache.get(s)
+  if (!c || c.rev !== s.revision) spotCache.set(s, (c = { rev: s.revision, map: new Map() }))
+  if (c.map.has(i)) return c.map.get(i)
+  const reach = walkReach(s)
+  const seen = new Set([i]),
+    q = [i]
+  let spot = null
+  for (let n = 0; n < q.length && spot == null; n++)
+    for (const j of neighbors(q[n])) {
+      if (seen.has(j)) continue
+      seen.add(j)
+      if (reach.has(j)) {
+        spot = j
+        break
+      }
+      q.push(j)
+    }
+  c.map.set(i, spot)
+  return spot
 }
 export function forestCount(s, area, r) {
   const found = new Set()
@@ -212,12 +238,16 @@ export function invalid(s, type, i, rot = 0) {
   if (s.peak < d.unlock) return `Reach ${d.unlock} residents first`
   if (type === 'cut') {
     if (s.tiles[i]?.kind !== 'tree' || s.tiles[i].b) return 'Choose an unmarked tree'
-    // Trees boxed in by other trees can still be felled — the cutter works from the nearest open tile.
-    // The tree must be on the same landmass as the Keep or an Outpost (no marking trees on other islands).
-    return colony(s, i) ? '' : 'Mark trees on the same island as your Keep or an Outpost'
+    // A marked tree needs only its own tile: a cutter stands on the nearest open ground, even when the tree
+    // is boxed in by other trees. The tree must be on the same landmass as the Keep or an Outpost.
+    if (!colony(s, i)) return 'Mark trees on the same island as your Keep or an Outpost'
+    if (openSpot(s, i) == null) return 'No walking path to this tree — cliffs or water cut it off from open ground'
+    return ''
   }
   if (type === 'remove') {
-    if (!['rock', 'ore'].includes(s.tiles[i]?.kind) || s.tiles[i].b) return 'Choose a rock or ore deposit'
+    if (!['rock', 'ore', 'cliff'].includes(s.tiles[i]?.kind) || s.tiles[i].b) return 'Choose a rock, ore or unusable stone tile'
+    if (!colony(s, i)) return 'Clear rock only on the same island as your Keep or an Outpost'
+    if (openSpot(s, i) == null) return 'No walking path to this rock — cliffs or water cut it off from open ground'
     if (!enough(stock(s), d.cost)) return 'Need 30 wood, 45 gold and 10 tools'
     return ''
   }
@@ -275,6 +305,8 @@ export function invalid(s, type, i, rot = 0) {
   if (d.grass && area.some((j) => s.tiles[j].kind !== 'grass' || !soil(s, j)))
     return 'Needs fertile soil or irrigation'
   if (d.shore && !edge.some((j) => !s.tiles[j].h || edgeType(j) === 'moat')) return 'Needs a shoreline'
+  if (d.fresh && !edge.some((j) => isWater(s.tiles[j]) && s.tiles[j].water === WATER_FRESH))
+    return 'Needs fresh water touching it — a river or lake, not the sea'
   if (d.touchSource) {
     if (!touchesSource(s, area, d.source)) return `Needs an adjacent ${d.source === 'rock' ? 'stone' : d.source === 'ore' ? 'iron' : d.source} deposit`
   } else if (d.forest) {
@@ -406,7 +438,12 @@ export function passable(s, i, enemy = false) {
     const boarding = ['bridge', 'pier', 'drawbridge', 'stonebridge']
     // A farm site is open field from the start so it never splits an island while it is being built.
     const open = book[b.type].pass || (b.type === 'farm' && !ready(b))
-    return !!open && (!enemy || !blocked.includes(b.type)) && (!boarding.includes(b.type) || ready(b))
+    // Enemies never walk through courtyards: villagers use the Keep and Outpost gates, raiders must breach them.
+    return (
+      !!open &&
+      (!enemy || (!blocked.includes(b.type) && !['keep', 'outpost'].includes(b.type))) &&
+      (!boarding.includes(b.type) || ready(b))
+    )
   }
   return t.kind === 'grass' || t.kind === 'sand'
 }
