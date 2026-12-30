@@ -1,4 +1,4 @@
-import { world, index, cells, distance, ground, neighbors, isWater, WATER_FRESH, X, Z, N } from './world.js'
+import { world, index, cells, distance, ground, neighbors, isWater, WATER_FRESH, WATER_DEEP, X, Z, N } from './world.js'
 import { book, goods, modeName, rules } from './catalog.js'
 export const all = (s) => Object.values(s.buildings)
 export const ready = (b) => b && b.work <= 0
@@ -74,6 +74,14 @@ export function stock(s) {
   return total
 }
 export const enough = (total, cost) => Object.entries(cost).every(([k, v]) => total[k] >= v)
+// Improved Construction Technique (Great Library research): new buildings cost 10% less wood and 5% less stone.
+export function costOf(s, d) {
+  if (!s.research?.construction || !d?.cost) return d.cost || {}
+  const cost = { ...d.cost }
+  if (cost.wood) cost.wood = Math.max(1, Math.ceil(cost.wood * 0.9))
+  if (cost.stone) cost.stone = Math.max(1, Math.ceil(cost.stone * 0.95))
+  return cost
+}
 export function log(s, text) {
   s.log.unshift({ time: s.time, text })
   s.log.length = Math.min(20, s.log.length)
@@ -314,13 +322,13 @@ export function invalid(s, type, i, rot = 0) {
     if (trees < d.forest) return `Needs a grove: ${d.forest} trees within ${d.forestRadius} tiles (found ${trees})`
   } else if (d.source && !nearby(s, i, d.radius, (t) => t.kind === d.source && t.left).length)
     return `Needs ${d.source} within ${d.radius} tiles`
-  if (!enough(stock(s), d.cost)) return 'Insufficient materials'
+  if (!enough(stock(s), costOf(s, d))) return 'Insufficient materials'
   return ''
 }
 export function place(s, type, i, rot = 0, initial = false) {
   const d = book[type]
   const loads = []
-  if (!initial && (invalid(s, type, i, rot) || !spend(s, d.cost, i, loads))) return null
+  if (!initial && (invalid(s, type, i, rot) || !spend(s, costOf(s, d), i, loads))) return null
   if (roadType(type) || ['bridge', 'stonebridge'].includes(type)) rot = roadRot(s, i)
   const [w, h] = size(d, rot),
     area = cells(i, w, h),
@@ -445,6 +453,8 @@ export function passable(s, i, enemy = false) {
       (!boarding.includes(b.type) || ready(b))
     )
   }
+  // Vikings can wade through shallow fresh and salt water, but never deep water.
+  if (enemy && isWater(t)) return t.kind === 'water' && t.water !== WATER_DEEP
   return t.kind === 'grass'
 }
 export function settlement(seed = 71, mode = 'Summon', woods = 1, pioneer = false) {
@@ -466,6 +476,12 @@ export function settlement(seed = 71, mode = 'Summon', woods = 1, pioneer = fals
     peak: 0,
     tax: 0,
     festival: 0,
+    festivals: [],
+    research: {},
+    achievements: {},
+    mood: {},
+    dragonSeen: null,
+    nextDragon: null,
     season: -1,
     corpses: [],
     scorches: [],

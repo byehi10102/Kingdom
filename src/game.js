@@ -357,6 +357,12 @@ export function restore(text) {
     s.lastYear ??= null
     if (!Array.isArray(s.shoals)) s.shoals = s.tiles.map((t, i) => (t.kind === 'shoal' ? i : -1)).filter((i) => i >= 0)
     s.festival ??= 0
+    s.festivals ??= s.festival > s.time ? [s.festival] : []
+    s.research ??= {}
+    s.achievements ??= {}
+    s.mood ??= {}
+    s.dragonSeen ??= null
+    s.nextDragon ??= null
     s.season ??= Math.floor(s.time / rules.season)
     if (!hasTreasury(s)) s.tax = 0
   }

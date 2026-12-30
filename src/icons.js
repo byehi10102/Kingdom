@@ -157,6 +157,7 @@ const art = {
 }
 art.Food = art.food
 art.grain = art.food
+art.armaments = '<path fill="#8d99a6" d="M16 2L28 6V15Q27 24 16 30Q5 24 4 15V6Z"/><path fill="#c8d2dc" d="M16 5L25 8V15Q24 22 16 27Z"/><path fill="#b04a3a" d="M16 8L22 10V15Q21 20 16 23Z"/><path fill="#f0d27a" d="M6 11L16 22L26 11" stroke="#6b4a22" stroke-width="2" fill="none"/><rect x="14.5" y="1" width="3" height="9" rx="1" fill="#5d6a78"/>'
 art.Castle = '<path fill="#d4c7aa" d="M5 29V14h4V9l3 3 4-3 4 3 3-3v5h4v15Z"/><path fill="#9c9686" d="M5 29V21h22v8Z"/><path fill="#7e3030" d="M13 29v-7q3-4 6 0v7Z"/><path fill="#7e3030" d="M24 3h7v11l-3.5-3L24 14Z"/><path fill="#ffe09b" d="M3 15l13-5 13 5v3H3Z"/>'
 art.Town = art.Village
 art.Advanced = '<path fill="#eed698" d="M5 28V18h7V13h8v5h7v10ZM9 16v-5q0-4 3-6 1 4 1 8H9ZM19 13V8q0-4 3-6 1 4 1 8h-2Z"/><path fill="#4b9da7" d="M10 14l9-10 11 7-3 3-8-6-6 8Z"/><path fill="#ffc748" d="M5 29h23v2H5Z"/><path fill="#724532" d="M14 29v-6h5v6Z"/>'

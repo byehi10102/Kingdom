@@ -7,25 +7,39 @@ export function waterfront(s, b) {
   return !!b && b.area.some((a) => neighbors(a).some((j) => isWater(s.tiles[j])))
 }
 import { meals, enlisted, variety, resident, crewMax, assign, pantryMeals, pantryTotal, foodReserve } from './people.js'
-// Settlement titles follow the original game's progression: Quiet Hamlet, Small Village, Burgeoning Town,
-// Bustling City, then the larger kingdom titles. Upper thresholds are Kingdoms's pacing.
+import { taxPenalty, annualTax, payUpkeep, checkAchievements, moodJoy } from './kingdom.js'
+// Settlement titles follow the original game's achievements: Quiet Hamlet, Small Village, Burgeoning Town,
+// Bustling City, Humble Kingdom (1,000), Thriving Kingdom (1,500), Dignified Kingdom (2,000),
+// Magnificent Kingdom (3,500), Kingdom of the Gods (5,000).
 export const tiers = [
   [5, 'Quiet Hamlet'],
   [25, 'Small Village'],
   [100, 'Burgeoning Town'],
   [250, 'Bustling City'],
-  [600, 'Large City'],
+  [1000, 'Humble Kingdom'],
   [1500, 'Thriving Kingdom'],
-  [3000, 'Magnificent Kingdom'],
+  [2000, 'Dignified Kingdom'],
+  [3500, 'Magnificent Kingdom'],
   [5000, 'Kingdom of the Gods'],
 ]
 export const tier = (n) => tiers.reduce((name, [min, label]) => (n >= min ? label : name), 'Quiet Hamlet')
 export const tierLevel = (n) => tiers.reduce((lvl, [min], i) => (n >= min ? i : lvl), 0)
 export const operating = (b) => ready(b) && !b.paused && (!book[b.type].jobs || b.active)
+// A Great Library within 12 tiles raises the knowledge cap of Libraries in its range from 12 to 15.
+export const libraryCap = (s, b) =>
+  all(s).some((g) => g.type === 'greatlibrary' && ready(g) && !g.paused && distance(g.i, b.i) <= book.greatlibrary.radius)
+    ? 15
+    : 12
+// Stacked Town Square festivals have diminishing returns: +15, +25, +30, +35, +38.
+export function festivalJoy(s) {
+  const active = (s.festivals || []).filter((t) => t > s.time)
+  return rules.festival.stack.slice(0, active.length).reduce((n, v) => n + v, 0)
+}
 export function serviceJoy(s, b) {
   const d = book[b.type]
+  if (b.type === 'greathall') return b.feastUntil > s.time ? 20 : 0
   if (!d.joy) return 0
-  if (b.type === 'library') return Math.max(1, Math.min(d.joy, b.knowledge || 1))
+  if (b.type === 'library') return Math.max(1, Math.min(libraryCap(s, b), b.knowledge || 1))
   if (b.type === 'garden') {
     const adjacent = b.area
       .flatMap(neighbors)
@@ -39,15 +53,11 @@ const canIrrigated = (s, i) =>
   all(s).some((b) => book[b.type]?.irrigation && ready(b) && !b.paused && distance(b.i, i) <= book[b.type].radius)
 const hasWell = (b) => ['well', 'fountain', 'bigfountain'].includes(b.type)
 export function celebrate(s, b) {
-  if (
-    !b ||
-    b.type !== 'square' ||
-    !ready(b) ||
-    s.festival > s.time ||
-    !spend(s, { gold: rules.festival.gold })
-  )
-    return false
-  s.festival = s.time + rules.day * 2
+  if (!b || b.type !== 'square' || !ready(b)) return false
+  const active = (s.festivals || []).filter((t) => t > s.time)
+  if (active.length >= rules.festival.stack.length || !spend(s, { gold: rules.festival.gold })) return false
+  s.festivals = [...active, s.time + rules.day * 2]
+  s.festival = Math.max(...s.festivals)
   log(s, 'Festival begins! Prepare food and beds for visitors.')
   return true
 }
@@ -179,7 +189,7 @@ export function council(s) {
   taverns(s, list)
   const services = list.filter(
     (b) =>
-      book[b.type].joy &&
+      (book[b.type].joy || (b.type === 'greathall' && b.feastUntil > s.time)) &&
       operating(b) &&
       (!['tavern', 'largetavern'].includes(b.type) || b.ale > s.time) &&
       (b.type !== 'theatre' && b.type !== 'jousting' ? true : b.active),
@@ -189,7 +199,7 @@ export function council(s) {
     if (b.type === 'farm')
       b.watered = irrigation(s, b.i) || wells.some((w) => distance(w.i, b.i) <= book.well.radius)
     if (b.type === 'library' && operating(b) && b.staff)
-      b.knowledge = Math.min(book.library.joy, 1 + Math.floor((s.time - (b.builtAt || s.time)) / (rules.season * 4)))
+      b.knowledge = Math.min(libraryCap(s, b), 1 + Math.floor((s.time - (b.builtAt || s.time)) / (rules.season * 4)))
     if (b.type === 'diplomacy' && operating(b) && s.rival && !s.rival.war)
       s.rival.trust = Math.min(100, s.rival.trust + 0.003)
     if (b.type === 'mason' && operating(b)) {
@@ -239,11 +249,16 @@ export function council(s) {
     s.tierLevel = lvl
     if (s.time > 0) log(s, `${s.kingdom || 'Kingdoms'} has grown into a ${tier(tiers[lvl][0])}!`)
   }
-  // Original demands: a Tavern from 51 residents and a Church or Library from 71, each -10 morale until built.
-  const readyType = (types) => list.some((b) => ready(b) && types.includes(b.type))
-  const wantsTavern = n > 50 && !readyType(['tavern', 'largetavern'])
-  const wantsFaith = n > 70 && !readyType(['chapel', 'church', 'cathedral', 'library', 'greatlibrary'])
-  s.wants = { tavern: wantsTavern, faith: wantsFaith }
+  // Original demands: a Tavern from 51 residents (one per 150), a Church or Library from 71
+  // (one per 200) and a Bath House from 850, each -10 morale while too few stand.
+  const readyCount = (types) => list.filter((b) => ready(b) && !b.paused && types.includes(b.type)).length
+  const needTavern = Math.max(n > 50 ? 1 : 0, Math.floor(n / 150))
+  const needFaith = Math.max(n > 70 ? 1 : 0, Math.floor(n / 200))
+  const needBath = Math.floor(n / 850)
+  const wantsTavern = readyCount(['tavern', 'largetavern']) < needTavern
+  const wantsFaith = readyCount(['chapel', 'church', 'cathedral', 'library', 'greatlibrary']) < needFaith
+  const wantsBath = readyCount(['bathhouse']) < needBath
+  s.wants = { tavern: wantsTavern, faith: wantsFaith, bath: wantsBath, needTavern, needFaith, needBath }
   const districts = new Map()
   for (const b of list)
     if (book[b.type].beds && b.residents) {
@@ -263,7 +278,7 @@ export function council(s) {
       }
     }
   }
-  const why = { base: 0, tax: 0, services: 0, neighborhood: 0, waterfront: 0, festival: 0, diet: 0, hunger: 0, demands: 0, housing: 0, homeless: 0, jobless: 0, sick: 0, health: 0 }
+  const why = { base: 0, tax: 0, services: 0, neighborhood: 0, waterfront: 0, festival: 0, diet: 0, hunger: 0, demands: 0, housing: 0, fuel: 0, homeless: 0, jobless: 0, sick: 0, health: 0, events: 0 }
   let careN = 0,
     cleanN = 0,
     dietSum = 0,
@@ -289,18 +304,23 @@ export function council(s) {
       p.sick = true
     const hunger = s.time > p.meal + 6 ? 36 : reserve < n * 0.5 ? 12 : 0
     // Each mood modifier is tracked so the Town Council can show what is affecting happiness.
+    const local0 = districts.get(p.home)
+    // Cottages lose 8 happiness and Manors 16 when the home has no charcoal; a Hovel has no charcoal penalty.
+    const unfed = home && local0 && !local0.warm && home.type !== 'hovel' ? (home.type === 'manor' ? 16 : 8) : 0
     const parts = {
       base: 76,
-      tax: -s.tax,
+      tax: -taxPenalty(s.tax),
       services: bonus,
-      neighborhood: districts.get(p.home)?.bonus || 0,
+      neighborhood: local0?.bonus || 0,
       waterfront: home && waterfront(s, home) ? 5 : 0,
-      festival: s.festival > s.time ? rules.festival.joy : 0,
+      festival: festivalJoy(s),
       diet: Math.max(0, diet - 1) * 2,
       hunger: -hunger,
-      demands: -(wantsTavern ? 10 : 0) - (wantsFaith ? 10 : 0),
+      demands: -(wantsTavern ? 10 : 0) - (wantsFaith ? 10 : 0) - (wantsBath ? 10 : 0),
       // Better housing raises how happy a resident can be (hovel < cottage < manor).
-      housing: home ? { hovel: 0, cottage: 3, manor: 6 }[home.type] || 0 : 0,
+      housing: home ? { hovel: 0, cottage: 0, manor: 0 }[home.type] || 0 : 0,
+      fuel: -unfed,
+      events: moodJoy(s),
       homeless: home ? 0 : -24,
       jobless: p.baby || p.job || enlisted(p) ? 0 : -7,
       sick: p.sick ? -16 : 0,
@@ -326,7 +346,8 @@ export function council(s) {
     corpses: s.corpses?.length || 0,
   }
   if (s.time > 0 && s.time % rules.day === 0) {
-    const due = Math.floor((n * s.tax) / 25)
+    // Taxes come from each household: Hovel 1.25, Cottage 2.5 and Manor 6.25 gold per 5% of tax a year.
+    const due = hasTreasury(s) ? Math.round(annualTax(s) / 12) : 0
     if (due && deposit(s, 'gold', due)) log(s, 'No room for all taxes. Clear the storehouse.')
     if (s.joy < 35 && n > 1) {
       const i = s.people.findIndex((p) => !p.job && !enlisted(p) && !p.baby)
@@ -338,4 +359,7 @@ export function council(s) {
     s.last = s.flow
     s.flow = { made: {}, used: {} }
   }
+  // Wages are paid once a year (every 12 days); achievements are checked every second.
+  if (s.time > 0 && s.time % rules.year === 0) payUpkeep(s)
+  checkAchievements(s)
 }

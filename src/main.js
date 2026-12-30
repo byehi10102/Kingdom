@@ -9,6 +9,7 @@ import { book, rules, amounts } from './catalog.js'
 import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach, all, ready, passable } from './town.js'
 import { assign, recruit, adjustSector, adjustCrew, autofillJobs, freeStuck, blockedReport } from './people.js'
 import { celebrate, council } from './council.js'
+import { doResearch, feast } from './kingdom.js'
 import { index, X, Z, N, mid, distance } from './world.js'
 import { setup, renderUI, slot, renderMarkers, setThumbnailer, townIssue } from './ui.js'
 const $ = (id) => document.getElementById(id),
@@ -298,7 +299,19 @@ function action(cmd) {
     case 'log':
     case 'diplomacy':
     case 'blocked':
+    case 'advisors':
+    case 'achievements':
       show(u.panel === a ? '' : a)
+      break
+    case 'research':
+      notice(doResearch(s, val) ? 'Research complete. Its bonus applies at once.' : 'Needs a staffed Great Library and enough gold.')
+      break
+    case 'feast':
+      notice(
+        feast(s, b)
+          ? 'Great Feast! Homes near the Great Hall gain +20 happiness for two days.'
+          : 'A feast needs grain, fruit, a finished Great Hall and no feast already running.',
+      )
       break
     case 'jobs':
       // Re-run staffing before opening, so a newcomer who has just arrived is already listed and can be put to work.
@@ -456,8 +469,8 @@ function action(cmd) {
     case 'tax':
       if (!hasTreasury(s)) notice('Build a Treasure Room before collecting taxes.')
       else {
-        s.tax = Math.min(rules.taxMax || 60, Math.max(0, s.tax + Number(val)))
-        // Taxes lower happiness by 1 per 1%: recompute mood right away so the effect is visible.
+        s.tax = Math.min(rules.taxMax || 40, Math.max(0, s.tax + Number(val)))
+        // Taxes lower happiness by the wiki table: recompute mood right away so the effect is visible.
         council(s)
       }
       break
@@ -499,7 +512,7 @@ function action(cmd) {
       }
       break
     case 'recruit':
-      if (!recruit(s, b)) notice('Needs a free worker, 8 gold, 1 tool and a vacant post.')
+      if (!recruit(s, b)) notice('Needs a free worker, 2 gold, 1 armament and a vacant post.')
       break
     case 'dismiss': {
       const p = s.people.find((p) => p.id === +val)

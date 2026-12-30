@@ -3,6 +3,8 @@ import { neighbors, distance, random } from './world.js'
 import { all, remove, passable, log, reach, hasBuilding, spend, ready, stock } from './town.js'
 import { nearest, route, walk, entrances } from './routes.js'
 import { ration } from './people.js'
+import { award } from './kingdom.js'
+import { deposit } from './town.js'
 // The settlement can defend itself once a tower, barracks or archery school stands finished.
 export const defended = (s) =>
   all(s).some((b) => ready(b) && ['tower', 'ballista', 'greekfire', 'barracks', 'archery'].includes(b.type))
@@ -31,7 +33,9 @@ export function raid(s, wave = 1, war = false) {
         ? 'drake'
         : a === 1 && wave % 2 === 0
           ? 'ogre'
-          : 'raider'
+          : a === n - 1 && wave >= 2 && n >= 3
+            ? 'looter'
+            : 'raider'
     s.enemies.push({ id: s.next++, kind, i: land, hp: foes[kind].hp, step: 0, cool: 0, delay: a * 0.75, war })
   }
   log(s, war ? 'Greyhaven sent a war party!' : `Sails on the coast! ${n} invaders landed.`)
@@ -41,19 +45,31 @@ function strike(s, e, b) {
   const d = foes[e.kind]
   e.cool = d.period
   b.hp -= d.hit
-  // Raiders grab gold from the Keep or treasury and flee once they have a haul.
-  if (!e.war && e.kind === 'raider' && ['keep', 'throne', 'bigtreasure'].includes(b.type)) {
-    const loot = Math.min(10, stock(s).gold || 0)
+  // Raiders grab gold from the Keep or treasury and flee once they have a haul. Looters (Viking thieves)
+  // march faster, only go for gold, take up to 200 gold and run for the coast; stolen gold is recovered
+  // if the looter is killed before it gets away.
+  if (!e.war && (e.kind === 'raider' || e.kind === 'looter') && ['keep', 'throne', 'bigtreasure'].includes(b.type)) {
+    const cap = e.kind === 'looter' ? 200 : 20
+    const size = e.kind === 'looter' ? 50 : 10
+    const loot = Math.min(size, cap - (e.stolen || 0), stock(s).gold || 0)
     if (loot > 0 && spend(s, { gold: loot }, b.i)) {
       e.stolen = (e.stolen || 0) + loot
-      if (e.stolen >= 20) {
+      if (e.stolen >= cap) {
         e.hp = 0
-        log(s, `A raider fled with ${e.stolen} gold!`)
-      } else log(s, `A raider stole ${loot} gold!`)
+        e.fled = true
+        log(s, `A ${e.kind === 'looter' ? 'looter' : 'raider'} fled with ${e.stolen} gold!`)
+      } else log(s, `A ${e.kind === 'looter' ? 'looter' : 'raider'} stole ${loot} gold!`)
     }
   }
   if (e.kind === 'drake' || (e.kind === 'raider' && random(s) < 0.08)) b.fire = 1
-  if (b.hp <= 0) remove(s, b, true)
+  if (b.hp <= 0) {
+    if (e.kind === 'drake') {
+      s.mood = s.mood || {}
+      s.mood.failUntil = s.time + rules.year
+      log(s, `The dragon set the ${book[b.type].name} ablaze!`)
+    }
+    remove(s, b, true)
+  }
 }
 function invade(s, e, dt) {
   if (e.delay > 0) {
@@ -94,7 +110,7 @@ function invade(s, e, dt) {
     const soft = neighbors(e.i)
       .map((i) => s.buildings[s.tiles[i].b])
       .find((b) => b && b.type !== 'keep' && !book[b.type].pass)
-    if (soft && e.kind === 'raider') {
+    if (soft && (e.kind === 'raider' || e.kind === 'looter')) {
       e.step = 0
       strike(s, e, soft)
       return
@@ -126,6 +142,23 @@ export function combat(s, dt) {
       raid(s, s.wave)
       s.nextRaid = s.time + fleetPeriod(s.mode)
     }
+    // Dragons: the first sighting is a harmless flyover ("worried about future dragon attacks", -15 for a
+    // year). Real attacks follow every 7-14 years. Sommern: first seen at 70 people; Vintar: at 40.
+    s.mood = s.mood || {}
+    const firstDragon = s.mode === 'Vintar' ? 40 : 70
+    if (s.dragonSeen == null && (s.peak || 0) >= firstDragon) {
+      s.dragonSeen = s.time
+      s.mood.worryUntil = s.time + rules.year
+      s.nextDragon = s.time + Math.round((7 + random(s) * 7) * rules.year)
+      log(s, 'Dragon sighted! It flies over the kingdom and leaves. The peasants worry about future attacks.')
+    } else if (s.nextDragon != null && s.time >= s.nextDragon && !s.enemies.some((e) => e.kind === 'drake')) {
+      s.nextDragon = s.time + Math.round((7 + random(s) * 7) * rules.year)
+      const spot = s.tiles.findIndex((t, i) => t.kind === 'grass' && !t.b && passable(s, i) && distance(i, s.capital) > 10)
+      if (spot >= 0) {
+        s.enemies.push({ id: s.next++, kind: 'drake', i: spot, hp: foes.drake.hp, step: 0, cool: 0, delay: 0 })
+        log(s, 'A dragon attacks the kingdom!')
+      }
+    }
   }
   s.shots = s.shots.filter((a) => s.time - a.time < 0.5)
   const live = (i) =>
@@ -137,10 +170,14 @@ export function combat(s, dt) {
     const d = book[b.type]
     if (!d.range || !b.active || !s.enemies.length || b.cool > s.time) continue
     if (d.requires && d.requires !== 'throne' && !hasBuilding(s, d.requires)) continue
-    if (d.fuel && !spend(s, { [d.fuel]: 2 }, b.i)) continue
+    // A crew whose yearly wage went unpaid stops work until the wage is paid.
+    if (b.unpaid) continue
+    if (d.fuel && !spend(s, { [d.fuel]: d.fuelCost || 2 }, b.i)) continue
     const e = live(b.i).find((foe) => !(d.noAir && foe.kind === 'drake'))
     if (e && distance(e.i, b.i) <= reach(b)) {
-      const damage = d.damage * b.level * (hasBuilding(s, 'chamber') ? 1.15 : 1)
+      // Great Library research: Armor Piercing Arrows (archer towers) and Ballista bolts add 25% damage.
+      const tech = (b.type === 'tower' && s.research?.archers) || (b.type === 'ballista' && s.research?.ballista) ? 1.25 : 1
+      const damage = d.damage * b.level * (hasBuilding(s, 'chamber') ? 1.15 : 1) * tech
       for (const foe of s.enemies)
         if (e === foe || distance(e.i, foe.i) <= d.splash) foe.hp -= damage
       b.cool = s.time + d.reload
@@ -175,6 +212,27 @@ export function combat(s, dt) {
     }
   for (const e of s.enemies) if (e.hp > 0) invade(s, e, dt)
   const hadInvaders = s.enemies.length > 0
+  // Kills: stolen gold comes back with a dead looter, a dragon killed on land drops dragon pork,
+  // and slaying a dragon or an ogre unlocks its achievement.
+  for (const e of s.enemies)
+    if (e.hp <= 0) {
+      if (e.stolen && !e.fled) {
+        const left = deposit(s, 'gold', e.stolen)
+        if (!left) log(s, `Recovered ${e.stolen} gold from the dead ${e.kind}!`)
+        e.stolen = 0
+      }
+      if (e.kind === 'drake') {
+        s.mood = s.mood || {}
+        s.mood.slainUntil = s.time + rules.year
+        deposit(s, 'meat', 20)
+        log(s, 'The dragon is slain! Its carcass yields dragon pork, and the peasants celebrate.')
+        award(s, 'dragonslayer')
+      } else if (e.kind === 'ogre') {
+        s.mood = s.mood || {}
+        s.mood.routUntil = s.time + rules.year
+        award(s, 'ogreslayer')
+      }
+    }
   s.enemies = s.enemies.filter((e) => e.hp > 0)
   if (hadInvaders && !s.enemies.length) log(s, 'The coast is clear. The defenders held!')
 }
