@@ -3,43 +3,43 @@ import { X, Z, index, distance, neighbors } from './world.js'
 import { all, revealMap } from './town.js'
 import { book } from './catalog.js'
 
-// Muted late-medieval palette from the Buildings Visual Guide: warm grey castle stone with slate-blue roofs,
-// half-timbered town houses with terracotta and thatch roofs, dark timber, olive leaf greens.
-const cream = 0xeed9ac,
-  plaster = 0xe6d7b8,
-  wall = 0xcfccc2,
-  stoneL = 0xdcd9d0,
-  stoneM = 0xa9a79c,
-  stoneD = 0x7d7f78,
-  rock = 0x9a968a,
-  wood = 0x6b4a30,
-  timber = 0x5f3d26,
-  timberD = 0x42301f,
-  oak = 0xa87c4e,
-  plank = 0x9a7346,
-  dark = 0x3d332e,
-  red = 0xb03a2e,
-  purple = 0x3e5a86,
-  purpleD = 0x32496e,
-  purpleL = 0x4d6b94,
-  roofO = 0xa85a34,
-  roofOD = 0x8a4826,
-  roofY = 0xc9a24d,
-  roofYD = 0xa9873c,
-  blueRoof = 0x3e5a86,
-  blue = 0x3a5f8c,
-  teal = 0x2e6a66,
-  gold = 0xd9a441,
-  white = 0xe8e0cc,
-  leaf = 0x5d8438,
-  leafD = 0x27492e,
-  leafM = 0x3a6338,
-  hedge = 0x2c4f33,
-  crop = 0xaeb84e,
-  apple = 0xb5472e,
-  waterB = 0x3d7d8c,
-  waterL = 0x7fa9b0,
-  flag = 0xb03a2e
+// Sunlit storybook-medieval palette taken from the reference screenshots: cream-white limestone, royal-blue
+// and terracotta roofs, warm half-timbered plaster, golden thatch and lush greens.
+const cream = 0xf5e3b5,
+  plaster = 0xf3e5c4,
+  wall = 0xdad9d5,
+  stoneL = 0xf2f1ed,
+  stoneM = 0xbdbcb6,
+  stoneD = 0x8e8c85,
+  rock = 0xa5a39c,
+  wood = 0x8a5a33,
+  timber = 0x6f4728,
+  timberD = 0x4c311b,
+  oak = 0xc18d52,
+  plank = 0xb28249,
+  dark = 0x3b302a,
+  red = 0xc83c2a,
+  purple = 0x2f63c6,
+  purpleD = 0x2750a4,
+  purpleL = 0x4479d8,
+  roofO = 0xd25e2a,
+  roofOD = 0xb04c22,
+  roofY = 0xe0af4c,
+  roofYD = 0xbf903b,
+  blueRoof = 0x2f63c6,
+  blue = 0x2f63c6,
+  teal = 0x2e8a80,
+  gold = 0xf0b63c,
+  white = 0xf6f0de,
+  leaf = 0x5e9338,
+  leafD = 0x2c5c33,
+  leafM = 0x467636,
+  hedge = 0x2f5c36,
+  crop = 0xd2c24e,
+  apple = 0xc9442e,
+  waterB = 0x3f9ad8,
+  waterL = 0x86c8ea,
+  flag = 0xc83c2a
 // Local [u, y, v, pw, ph, side] centres of window panes that light up at dusk (matches the house / manor /
 // tavern / keep models). A pane with side = 1 sits on an x-facing wall and is turned 90° about y.
 const houseWindows = (u, v, w, d, h) => {
@@ -171,10 +171,12 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
   const toneSeed = ((b.i * 2654435761) ^ (b.id * 40503) ^ (b.rot * 97)) >>> 0,
     tonePick = (list) => list[toneSeed % list.length]
   function roofTone(k) {
-    if (k === roofO || k === roofOD) return tonePick([0xa85a34, 0x9d5230, 0xb2653b, 0x8f4a2a])
-    if (k === roofY || k === roofYD) return tonePick([0xc9a24d, 0xbd9643, 0xd2ac57, 0xb08c40])
+    // One in five terracotta roofs is glazed royal blue, as in the reference townscape.
+    if (k === roofO || k === roofOD)
+      return toneSeed % 5 === 0 ? tonePick([0x2f63c6, 0x3a70d6, 0x2a59b4, 0x3368cc]) : tonePick([0xd05c2c, 0xc4522a, 0xdb6a34, 0xb94a26])
+    if (k === roofY || k === roofYD) return tonePick([0xe0af4c, 0xd4a244, 0xe8bb58, 0xc8963e])
     if (k === purple || k === purpleD || k === purpleL || k === blueRoof)
-      return tonePick([0x3e5a86, 0x36507a, 0x44628f, 0x32496e, 0x3a5680])
+      return tonePick([0x2f63c6, 0x2a59b4, 0x3a70d6, 0x2750a4, 0x3368cc])
     return k
   }
   // Gable roof with ridge along x (slopes toward +-z). `gable` is the stepped infill colour at both ends.
@@ -3268,7 +3270,7 @@ export function scenery(v) {
       visMap = null
       fogDirty = true
     }
-    // Islands and resources are always visible; only enemy (Greyhaven) buildings need sight of your settlement.
+    // Islands and resources are always visible; only rival-kingdom buildings need sight of your settlement.
     if (s.fogOff) visMap = null
     else if (rev !== s.revision || visMap === null) visMap = revealMap(s)
     if (prior !== s || geo !== s.land) {
@@ -3313,7 +3315,7 @@ export function scenery(v) {
           mills.push({ b, obj })
         }
       }
-      for (const site of s.rival.sites) {
+      for (const r of s.rivals || []) for (const site of r.sites) {
         if (visMap && !visMap[site.i]) continue
         const d = book[site.type]
         model(add, { ...site, w: d.w, h: d.d, rot: 0 }, tileY(s, site.i), true, 1)
@@ -3765,11 +3767,11 @@ export function scenery(v) {
     // timber buildings remain readable instead of sinking into the ground.
     const rain = s.weather === 'Storm' ? 0.52 : s.weather === 'Rain' ? 0.78 : 1,
       lift = 0.55 + day * 0.45
-    v.sun.intensity = 2.6 * lift * rain
-    v.sky.intensity = 0.72 * (0.82 + day * 0.18) * (rain < 1 ? 1.08 : 1)
-    v.sky.color.setRGB(0.62 + 0.18 * day, 0.7 + 0.16 * day, 0.86 + 0.06 * day)
-    v.sun.color.setHex(day < 0.45 ? 0xffd9ad : 0xffe3b3)
-    if (v.renderer) v.renderer.toneMappingExposure = 1.14 + (1 - day) * 0.1
+    v.sun.intensity = 2.8 * lift * rain
+    v.sky.intensity = 1.02 * (0.82 + day * 0.18) * (rain < 1 ? 1.06 : 1)
+    v.sky.color.setRGB(0.70 + 0.14 * day, 0.78 + 0.12 * day, 0.93 + 0.04 * day)
+    v.sun.color.setHex(day < 0.45 ? 0xffd9ad : 0xfff0cd)
+    if (v.renderer) v.renderer.toneMappingExposure = 1.24 + (1 - day) * 0.08
     if (v.sea.material.uniforms?.uTime) v.sea.material.uniforms.uTime.value = time
     v.sea.position.y = -0.02 + 0.008 * Math.sin(time)
   }

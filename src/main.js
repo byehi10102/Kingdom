@@ -532,13 +532,13 @@ function action(cmd) {
       close()
       break
     }
-    case 'war':
     case 'warnwar':
+      u.warWho = +(val || 0)
       u.modal = 'war'
       break
     case 'deal':
       u.modal = ''
-      if (!diplomacy(s, val)) notice('Check gold, supplies and storage space.')
+      if (!diplomacy(s, val, +(extra || 0))) notice('Check gold, supplies and storage space.')
       break
     case 'upgrade':
     case 'repair':

@@ -200,8 +200,8 @@ export function council(s) {
       b.watered = irrigation(s, b.i) || wells.some((w) => distance(w.i, b.i) <= book.well.radius)
     if (b.type === 'library' && operating(b) && b.staff)
       b.knowledge = Math.min(libraryCap(s, b), 1 + Math.floor((s.time - (b.builtAt || s.time)) / (rules.season * 4)))
-    if (b.type === 'diplomacy' && operating(b) && s.rival && !s.rival.war)
-      s.rival.trust = Math.min(100, s.rival.trust + 0.003)
+    if (b.type === 'diplomacy' && operating(b))
+      for (const r of s.rivals || []) if (!r.war) r.trust = Math.min(100, r.trust + 0.003)
     if (b.type === 'mason' && operating(b)) {
       const target = list.find(
         (o) => o !== b && o.hp < book[o.type].hp * o.level && distance(o.i, b.i) <= book.mason.radius,
@@ -278,7 +278,7 @@ export function council(s) {
       }
     }
   }
-  const why = { base: 0, tax: 0, services: 0, neighborhood: 0, waterfront: 0, festival: 0, diet: 0, hunger: 0, demands: 0, housing: 0, fuel: 0, homeless: 0, jobless: 0, sick: 0, health: 0, events: 0 }
+  const why = { base: 0, tax: 0, services: 0, neighborhood: 0, waterfront: 0, festival: 0, diet: 0, hunger: 0, demands: 0, housing: 0, fuel: 0, rugs: 0, homeless: 0, jobless: 0, sick: 0, health: 0, events: 0 }
   let careN = 0,
     cleanN = 0,
     dietSum = 0,
@@ -320,6 +320,7 @@ export function council(s) {
       // Better housing raises how happy a resident can be (hovel < cottage < manor).
       housing: home ? { hovel: 0, cottage: 0, manor: 0 }[home.type] || 0 : 0,
       fuel: -unfed,
+      rugs: s.rugsUntil > s.time ? 6 : 0,
       events: moodJoy(s),
       homeless: home ? 0 : -24,
       jobless: p.baby || p.job || enlisted(p) ? 0 : -7,

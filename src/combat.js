@@ -8,7 +8,7 @@ import { deposit } from './town.js'
 // The settlement can defend itself once a tower, barracks or archery school stands finished.
 export const defended = (s) =>
   all(s).some((b) => ready(b) && ['tower', 'ballista', 'greekfire', 'barracks', 'archery'].includes(b.type))
-export function raid(s, wave = 1, war = false) {
+export function raid(s, wave = 1, war = false, who = 0) {
   const coast = []
   for (let i = 0; i < s.tiles.length; i++)
     if (passable(s, i, true) && neighbors(i).some((j) => !s.tiles[j].h) && distance(i, s.capital) > 7)
@@ -22,7 +22,8 @@ export function raid(s, wave = 1, war = false) {
       .concat(coast.slice(0, start))
       .find((i) => route(s, i, [s.capital], true)) ??
     null
-  const land = war && s.rival.port != null ? s.rival.port : shore
+  const r = war ? s.rivals?.[who] : null
+  const land = r?.port ?? shore
   if (land == null) return
   if (!war && shore != null) s.raidSpot = shore
   const n = war ? 3 : Math.min(24, Math.ceil((1 + wave + s.peak / 30) * rules.danger[s.mode]))
@@ -36,9 +37,9 @@ export function raid(s, wave = 1, war = false) {
           : a === n - 1 && wave >= 2 && n >= 3
             ? 'looter'
             : 'raider'
-    s.enemies.push({ id: s.next++, kind, i: land, hp: foes[kind].hp, step: 0, cool: 0, delay: a * 0.75, war })
+    s.enemies.push({ id: s.next++, kind, i: land, hp: foes[kind].hp, step: 0, cool: 0, delay: a * 0.75, war, rival: who })
   }
-  log(s, war ? 'Greyhaven sent a war party!' : `Sails on the coast! ${n} invaders landed.`)
+  log(s, war ? `${r?.name ?? 'Greyhaven'} sent a war party!` : `Sails on the coast! ${n} invaders landed.`)
 }
 function strike(s, e, b) {
   if (!b || e.cool > 0) return

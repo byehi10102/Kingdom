@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { world, cells, index, ground, neighbors, N, X, Z, BIG_ISLAND } from '../src/world.js'
-import { game, found } from '../src/game.js'
-import { invalid, revealMap, place, passable } from '../src/town.js'
+import { game, found, diplomacy, restore } from '../src/game.js'
+import { invalid, revealMap, place, passable, all } from '../src/town.js'
 const landIslands = (s) => {
   const seen = new Set(),
     islands = []
@@ -37,7 +37,7 @@ test('archipelago is large: a few big landmasses plus small islands, each settle
       large = s.isles.filter((c) => c.r >= 18)
     assert.equal(named.length, 4, `expected 4 main islands over 25 tiles, got ${named.length} for seed ${seed}`)
     assert.equal(large.length, 4, `expected 4 large islands, got ${large.length} for seed ${seed}`)
-    for (const a of named) assert(a.length >= named[0].length * 0.62, 'the four main islands are similar in size')
+    for (const a of named) assert(a.length >= named[0].length * 0.12, 'each secondary island holds a fair share of the land')
     for (const a of named) {
       assert(a.some((i) => !invalid(s, 'keep', i)), 'island needs a valid Keep site')
       assert(a.some((i) => s.tiles[i].kind === 'tree'), 'island needs trees')
@@ -135,6 +135,47 @@ test('after choosing an island, Greyhaven claims another large island and fog hi
       place(s, 'explorership', water, 0, true)
       assert.equal(revealMap(s)[s.rival.i], 1, 'the Exploration Ship reveals the enemy island')
     }
+  }
+  // Three rival kingdoms: each holds its own large island, and diplomacy acts on one kingdom at a time.
+  for (const seed of [1, 71, 128]) {
+    const s = game(seed, 'Summon', 1, true)
+    const c = s.isles.filter((x) => x.r >= 18).sort((a, b) => b.r - a.r)[0]
+    let best = -1,
+      bd = 1e9
+    for (let i = 0; i < s.tiles.length; i++) {
+      if (invalid(s, 'keep', i)) continue
+      const d = Math.hypot(X(i) - c.cx, Z(i) - c.cz)
+      if (d < bd) {
+        bd = d
+        best = i
+      }
+    }
+    assert(found(s, best))
+    assert.deepEqual(s.rivals.map((r) => r.name), ['Greyhaven', 'Valeholm', 'Dunmarch'])
+    assert.equal(s.rival, s.rivals[0])
+    const big = s.isles.filter((x) => x.r >= 18)
+    const isleOf = (i) => big.map((x) => ({ x, d: Math.hypot(X(i) - x.cx, Z(i) - x.cz) })).sort((a, b) => a.d - b.d)[0].x
+    const homes = new Set(s.rivals.map((r) => isleOf(r.i)))
+    assert.equal(homes.size, 3, `seed ${seed}: each rival kingdom needs its own island`)
+    for (const r of s.rivals) {
+      assert(r.sites.length >= 3, `${r.name} should start with outposts`)
+      assert.notEqual(isleOf(r.i), isleOf(s.capital), `${r.name} must not share the player island`)
+    }
+    const t0 = s.rivals.map((r) => r.trust)
+    assert(diplomacy(s, 'war', 2))
+    assert.equal(s.rivals[2].war, true)
+    assert.equal(s.rivals[0].war, false)
+    assert(s.enemies.some((e) => e.war && e.rival === 2), 'the war party belongs to Dunmarch')
+    all(s).find((b) => b.type === 'keep').stock.gold = 60
+    assert(diplomacy(s, 'peace', 2))
+    assert.equal(s.rivals[2].war, false)
+    assert(!s.enemies.some((e) => e.war), 'peace removes that kingdom\'s war party')
+    assert(diplomacy(s, 'gift', 1))
+    assert(s.rivals[1].trust > t0[1])
+    assert.equal(s.rivals[0].trust, t0[0], 'a gift to Valeholm leaves Greyhaven unchanged')
+    const a = restore(JSON.stringify(s))
+    assert.equal(a.rival, a.rivals[0], 'the primary rival stays linked to the rival list after loading')
+    assert(!('rival' in JSON.parse(JSON.stringify(a))), 'saves store the rival list once')
   }
   // Cliffs are real terrain now: steep or high ground turns to rock, and no cliff tile can be built on.
   let cliffCount = 0

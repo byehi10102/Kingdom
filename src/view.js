@@ -9,9 +9,9 @@ export const cube = new T.BoxGeometry(),
 // Small procedural texture atlas (256-ish canvas, no network): stone blocks, roof shingles, planks, thatch,
 // plaster and a plain grain. Every part samples one cell through object-space coordinates, tinted by the
 // per-instance colour, so all buildings stay in one draw call per geometry.
-const CELL = 128,
+const CELL = 256,
   GRID_X = 3,
-  GRID_Y = 2
+  GRID_Y = 3
 const atlas = (() => {
   const c = document.createElement('canvas')
   c.width = CELL * GRID_X
@@ -29,9 +29,9 @@ const atlas = (() => {
     fn()
     g.restore()
   }
-  // 0 — stone blocks with mortar joints and per-block tone.
+  // 0 — cut stone blocks: staggered courses, bright top arrises, weathered lower edges, mortar joints and speckle.
   cell(0, 0, () => {
-    g.fillStyle = gray(176)
+    g.fillStyle = gray(170)
     g.fillRect(0, 0, CELL, CELL)
     const rows = 4,
       bh = CELL / rows,
@@ -39,92 +39,236 @@ const atlas = (() => {
     for (let r = 0; r < rows; r++) {
       const off = (r % 2) * (bw / 2)
       for (let k = -1; k < 5; k++) {
-        const x = k * bw + off
-        g.fillStyle = gray(214 + rnd() * 36)
-        g.fillRect(x + 2, r * bh + 2, bw - 4, bh - 4)
-        g.fillStyle = gray(238 + rnd() * 16)
-        g.fillRect(x + 2, r * bh + 2, bw - 4, 3)
-        g.fillStyle = gray(190 + rnd() * 16)
-        g.fillRect(x + 2, r * bh + bh - 5, bw - 4, 3)
+        const x = k * bw + off,
+          y = r * bh
+        g.fillStyle = gray(228 + rnd() * 24)
+        g.fillRect(x + 4, y + 4, bw - 8, bh - 8)
+        g.fillStyle = gray(204 + rnd() * 12)
+        g.fillRect(x + 4, y + bh - 16, bw - 8, 12)
+        g.fillStyle = gray(250 + rnd() * 5)
+        g.fillRect(x + 4, y + 4, bw - 8, 7)
+        g.fillStyle = gray(240 + rnd() * 10)
+        g.fillRect(x + 4, y + 4, 6, bh - 8)
+        g.fillStyle = gray(208 + rnd() * 12)
+        g.fillRect(x + bw - 12, y + 4, 8, bh - 8)
+        for (let n = 0; n < 10; n++) {
+          g.fillStyle = gray(212 + rnd() * 30)
+          g.fillRect(x + 12 + rnd() * (bw - 28), y + 14 + rnd() * (bh - 30), 2 + rnd() * 7, 2 + rnd() * 4)
+        }
       }
     }
   })
-  // 1 — overlapping roof shingles.
+  // 1 — terracotta roof shingles: overlapping scalloped tiles with a shadowed lip and a sunlit crown.
   cell(1, 0, () => {
-    g.fillStyle = gray(174)
+    g.fillStyle = gray(166)
     g.fillRect(0, 0, CELL, CELL)
-    const rows = 6,
+    const rows = 7,
       rh = CELL / rows,
       sw = CELL / 6
-    for (let r = 0; r < rows; r++) {
-      const off = (r % 2) * (sw / 2)
+    for (let r = rows; r >= -1; r--) {
+      const off = (r & 1) * (sw / 2)
       for (let k = -1; k < 7; k++) {
-        const x = k * sw + off
-        g.fillStyle = gray(202 + rnd() * 46)
-        g.fillRect(x + 1, r * rh + 1, sw - 2, rh - 1)
-        g.fillStyle = gray(182 + rnd() * 20)
-        g.fillRect(x + 1, r * rh + rh - 4, sw - 2, 3)
+        const x = k * sw + off,
+          y = r * rh
+        g.fillStyle = gray(214 + rnd() * 40)
+        g.beginPath()
+        g.moveTo(x + 3, y)
+        g.lineTo(x + sw - 3, y)
+        g.lineTo(x + sw - 3, y + rh * 0.7)
+        g.quadraticCurveTo(x + sw / 2, y + rh * 1.14, x + 3, y + rh * 0.7)
+        g.closePath()
+        g.fill()
+        g.fillStyle = gray(242 + rnd() * 12)
+        g.fillRect(x + 8, y + 4, sw - 16, 7)
+        g.strokeStyle = gray(180 + rnd() * 16)
+        g.lineWidth = 4
+        g.beginPath()
+        g.moveTo(x + 5, y + rh * 0.7)
+        g.quadraticCurveTo(x + sw / 2, y + rh * 1.1, x + sw - 5, y + rh * 0.7)
+        g.stroke()
       }
     }
   })
-  // 2 — vertical planks with gaps and grain.
+  // 2 — vertical oak planks with grain, seams, sunlit edges and iron nail heads.
   cell(2, 0, () => {
-    g.fillStyle = gray(164)
+    g.fillStyle = gray(156)
     g.fillRect(0, 0, CELL, CELL)
-    const cols = 5,
+    const cols = 4,
       pw = CELL / cols
     for (let k = 0; k < cols; k++) {
-      g.fillStyle = gray(200 + rnd() * 48)
-      g.fillRect(k * pw + 2, 0, pw - 3, CELL)
-      for (let n = 0; n < 6; n++) {
-        g.fillStyle = gray(184 + rnd() * 24)
-        g.fillRect(k * pw + 4 + rnd() * (pw - 8), rnd() * CELL, 1.5, 12 + rnd() * 32)
+      const x = k * pw
+      g.fillStyle = gray(218 + rnd() * 32)
+      g.fillRect(x + 5, 0, pw - 10, CELL)
+      g.fillStyle = gray(242 + rnd() * 8)
+      g.fillRect(x + 5, 0, 8, CELL)
+      g.fillStyle = gray(190 + rnd() * 14)
+      g.fillRect(x + pw - 18, 0, 12, CELL)
+      for (let n = 0; n < 9; n++) {
+        const gx = x + 16 + rnd() * (pw - 36),
+          gy = rnd() * CELL
+        g.strokeStyle = gray(196 + rnd() * 22)
+        g.lineWidth = 2 + rnd() * 2
+        g.beginPath()
+        g.moveTo(gx, gy)
+        g.quadraticCurveTo(gx + (rnd() - 0.5) * 12, gy + 36, gx + (rnd() - 0.5) * 8, gy + 78 + rnd() * 56)
+        g.stroke()
+      }
+      for (const y of [44, CELL - 46]) {
+        g.fillStyle = gray(104)
+        g.beginPath()
+        g.arc(x + pw * 0.5, y, 8, 0, 6.3)
+        g.fill()
+        g.fillStyle = gray(182)
+        g.beginPath()
+        g.arc(x + pw * 0.5 - 2, y - 2, 4, 0, 6.3)
+        g.fill()
       }
     }
   })
-  // 3 — thatch streaks.
+  // 3 — golden thatch: layered straw courses with combed streaks and a ragged shadow edge per course.
   cell(0, 1, () => {
     g.fillStyle = gray(212)
     g.fillRect(0, 0, CELL, CELL)
-    for (let n = 0; n < 280; n++) {
-      const x = rnd() * CELL,
-        y = rnd() * CELL,
-        len = 10 + rnd() * 34,
-        w = 1.4 + rnd() * 1.8
-      g.fillStyle = gray(190 + rnd() * 54)
-      g.fillRect(x, y, w, len)
-      if (y + len > CELL) g.fillRect(x, 0, w, y + len - CELL)
+    const bands = 5,
+      bh = CELL / bands
+    for (let b = 0; b < bands; b++) {
+      const y = b * bh
+      g.fillStyle = gray(180 + rnd() * 12)
+      g.fillRect(0, y + bh - 18, CELL, 16)
+      for (let n = 0; n < 64; n++) {
+        const x = rnd() * CELL,
+          len = bh * (0.75 + rnd() * 0.6),
+          w = 4 + rnd() * 6
+        g.fillStyle = gray(214 + rnd() * 40)
+        g.fillRect(x, y + rnd() * 16, w, len)
+      }
+      for (let n = 0; n < 14; n++) {
+        const x = rnd() * CELL
+        g.fillStyle = gray(196 + rnd() * 28)
+        g.fillRect(x, y + bh - 24, 6 + rnd() * 6, 28)
+      }
     }
   })
-  // 4 — mottled plaster.
+  // 4 — lime-washed plaster: warm mottling, trowel strokes and a few hairline cracks.
   cell(1, 1, () => {
-    g.fillStyle = gray(244)
+    g.fillStyle = gray(248)
     g.fillRect(0, 0, CELL, CELL)
-    for (let n = 0; n < 90; n++) {
-      g.fillStyle = gray(222 + rnd() * 24)
+    for (let n = 0; n < 120; n++) {
+      g.fillStyle = gray(228 + rnd() * 20)
       g.beginPath()
-      g.arc(rnd() * CELL, rnd() * CELL, 2 + rnd() * 9, 0, 6.3)
+      g.arc(rnd() * CELL, rnd() * CELL, 6 + rnd() * 26, 0, 6.3)
       g.fill()
     }
-    for (let n = 0; n < 40; n++) {
-      g.fillStyle = gray(214 + rnd() * 20)
-      g.fillRect(rnd() * CELL, rnd() * CELL, 1 + rnd() * 2, 3 + rnd() * 8)
+    for (let n = 0; n < 70; n++) {
+      g.fillStyle = gray(236 + rnd() * 16)
+      g.fillRect(rnd() * CELL, rnd() * CELL, 4 + rnd() * 8, 20 + rnd() * 52)
+    }
+    g.strokeStyle = gray(212)
+    g.lineWidth = 3
+    for (let n = 0; n < 4; n++) {
+      let x = rnd() * CELL,
+        y = rnd() * CELL
+      g.beginPath()
+      g.moveTo(x, y)
+      for (let k = 0; k < 4; k++) {
+        x += (rnd() - 0.5) * 68
+        y += 20 + rnd() * 52
+        g.lineTo(x, y)
+      }
+      g.stroke()
     }
   })
-  // 5 — fine plain grain.
+  // 5 — fine mineral grain: soft noise for cloth, produce, gold, water gear and small trims.
   cell(2, 1, () => {
-    g.fillStyle = gray(242)
+    g.fillStyle = gray(246)
     g.fillRect(0, 0, CELL, CELL)
-    for (let n = 0; n < 520; n++) {
-      g.fillStyle = gray(220 + rnd() * 32)
-      g.fillRect(rnd() * CELL, rnd() * CELL, 1.5, 1.5 + rnd() * 4)
+    for (let n = 0; n < 1500; n++) {
+      g.fillStyle = gray(224 + rnd() * 28)
+      const s = 3 + rnd() * 6
+      g.fillRect(rnd() * CELL, rnd() * CELL, s, s * (1 + rnd() * 2))
+    }
+  })
+  // 6 — blue slate scales: diamond-hung slates with pale lower edges for the royal-blue and violet roofs.
+  cell(0, 2, () => {
+    g.fillStyle = gray(158)
+    g.fillRect(0, 0, CELL, CELL)
+    const sz = CELL / 6
+    for (let r = 8; r >= -1; r--) {
+      const off = (r & 1) * (sz / 2)
+      for (let k = -1; k < 7; k++) {
+        const x = k * sz + off + sz / 2,
+          y = r * (sz * 0.9) + sz / 2
+        g.fillStyle = gray(214 + rnd() * 26)
+        g.beginPath()
+        g.moveTo(x, y - sz * 0.62)
+        g.lineTo(x + sz * 0.46, y)
+        g.lineTo(x, y + sz * 0.62)
+        g.lineTo(x - sz * 0.46, y)
+        g.closePath()
+        g.fill()
+        g.strokeStyle = gray(186 + rnd() * 12)
+        g.lineWidth = 4
+        g.stroke()
+        g.fillStyle = gray(230 + rnd() * 8)
+        g.beginPath()
+        g.moveTo(x - sz * 0.22, y - sz * 0.08)
+        g.lineTo(x, y - sz * 0.4)
+        g.lineTo(x + sz * 0.22, y - sz * 0.08)
+        g.lineTo(x, y + sz * 0.04)
+        g.closePath()
+        g.fill()
+      }
+    }
+  })
+  // 7 — rough quarry stone: chiselled faces and pits for darker stone, boulders and cliff blocks.
+  cell(1, 2, () => {
+    g.fillStyle = gray(192)
+    g.fillRect(0, 0, CELL, CELL)
+    for (let n = 0; n < 170; n++) {
+      const x = rnd() * CELL,
+        y = rnd() * CELL,
+        w = 28 + rnd() * 92,
+        h = 20 + rnd() * 68
+      g.fillStyle = gray(178 + rnd() * 50)
+      g.beginPath()
+      g.moveTo(x, y)
+      g.lineTo(x + w, y + (rnd() - 0.5) * 20)
+      g.lineTo(x + w - rnd() * 20, y + h)
+      g.lineTo(x + (rnd() - 0.5) * 16, y + h - rnd() * 16)
+      g.closePath()
+      g.fill()
+    }
+    for (let n = 0; n < 90; n++) {
+      g.fillStyle = gray(156 + rnd() * 38)
+      g.fillRect(rnd() * CELL, rnd() * CELL, 4 + rnd() * 6, 4 + rnd() * 6)
+    }
+  })
+  // 8 — river cobbles and pebbles for mill races, wells and damp stonework.
+  cell(2, 2, () => {
+    g.fillStyle = gray(158)
+    g.fillRect(0, 0, CELL, CELL)
+    for (let n = 0; n < 90; n++) {
+      const x = rnd() * CELL,
+        y = rnd() * CELL,
+        rx = 16 + rnd() * 26,
+        ry = 14 + rnd() * 20
+      g.fillStyle = gray(200 + rnd() * 42)
+      g.beginPath()
+      g.ellipse(x, y, rx, ry, rnd() * 3, 0, 6.3)
+      g.fill()
+      g.fillStyle = gray(240 + rnd() * 10)
+      g.beginPath()
+      g.ellipse(x - rx * 0.25, y - ry * 0.3, rx * 0.45, ry * 0.35, 0, 0, 6.3)
+      g.fill()
     }
   })
   const tex = new T.CanvasTexture(c)
+  tex.flipY = false // cell row 0 (stone blocks) sits at v = 0, matching the shader's floor(aTex / 3)
   tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping
-  tex.minFilter = T.LinearFilter
+  tex.minFilter = T.LinearMipmapLinearFilter
   tex.magFilter = T.LinearFilter
-  tex.generateMipmaps = false
+  tex.generateMipmaps = true
+  tex.anisotropy = 4
   tex.colorSpace = T.NoColorSpace
   return tex
 })()
@@ -144,14 +288,15 @@ material.onBeforeCompile = (sh) => {
   vec3 tN = abs(normal);
   vec2 tUv = tN.y > 0.62 ? tP.xz : (tN.x > 0.5 ? vec2(tP.z, tP.y) : vec2(tP.x, tP.y));
   vec2 tCell = vec2(mod(aTex, 3.0), floor(aTex / 3.0));
-  vMapUv = (tCell + 0.02 + fract(tUv * 1.45) * 0.96) / vec2(3.0, 2.0);
+  vMapUv = (tCell + 0.02 + fract(tUv * 1.25) * 0.96) / vec2(3.0, 3.0);
 #endif
 `,
     )
 }
 
-// Global palette grade: mutes every colour (including the many literal hex values in the models) toward a
-// desaturated late-medieval palette and pulls blues/violets into slate blue.
+// Global palette grade: lifts the models toward the sunlit storybook-medieval palette of the reference —
+// bright cream stone, warm terracotta and royal-blue roofs — by saturating and lightening every colour a
+// little, while pinning stray violets and teals into a clean royal blue.
 const gradeCache = new Map(),
   gradeTmp = new T.Color(),
   gradeHsl = { h: 0, s: 0, l: 0 }
@@ -161,19 +306,22 @@ function grade(c) {
   gradeTmp.setHex(c & 0xffffff)
   gradeTmp.getHSL(gradeHsl)
   let h = gradeHsl.h,
-    s = Math.min(gradeHsl.s, 0.52) * 0.86,
-    l = Math.min(gradeHsl.l, 0.88)
-  if (h > 0.52 && h < 0.86 && s > 0.08) {
-    h = 0.59
-    s = Math.min(s, 0.4)
-    l = Math.min(l, 0.46)
+    s = gradeHsl.s,
+    l = gradeHsl.l
+  if (s > 0.05) s = Math.min(1, s * 1.16 + 0.035)
+  l = Math.min(0.93, l * 1.04 + 0.02)
+  if (h > 0.54 && h < 0.8 && s > 0.12) {
+    h = Math.min(0.68, Math.max(0.585, h))
+    s = Math.min(0.82, s * 1.12 + 0.04)
+    l = Math.min(0.64, l)
   }
   gradeTmp.setHSL(h, s, l)
   g = gradeTmp.getHex()
   gradeCache.set(c, g)
   return g
 }
-// Material cell per colour: 0 stone, 1 shingles, 2 planks, 3 thatch, 4 plaster, 5 grain.
+// Material cell per colour: 0 stone blocks, 1 terracotta shingles, 2 planks, 3 thatch, 4 plaster, 5 grain,
+// 6 blue slate scales, 7 quarry rock, 8 river cobbles.
 const cellCache = new Map()
 function texCell(c) {
   let cell = cellCache.get(c)
@@ -183,12 +331,14 @@ function texCell(c) {
   const h = gradeHsl.h * 360,
     s = gradeHsl.s,
     l = gradeHsl.l
-  if (s < 0.13) cell = 0
-  else if (s < 0.2 && l > 0.74) cell = 4
-  else if (h > 195 && h < 305) cell = 1
-  else if (h < 24 || h > 345) cell = l > 0.3 && l < 0.58 && s > 0.3 ? 1 : 5
-  else if (h < 38) cell = 2
-  else if (h < 66) cell = l > 0.6 ? 4 : 3
+  if (h > 195 && h < 305) cell = 6
+  else if (s < 0.2) cell = l < 0.62 ? 7 : 0
+  else if (l > 0.74 && s >= 0.42 && h >= 24 && h < 75) cell = 4
+  else if (h < 22 || h > 340) cell = s > 0.3 && l > 0.28 ? 1 : 5
+  else if (h < 40) cell = l > 0.74 ? 4 : 2
+  else if (h < 74) cell = l > 0.5 && s > 0.35 ? 3 : 2
+  else if (h < 165) cell = 5
+  else if (h < 200) cell = 8
   else cell = 5
   cellCache.set(c, cell)
   return cell
@@ -265,17 +415,18 @@ const puffMaterial = new T.ShaderMaterial({
 const seaFieldUniform = { value: null }
 const seaMaterial = new T.ShaderMaterial({
   fog: true,
+  toneMapped: false,
   uniforms: T.UniformsUtils.merge([
     T.UniformsLib.fog,
     {
       uTime: { value: 0 },
-      uDeep: { value: new T.Color(0x246f92) },
-      uMid: { value: new T.Color(0x46a5b8) },
-      uShallow: { value: new T.Color(0x77d1d9) },
-      uShoalCol: { value: new T.Color(0xbdf0e7) },
-      uFoam: { value: new T.Color(0xf5fdfa) },
-      uInland: { value: new T.Color(0x3a95bb) },
-      uInlandLight: { value: new T.Color(0x5fbcd2) },
+      uDeep: { value: new T.Color(0x1f66c0) },
+      uMid: { value: new T.Color(0x2e8ee0) },
+      uShallow: { value: new T.Color(0x63c8f0) },
+      uShoalCol: { value: new T.Color(0xb2edf6) },
+      uFoam: { value: new T.Color(0xffffff) },
+      uInland: { value: new T.Color(0x338ee0) },
+      uInlandLight: { value: new T.Color(0x7ac4ee) },
     },
   ]),
   vertexShader: `
@@ -316,13 +467,20 @@ const seaMaterial = new T.ShaderMaterial({
       col = mix(uShoalCol, col, smoothstep(0.55, 2.2, dist));
       // Gentle rolling swell across the open water.
       float swell = sin(w.x * 0.42 + uTime * 0.42) * sin(w.y * 0.38 - uTime * 0.3) + 0.55 * sin((w.x + w.y) * 0.21 + uTime * 0.18);
-      col += vec3(0.02, 0.032, 0.036) * swell * smoothstep(2.5, 9.0, dist) * (1.0 - inland);
+      col += vec3(0.025, 0.04, 0.045) * swell * smoothstep(2.5, 9.0, dist) * (1.0 - inland);
+      // Sparse wind lanes: long, slightly curved ripple highlights drifting over the deeper water.
+      float lane = sin(w.x * 0.85 + w.y * 2.45 + sin(w.y * 0.33 + uTime * 0.15) * 1.9 + uTime * 0.75);
+      float glint = smoothstep(0.9, 1.0, lane) * smoothstep(5.0, 11.0, dist) * (1.0 - inland);
+      col += vec3(0.05, 0.08, 0.1) * glint;
+      // Broad pale wave bands rolling in toward the shore through the shallows.
+      float band = 0.5 + 0.5 * sin(dist * 1.15 + uTime * 0.85);
+      col = mix(col, uShallow, band * 0.12 * smoothstep(2.2, 5.5, dist) * (1.0 - smoothstep(8.0, 13.0, dist)) * (1.0 - inland));
       // Soft animated foam line around the shore, plus a faint breaker further out.
       float wave = 0.5 + 0.5 * sin(uTime * 1.15 + w.x * 0.95 + w.y * 0.8 - dist * 2.2);
-      float foam = (1.0 - smoothstep(0.75, 1.55, dist)) * (0.35 + 0.65 * wave);
-      float breaker = smoothstep(1.8, 2.25, dist) * (1.0 - smoothstep(2.3, 3.0, dist)) * max(0.0, sin(uTime * 0.7 + w.x * 0.31 + w.y * 0.27)) * 0.34;
+      float foam = (1.0 - smoothstep(0.8, 1.7, dist)) * (0.38 + 0.62 * wave);
+      float breaker = smoothstep(1.9, 2.35, dist) * (1.0 - smoothstep(2.4, 3.2, dist)) * max(0.0, sin(uTime * 0.7 + w.x * 0.31 + w.y * 0.27)) * 0.42;
       foam = clamp(foam + breaker, 0.0, 1.0) * (1.0 - inland);
-      col = mix(col, uFoam, foam * 0.72);
+      col = mix(col, uFoam, foam * 0.82);
       // Inland lakes and rivers: calm freshwater blue, lighter along the banks.
       vec3 fresh = mix(uInland, uInlandLight, smoothstep(1.7, 0.5, dist));
       fresh += vec3(0.025, 0.03, 0.03) * sin(w.x * 0.8 + uTime * 0.5) * sin(w.y * 0.7 - uTime * 0.4);
@@ -427,13 +585,14 @@ export function batch() {
 // reading fertility at a glance: dark green = very fertile, green = fertile, yellow = barren. Unusable
 // stone is dark rock.
 const TILE = {
-  green: 0x9bbf6b,
-  fertile: 0x6fa24c,
-  dry: 0xdcc36e,
-  rock: 0x9b9d93,
-  cliff: 0x615f59,
-  snow: 0xe9eff2,
-  deep: 0x336f7d,
+  green: 0x9cc957,
+  fertile: 0x79b243,
+  dry: 0xdcbf66,
+  rock: 0xb6b0a2,
+  cliff: 0x6f6c65,
+  snow: 0xedf3f8,
+  deep: 0x2f6f7d,
+  sand: 0xe9d79c,
 }
 const tileHex = (t, winter) =>
   !t.h
@@ -565,12 +724,23 @@ export function terrain(s) {
     nor = new Float32Array(N * N * 4 * 3),
     col = new Float32Array(N * N * 4 * 3),
     idx = new Uint32Array(N * N * 6),
-    c = new T.Color()
+    c = new T.Color(),
+    sand = new T.Color(TILE.sand),
+    tmpCol = new T.Color()
   for (let z = 0; z < N; z++)
     for (let x = 0; x < N; x++) {
       const ti = x + N * z,
-        q = ti * 4
-      c.setHex(tileHex(s.tiles[ti], winter))
+        q = ti * 4,
+        tile = s.tiles[ti]
+      c.setHex(tileHex(tile, winter))
+      // Subtle hand-painted patchwork: a small per-tile tonal shift keeps meadows and sea from reading as one flat fill.
+      const m = ((Math.imul(x * 374761393 + z * 668265263, 1274126177) >>> 0) % 1024) / 1024
+      if (tile.h) {
+        c.multiplyScalar(0.96 + m * 0.09)
+        const warm = (m - 0.5) * 0.025
+        c.r = Math.min(1, c.r * (1 + warm))
+        c.b = Math.max(0, c.b * (1 - warm))
+      } else c.multiplyScalar(0.96 + m * 0.08)
       for (let k = 0; k < 4; k++) {
         const vx = x + (k & 1),
           vz = z + (k >> 1),
@@ -582,9 +752,27 @@ export function terrain(s) {
         nor[p] = nx[vi]
         nor[p + 1] = ny[vi]
         nor[p + 2] = nz[vi]
-        col[p] = c.r
-        col[p + 1] = c.g
-        col[p + 2] = c.b
+        // Pale sand beach: land corners beside water are washed with warm sand, like the reference coasts.
+        let w = 0
+        if (!winter && tile.h && tile.kind !== 'cliff')
+          for (let oz = -1; oz <= 0; oz++)
+            for (let ox = -1; ox <= 0; ox++) {
+              const cxx = vx + ox,
+                czz = vz + oz
+              if (cxx < 0 || czz < 0 || cxx >= N || czz >= N) continue
+              const tt = s.tiles[cxx + N * czz]
+              if (tt && !tt.h) w++
+            }
+        if (w) {
+          tmpCol.copy(c).lerp(sand, Math.min(1, w * 0.5))
+          col[p] = tmpCol.r
+          col[p + 1] = tmpCol.g
+          col[p + 2] = tmpCol.b
+        } else {
+          col[p] = c.r
+          col[p + 1] = c.g
+          col[p + 2] = c.b
+        }
       }
       const i6 = ti * 6
       idx[i6] = q
@@ -607,8 +795,9 @@ export function terrain(s) {
   const { add, finish } = batch()
   let n = 42
   const r = () => (n = Math.imul(n, 16807) >>> 0) / 4294967296
-  s.tiles.forEach(({ kind, h, left }, i) => {
-    const x = X(i),
+  s.tiles.forEach((tile, i) => {
+    const { kind, h, left } = tile,
+      x = X(i),
       z = Z(i),
       v = r(),
       u = r(),
@@ -647,14 +836,14 @@ export function terrain(s) {
         add(cube, 0x625a50, x - 0.1, gy + 0.48, z - 0.03, 0.05, 0.25, 0.05, 0, -0.62)
         add(cube, 0x6c6459, x + 0.02, gy + 0.66, z + 0.1, 0.045, 0.2, 0.045, 0, 0.2, 0.6)
       } else if (u > 0.24) {
-        const cset = [0x2c4f3a, 0x31573f, 0x274634, 0x365e44]
+        const cset = [0x2e6f3f, 0x357a47, 0x286339, 0x3b874e]
         const c0 = cset[Math.floor(v * 4)],
-          tint = qq < 0.33 ? 0 : qq < 0.66 ? 0x050803 : -0x040602
-        add(round, 0x5d4030, x, gy + 0.3, z, 0.13, 0.6, 0.13, 0, lean, leanZ)
+          tint = qq < 0.33 ? 0 : qq < 0.66 ? 0x070b04 : -0x050703
+        add(round, 0x6e4a30, x, gy + 0.3, z, 0.13, 0.6, 0.13, 0, lean, leanZ)
         for (let k = 0; k < 5; k++)
           add(
             cone,
-            c0 + tint + 0x070602 * k,
+            c0 + tint + 0x0b1006 * k,
             x + (u - 0.5) * 0.1 + lean * 0.22 * k,
             gy + H * (0.3 + 0.155 * k),
             z + (v - 0.5) * 0.1,
@@ -665,7 +854,7 @@ export function terrain(s) {
           for (let k = 0; k < 3; k++)
             add(
               cone,
-              c0 + tint + 0x070602 * k,
+              c0 + tint + 0x0b1006 * k,
               x + 0.27,
               gy + H * (0.24 + 0.16 * k) * 0.7,
               z + 0.25,
@@ -673,23 +862,33 @@ export function terrain(s) {
               H * 0.32,
             )
       } else {
-        // Broadleaf: olive clumps, darkest underneath and lighter on top, hue-jittered per tree.
+        // Broadleaf: sunlit olive-green clumps, darkest underneath and lighter on top, hue-jittered per tree.
         const j = Math.round((qq - 0.5) * 0.12 * 255)
-        add(round, 0x5d4030, x, gy + 0.28, z, 0.13, 0.56, 0.13, 0, lean, leanZ)
-        add(stone, 0x466b37, x, gy + H * 0.47, z, 0.98, H * 0.68, 1.02, qq + j / 255)
-        add(stone, 0x577f3c, x - 0.22, gy + H * 0.63, z + 0.09, 0.76, 0.72, 0.74, v)
-        add(stone, 0x688f44, x + 0.19, gy + H * 0.79, z - 0.13, 0.58, 0.58, 0.62, u)
-        if (u < 0.72) add(stone, 0x78994c, x - 0.05, gy + H * 0.94, z + 0.02, 0.38, 0.4, 0.4, qq)
+        add(round, 0x6e4a30, x, gy + 0.28, z, 0.13, 0.56, 0.13, 0, lean, leanZ)
+        add(stone, 0x4c8a3a, x, gy + H * 0.47, z, 0.98, H * 0.68, 1.02, qq + j / 255)
+        add(stone, 0x5e9c42, x - 0.22, gy + H * 0.63, z + 0.09, 0.76, 0.72, 0.74, v)
+        add(stone, 0x71aa4b, x + 0.19, gy + H * 0.79, z - 0.13, 0.58, 0.58, 0.62, u)
+        if (u < 0.72) add(stone, 0x86b955, x - 0.05, gy + H * 0.94, z + 0.02, 0.38, 0.4, 0.4, qq)
       }
     } else if (kind === 'rock' || kind === 'ore') {
       if (!left) return
       // Rocks sink into the ground, cluster in twos and carry a mossy cap.
-      add(stone, 0x7d817a, x, gy + 0.08, z, 0.94, 0.7, 0.9, qq)
-      add(stone, kind === 'rock' ? 0xa9a795 : 0x9a5a3c, x + 0.2, gy + 0.14, z + 0.2, 0.58, 0.52, 0.56, v)
-      if (u < 0.35) add(stone, kind === 'rock' ? 0x8f9189 : 0x854a32, x - 0.26, gy + 0.02, z + 0.24, 0.4, 0.32, 0.38, qq)
-      if (u > 0.4) add(stone, 0x56653f, x - 0.05, gy + 0.36, z - 0.04, 0.52, 0.22, 0.48, qq)
+      add(stone, 0x8e918a, x, gy + 0.08, z, 0.94, 0.7, 0.9, qq)
+      add(stone, kind === 'rock' ? 0xbcb9a6 : 0xb1633c, x + 0.2, gy + 0.14, z + 0.2, 0.58, 0.52, 0.56, v)
+      if (u < 0.35) add(stone, kind === 'rock' ? 0x9fa199 : 0x96553a, x - 0.26, gy + 0.02, z + 0.24, 0.4, 0.32, 0.38, qq)
+      if (u > 0.4) add(stone, 0x5f7a44, x - 0.05, gy + 0.36, z - 0.04, 0.52, 0.22, 0.48, qq)
+    } else if (kind === 'grass') {
+      // Tiny wildflower clusters on open very fertile meadow, and the odd grass tuft elsewhere.
+      if ((tile.soil ?? 1) >= 2 && qq < 0.04 && !tile.b) {
+        const petals = [0xfbf7e8, 0xf7d95a, 0xea8a86, 0xa992e0][Math.floor(v * 4)]
+        for (let k = 0; k < 3; k++)
+          add(round, petals, x + (u - 0.5) * 0.62 + (k - 1) * 0.14, gy + 0.075 + (k % 2) * 0.02, z + (v - 0.5) * 0.62 + (qq - 0.025) * 5, 0.075, 0.085, 0.075)
+        add(cone, 0x4e8a3a, x + (u - 0.5) * 0.3, gy + 0.07, z + (v - 0.5) * 0.6, 0.09, 0.12, 0.09)
+      } else if (qq > 0.965 && !tile.b) {
+        add(cone, 0x5c9a44, x, gy + 0.09, z, 0.13, 0.18, 0.11, u * 3)
+        add(cone, 0x6dab4d, x + 0.08, gy + 0.07, z + 0.06, 0.1, 0.14, 0.09, u * 2 + 1)
+      }
     }
-    // Open grass is left plain: no tufts, flowers, pebbles, bushes or stumps.
   })
   const group = new T.Group()
   group.add(ground, finish())
@@ -703,18 +902,18 @@ export function view(canvas) {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFSoftShadowMap
   renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.14
+  renderer.toneMappingExposure = 1.24
   renderer.outputColorSpace = T.SRGBColorSpace
-  const FOG = 0xc6d2d6
+  const FOG = 0xcfe6f4
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 240)
   scene.background = new T.Color(FOG)
-  scene.fog = new T.Fog(FOG, 55, 140)
+  scene.fog = new T.Fog(FOG, 60, 150)
   // Low warm late-afternoon sun plus a cool sky / warm earth bounce — enough ambient to read, not to wash out.
   // The sky colour is cool and slightly brighter so the night cycle (see scenery in models.js) keeps roofs
   // and dark walls visible under moonlight.
-  const sky = new T.HemisphereLight(0xc4d6ee, 0x8c806a, 0.8),
-    sun = new T.DirectionalLight(0xffe3b3, 2.6)
+  const sky = new T.HemisphereLight(0xdbe9ff, 0xa08f6e, 1.0),
+    sun = new T.DirectionalLight(0xfff0cd, 2.8)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.bias = -0.0004
