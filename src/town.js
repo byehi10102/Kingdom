@@ -1,5 +1,11 @@
 import { world, index, cells, distance, ground, neighbors, isWater, WATER_FRESH, WATER_DEEP, X, Z, N } from './world.js'
-import { book, goods, modeName, rules } from './catalog.js'
+import { book, goods, modeName, rules, DEFAULT_KINGDOM, kingdomName } from './catalog.js'
+// A fresh kingdom gets a random default name derived from its map seed, so every seed rolls its own name and
+// the same seed always gives the same one. The New Game form offers a random name the player can edit.
+function defaultName(seed) {
+  let n = (Math.imul(seed | 0, 2654435761) + 0x9e3779b9) >>> 0
+  return kingdomName(() => (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296)
+}
 export const all = (s) => Object.values(s.buildings)
 export const ready = (b) => b && b.work <= 0
 export const capacity = (b) => (book[b.type].store || 0) * b.level
@@ -323,6 +329,14 @@ export function invalid(s, type, i, rot = 0) {
     return 'No walking path from your Keep — build a bridge to this island first'
   // Houses (Hovel, Cottage, Manor) need road access: a road, stone road or bridge within 3 tiles of the house.
   if (d.beds && !roadNear(s, area, 3)) return 'Houses need a road within 3 tiles'
+  // Charcoal makers smoke: they must stand at least 3 tiles from every house (two tiles is refused, three is
+  // allowed, diagonal steps count), so a kiln never sits right beside a home.
+  if (['kiln', 'bigkiln'].includes(type)) {
+    const near = all(s).some(
+      (h) => book[h.type].beds && h.area.some((a) => area.some((c) => Math.max(Math.abs(X(a) - X(c)), Math.abs(Z(a) - Z(c))) < 3)),
+    )
+    if (near) return 'Charcoal smoke: build at least 3 tiles away from houses'
+  }
   if (d.requires) {
     const req = all(s).find((b) => b.type === d.requires)
     if (!req) return `Requires ${book[d.requires].name}`
@@ -453,7 +467,7 @@ export function build(s, b, dt) {
     b.boost = 0
     s.revision++
     log(s, `${book[b.type].name} completed`)
-    if (b.type === 'keep') log(s, `${s.kingdom || 'Aldermere'} has grown into a Quiet Hamlet!`)
+    if (b.type === 'keep') log(s, `${s.kingdom || DEFAULT_KINGDOM} has grown into a Quiet Hamlet!`)
   }
 }
 export function passable(s, i, enemy = false) {
@@ -481,6 +495,7 @@ export function settlement(seed = 71, mode = 'Summon', woods = 1, pioneer = fals
     ...world(seed, woods),
     version: 1,
     initialSeed: seed,
+    kingdom: defaultName(seed),
     mode: modeName(mode),
     pioneer,
     founding: pioneer,

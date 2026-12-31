@@ -171,8 +171,9 @@ export function annualTax(s) {
     .filter((b) => ready(b) && taxPerHouse[b.type] && b.residents > 0)
     .reduce((n, b) => n + taxPerHouse[b.type] * step, 0)
 }
-// Unhappiness from tax (wiki table): 0% 0, 5% −3, 10% −7, 15% −12, 20% −18, 25% −30, 30% −40.
-const taxTable = [0, 3, 7, 12, 18, 30, 40, 50, 60, 70]
+// Unhappiness from tax (wiki table): 0% 0, 5% −3, 10% −7, 15% −12, 20% −18, 25% −30, 30% −40, then +10 a step
+// up to the 50% tax cap shown in the tutorial video: 35% −50, 40% −60, 45% −70, 50% −80.
+const taxTable = [0, 3, 7, 12, 18, 30, 40, 50, 60, 70, 80]
 export const taxPenalty = (rate) => taxTable[Math.min(taxTable.length - 1, Math.max(0, Math.round(rate / 5)))]
 
 /* ── Dragon mood events ─────────────────────────────────────────── */

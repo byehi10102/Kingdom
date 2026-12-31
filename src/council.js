@@ -1,10 +1,21 @@
-import { book, rules, food } from './catalog.js'
+import { book, rules, food, DEFAULT_KINGDOM } from './catalog.js'
 import { all, ready, deposit, stock, log, spend, hasTreasury, irrigation, soil, stores, capacity, count } from './town.js'
-import { distance, random, neighbors, isWater } from './world.js'
+import { distance, random, neighbors, isWater, index, X, Z } from './world.js'
+// A Moat counts as open water for the houses it touches; the eight tiles around each home count, diagonals too.
+function touchesMoat(s, area) {
+  for (const a of area)
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dz = -1; dz <= 1; dz++) {
+        const j = index(X(a) + dx, Z(a) + dz)
+        const m = j >= 0 ? s.buildings[s.tiles[j].b] : null
+        if (m?.type === 'moat' && ready(m)) return true
+      }
+  return false
+}
 // Waterfront homes (Tiles reference): a house next to any water — fresh, salt or deep — gives its residents
-// +5 happiness.
+// +5 happiness. A Moat gives the same +5 to every home it touches (see touchesMoat).
 export function waterfront(s, b) {
-  return !!b && b.area.some((a) => neighbors(a).some((j) => isWater(s.tiles[j])))
+  return !!b && (b.area.some((a) => neighbors(a).some((j) => isWater(s.tiles[j]))) || touchesMoat(s, b.area))
 }
 import { meals, enlisted, variety, resident, crewMax, assign, pantryMeals, pantryTotal, foodReserve } from './people.js'
 import { taxPenalty, annualTax, payUpkeep, checkAchievements, moodJoy } from './kingdom.js'
@@ -247,7 +258,7 @@ export function council(s) {
   const lvl = tierLevel(s.peak || n)
   if (lvl > (s.tierLevel || 0)) {
     s.tierLevel = lvl
-    if (s.time > 0) log(s, `${s.kingdom || 'Kingdoms'} has grown into a ${tier(tiers[lvl][0])}!`)
+    if (s.time > 0) log(s, `${s.kingdom || DEFAULT_KINGDOM} has grown into a ${tier(tiers[lvl][0])}!`)
   }
   // Original demands: a Tavern from 51 residents (one per 150), a Church or Library from 71
   // (one per 200) and a Bath House from 850, each -10 morale while too few stand.

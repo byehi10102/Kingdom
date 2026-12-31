@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { game, tick, found, restore, witchAct } from '../src/game.js'
 import { settlement, place, stock, invalid, all, build, capacity, stores, count, accepts, passable, remove, ready, openSpot } from '../src/town.js'
 import { start, assign, population, freeStuck, pantryFood, pantryMeals, meals, adjustCrew, blockedReport } from '../src/people.js'
-import { book, foes, rules } from '../src/catalog.js'
+import { book, foes, rules, kingdomName } from '../src/catalog.js'
+import { taxPenalty } from '../src/kingdom.js'
 import { labor, adjacentDeposits, depositBonus } from '../src/work.js'
 import { index, distance, X, Z, neighbors, N, isWater, worldDetails, WATER_FRESH, WATER_SALT, WATER_DEEP } from '../src/world.js'
 import { route } from '../src/routes.js'
@@ -281,12 +282,51 @@ test('the Keep stores 500 of everything and households show food as extra beside
   assert(meals(stock(s)) + pantryMeals(s) > meals(stock(s)) || pantryMeals(s) === 0, 'Food on hand adds pantries to the extra food in stores')
 })
 
-test('an empire name is kept in saves and loaded with the kingdom', () => {
+test('a new kingdom starts with a random name, keeps a custom name in saves and names can be edited', () => {
   const s = game(71, 'Paxlon')
-  assert.equal(s.kingdom, undefined, 'an unnamed empire falls back to the default banner')
+  assert.equal(typeof s.kingdom, 'string', 'a new kingdom gets a generated name by default')
+  assert(s.kingdom.length >= 4 && s.kingdom.length <= 24, 'the generated name fits the 24-letter field')
+  assert.equal(game(71, 'Paxlon').kingdom, s.kingdom, 'the same seed rolls the same default name')
+  assert.notEqual(game(72, 'Paxlon').kingdom, s.kingdom, 'a different seed rolls a different default name')
+  assert(new Set(Array.from({ length: 40 }, () => kingdomName())).size > 5, 'random names vary')
   s.kingdom = 'Nova Reach'
   const a = restore(JSON.stringify(s))
-  assert.equal(a.kingdom, 'Nova Reach')
+  assert.equal(a.kingdom, 'Nova Reach', 'an edited name is kept in saves and loaded with the kingdom')
+})
+
+test('tutorial video rules: 50% tax cap, moat waterfront homes and charcoal smoke kept 3 tiles from houses', () => {
+  assert.equal(rules.taxMax, 50, 'taxes go up to 50% as in the tutorial video')
+  assert.deepEqual([35, 40, 45, 50].map(taxPenalty), [50, 60, 70, 80], 'the unhappiness table continues to 50%')
+  const s = game(71, 'Paxlon')
+  const home = all(s).find((b) => b.type === 'hovel' && ready(b) && !waterfront(s, b))
+  assert(home, 'a starter hovel stands away from open water')
+  // Diagonal tiles first: a moat touching a house only at a corner still gives the +5 waterfront bonus.
+  const spots = [[1, 1], [1, -1], [-1, 1], [-1, -1], [1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dz]) => index(X(home.i) + dx, Z(home.i) + dz))
+  const wet = spots.find((j) => j >= 0 && s.tiles[j].kind === 'grass' && !s.tiles[j].b)
+  assert(wet !== undefined, 'an empty grass tile touches the hovel')
+  assert(place(s, 'moat', wet, 0, true), 'moat placed beside the hovel')
+  assert(waterfront(s, home), 'a moat gives waterfront happiness to the home it touches')
+  // Charcoal makers must stand at least 3 tiles from every house: two tiles is refused, three is allowed.
+  const k = game(71, 'Paxlon'),
+    hovel = all(k).find((b) => b.type === 'hovel')
+  let close = -1
+  for (let dx = -2; dx <= 2 && close < 0; dx++)
+    for (let dz = -2; dz <= 2 && close < 0; dz++) {
+      const j = index(X(hovel.i) + dx, Z(hovel.i) + dz)
+      if (j < 0 || (!dx && !dz) || k.tiles[j].kind !== 'grass' || k.tiles[j].b) continue
+      if (invalid(k, 'kiln', j).includes('Charcoal smoke')) close = j
+    }
+  assert(close >= 0, 'a charcoal maker is refused within two tiles of a house')
+  let far = -1
+  for (let d = 3; d <= 5 && far < 0; d++)
+    for (let dx = -d; dx <= d && far < 0; dx++)
+      for (let dz = -d; dz <= d && far < 0; dz++) {
+        const j = index(X(hovel.i) + dx, Z(hovel.i) + dz)
+        if (j < 0 || k.tiles[j].kind !== 'grass' || k.tiles[j].b) continue
+        if (!invalid(k, 'kiln', j).includes('Charcoal smoke')) far = j
+      }
+  assert(far >= 0, 'a charcoal maker can stand 3 or more tiles from every house')
+  assert.deepEqual(book.obelisk.cost, { stone: 30, gold: 20 }, 'the Obelisk costs 30 stone and 20 gold as in the video')
 })
 
 test('a Keep on split ground never causes a false Blocked path: villagers walk through its courtyard', () => {
