@@ -884,7 +884,7 @@ function drawMap(s, v) {
     const hiddenRival = t.kind === 'rival' && !vis[i]
     ctx.fillStyle = t.b
       ? '#f4d299'
-      : { tree: '#326944', grass: '#84ab59', cliff: '#55524d', rival: hiddenRival ? '#84ab59' : '#bc6aad', shoal: '#8ad6d6' }[t.kind] || '#d6c4a1'
+      : { tree: '#326944', grass: '#84ab59', cliff: '#5c6874', rival: hiddenRival ? '#84ab59' : '#bc6aad', shoal: '#8ad6d6' }[t.kind] || '#d6c4a1'
     ctx.fillRect(px, pz, Math.ceil(k), Math.ceil(k))
   })
   for (const e of s.enemies) {

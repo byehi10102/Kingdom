@@ -589,7 +589,7 @@ const TILE = {
   fertile: 0x79b243,
   dry: 0xdcbf66,
   rock: 0xb6b0a2,
-  cliff: 0x6f6c65,
+  cliff: 0x5f6b78,
   snow: 0xedf3f8,
   deep: 0x2f6f7d,
   sand: 0xe9d79c,
@@ -870,6 +870,11 @@ export function terrain(s) {
         add(stone, 0x71aa4b, x + 0.19, gy + H * 0.79, z - 0.13, 0.58, 0.58, 0.62, u)
         if (u < 0.72) add(stone, 0x86b955, x - 0.05, gy + H * 0.94, z + 0.02, 0.38, 0.4, 0.4, qq)
       }
+    } else if (kind === 'cliff') {
+      // Unusable stone: chunky cool-grey boulders so the patch reads as rock, not a brown tile.
+      add(stone, 0x6f7c88, x, gy + 0.05, z, 0.96, 0.72, 0.94, qq)
+      if (u > 0.3) add(stone, 0x8b98a3, x + 0.16 - v * 0.3, gy + 0.16, z + 0.14 - qq * 0.28, 0.56, 0.5, 0.54, v)
+      if (qq > 0.55) add(stone, 0x5c6874, x - 0.2 + u * 0.3, gy + 0.02, z + 0.2 - v * 0.36, 0.38, 0.3, 0.36, u)
     } else if (kind === 'rock' || kind === 'ore') {
       if (!left) return
       // Rocks sink into the ground, cluster in twos and carry a mossy cap.
