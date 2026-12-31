@@ -3495,40 +3495,149 @@ export function scenery(v) {
         for (const u of [-1, 1])
           add(cube, red, x + u * 0.58, 2.88, z, 1.28, 0.08, 0.8, 0, u * Math.sin(time * 7) * 0.59)
       } else if (k === 'wolf') {
-        // Wolf: grey quadruped with a darker saddle, pale chest, muzzle and belly, pointed ears, amber eyes
-        // and a bushy tail. Diagonal legs swing in a trot, and the tail wags.
+        // Blocky wolf (ported from the blocky-wolf design): pale-grey ribcage, belly, muzzle and neck ruff;
+        // blue-grey deep chest, haunches and inner ears; dark saddle, brow mask, socks, tail root and nose;
+        // amber eyes and a hinged jaw with two pale fangs. Diagonal legs trot, the body bobs, the tail wags,
+        // and while a bite cools down it crouches, lunges, snaps the jaw shut and shakes its head.
         const jx = X(j) - X(i),
           jz = Z(j) - Z(i)
         if (jx || jz) p.heading = Math.atan2(jx, jz)
         const a = p.heading ?? 0,
-          fx = Math.sin(a),
-          fz = Math.cos(a),
+          ca = Math.cos(a),
+          sa = Math.sin(a),
           run = i !== j,
-          trot = run ? Math.sin(time * 14 + p.id * 1.3) : 0,
-          wag = Math.sin(time * 9 + p.id) * (run ? 0.4 : 0.18),
-          fur = 0x7f858d,
-          dark = 0x555b63,
-          light = 0xc9c3b4,
-          black = 0x24272b,
-          at = (dx, yy, dz) => [x + fx * dx + fz * dz, y + yy, z + fz * dx - fx * dz]
-        for (const [dx, dz, ph] of [[0.17, 0.075, 1], [0.17, -0.075, -1], [-0.17, 0.075, -1], [-0.17, -0.075, 1]]) {
-          const sw = trot * ph * 0.07
-          add(cube, dark, ...at(dx + sw, 0.115, dz), 0.055, 0.23, 0.06, a)
-          add(cube, black, ...at(dx + sw, 0.02, dz), 0.065, 0.05, 0.075, a)
+          S = 0.26,
+          FUR = 0xd6d8d2,
+          MID = 0x9aa3ad,
+          DARK = 0x39415a,
+          EYE = 0xf2bd4d,
+          gait = time * 12 + p.id * 1.7,
+          rx3 = (v, t) => [v[0], v[1] * Math.cos(t) - v[2] * Math.sin(t), v[1] * Math.sin(t) + v[2] * Math.cos(t)],
+          ry3 = (v, t) => [v[0] * Math.cos(t) + v[2] * Math.sin(t), v[1], -v[0] * Math.sin(t) + v[2] * Math.cos(t)],
+          ease = (t) => (t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t))
+        // Pose: body bob and lunge, body pitch, head pitch and yaw, and jaw opening.
+        let bob = run ? Math.abs(Math.sin(gait)) * 0.055 : 0,
+          lunge = 0,
+          pitch = 0,
+          headPitch = run ? Math.sin(gait) * 0.045 : 0,
+          headYaw = 0,
+          jaw = 0
+        if (p.cool > 0) {
+          const bt = 1.3 - p.cool
+          if (bt < 0.2) {
+            // crouch and open the jaw
+            const q = ease(bt / 0.2)
+            pitch = 0.12 * q
+            bob = -0.18 * q
+            jaw = 0.55 * q
+            headPitch += 0.25 * q
+          } else if (bt < 0.4) {
+            // lunge forward and bite
+            const q = ease((bt - 0.2) / 0.2)
+            lunge = 1.1 * q
+            bob = -0.18 + 0.22 * q
+            pitch = 0.12
+            jaw = 0.55 + 0.3 * q
+            headPitch += 0.25
+          } else if (bt < 0.55) {
+            // snap the jaw shut with a head shake
+            const q = (bt - 0.4) / 0.15
+            lunge = 1.1
+            bob = 0.04
+            pitch = 0.12
+            headPitch += 0.25
+            jaw = 0.85 * (1 - ease(q))
+            headYaw = Math.sin(q * Math.PI * 4) * 0.25
+          } else if (bt < 0.95) {
+            // recover
+            const q = ease((bt - 0.55) / 0.4)
+            lunge = 1.1 * (1 - q)
+            bob = 0.04 * (1 - q)
+            pitch = 0.12 * (1 - q)
+            headPitch += 0.25 * (1 - q)
+          }
         }
-        add(cube, fur, x, y + 0.32, z, 0.18, 0.2, 0.46, a)
-        add(cube, dark, x, y + 0.4, z, 0.16, 0.05, 0.36, a)
-        add(cube, light, x, y + 0.225, z, 0.15, 0.055, 0.34, a)
-        add(cube, light, ...at(0.21, 0.34, 0), 0.19, 0.17, 0.12, a)
-        add(cube, fur, ...at(0.3, 0.45, 0), 0.155, 0.15, 0.18, a)
-        add(cube, light, ...at(0.41, 0.415, 0), 0.095, 0.085, 0.14, a)
-        add(cube, black, ...at(0.485, 0.42, 0), 0.055, 0.05, 0.04, a)
-        for (const side of [-1, 1]) {
-          add(cone, dark, ...at(0.27, 0.56, side * 0.055), 0.06, 0.11, 0.05, a)
-          addGlow(cube, 0xffd45c, ...at(0.365, 0.462, side * 0.048), 0.03, 0.022, 0.03, a)
+        // Rig-space point (blocky-wolf units, ground at 0, +z forward) to world point, with rig pitch, bob, lunge, heading and scale.
+        const place = (c) => {
+            const q = rx3(c, pitch)
+            q[1] += bob
+            q[2] += lunge
+            return [x + (q[0] * ca + q[2] * sa) * S, y + q[1] * S, z + (-q[0] * sa + q[2] * ca) * S]
+          },
+          // One blocky-wolf box: colour, rig-space centre, size, roll, pitch, yaw, glow.
+          put = (col, c, w, h, d, rz = 0, rx = 0, ry = 0, glow = false) => {
+            const q = place(c)
+            ;(glow ? addGlow : add)(cube, col, q[0], q[1], q[2], w * S, h * S, d * S, a + ry, rz, pitch + rx)
+          },
+          // Head-local point to rig space: the head pivots at 0, 1.58, 1.03.
+          hput = (col, c, w, h, d, rz = 0, rx = 0, glow = false) => {
+            const q = rx3(ry3(c, headYaw), headPitch)
+            put(col, [q[0], q[1] + 1.58, q[2] + 1.03], w, h, d, rz, headPitch + rx, headYaw, glow)
+          },
+          // Jaw-local point to rig space: the jaw hinges at 0, -0.12, 0.35 inside the head.
+          jput = (col, c, w, h, d) => {
+            const q = rx3(c, jaw)
+            hput(col, [q[0], q[1] - 0.12, q[2] + 0.35], w, h, d, 0, jaw)
+          },
+          // Tail: root pitched down at -0.62 rad, with a wagging base and a second wagging tip.
+          tilt = -0.62,
+          wagA = Math.sin(time * 6 + p.id * 1.3) * 0.28,
+          wagB = Math.sin(time * 6 + 0.7 + p.id * 1.3) * 0.24,
+          tput = (col, c, w, h, d) => {
+            const q = rx3(ry3(c, wagA), tilt)
+            put(col, [q[0], q[1] + 1.25, q[2] - 0.91], w, h, d, 0, tilt, wagA)
+          },
+          ttput = (col, c, w, h, d) => {
+            const t = ry3(c, wagB)
+            t[2] -= 0.52
+            const q = rx3(ry3(t, wagA), tilt)
+            put(col, [q[0], q[1] + 1.25, q[2] - 0.91], w, h, d, 0, tilt, wagA + wagB)
+          }
+        // Body: ribcage, deep chest, dark back saddle, pale belly, haunches, neck ruff and two neck side tufts.
+        put(FUR, [0, 1.13, -0.03], 0.72, 0.68, 1.65)
+        put(MID, [0, 1.16, 0.56], 0.82, 0.79, 0.72)
+        put(DARK, [0, 1.51, -0.08], 0.64, 0.2, 1.28)
+        put(FUR, [0, 0.82, -0.02], 0.52, 0.16, 1.08)
+        put(MID, [0, 1.13, -0.72], 0.76, 0.64, 0.65)
+        put(FUR, [0, 1.38, 0.81], 0.76, 0.68, 0.58)
+        put(FUR, [-0.39, 1.31, 0.72], 0.12, 0.54, 0.46, -0.12)
+        put(FUR, [0.39, 1.31, 0.72], 0.12, 0.54, 0.46, 0.12)
+        // Head: skull, dark brow mask, long muzzle, nose, amber eyes, dark ears with blue-grey inner ears.
+        hput(MID, [0, 0.08, 0.12], 0.5, 0.45, 0.57)
+        hput(DARK, [0, 0.29, 0.1], 0.51, 0.17, 0.43)
+        hput(FUR, [0, -0.015, 0.57], 0.26, 0.22, 0.47)
+        hput(DARK, [0, 0.025, 0.84], 0.17, 0.13, 0.1)
+        hput(EYE, [0.15, 0.155, 0.412], 0.1, 0.08, 0.03, 0, 0, true)
+        hput(EYE, [-0.15, 0.155, 0.412], 0.1, 0.08, 0.03, 0, 0, true)
+        hput(DARK, [0.17, 0.42, 0.015], 0.16, 0.26, 0.12, -0.12)
+        hput(DARK, [-0.17, 0.42, 0.015], 0.16, 0.26, 0.12, 0.12)
+        hput(MID, [0.17, 0.59, 0.015], 0.1, 0.17, 0.1)
+        hput(MID, [-0.17, 0.59, 0.015], 0.1, 0.17, 0.1)
+        jput(MID, [0, -0.04, 0.2], 0.23, 0.12, 0.43)
+        jput(FUR, [-0.1, -0.15, 0.38], 0.055, 0.12, 0.055)
+        jput(FUR, [0.1, -0.15, 0.38], 0.055, 0.12, 0.055)
+        // Tail: dark root, blue-grey tip and a pale end tuft.
+        tput(DARK, [0, 0, -0.25], 0.27, 0.28, 0.64)
+        ttput(MID, [0, -0.04, -0.22], 0.23, 0.24, 0.56)
+        ttput(FUR, [0, -0.07, -0.54], 0.15, 0.17, 0.25)
+        // Four legs: blue-grey upper leg, dark knee, dark paw and a blue-grey toe. Diagonal pairs swing together.
+        for (const [lx, lz, ph] of [[0.27, 0.57, 0], [-0.27, 0.57, Math.PI], [0.27, -0.61, Math.PI], [-0.27, -0.61, 0]]) {
+          const swing = run ? Math.sin(gait + ph) * 0.55 : 0,
+            flex = run ? Math.max(0, Math.sin(gait + ph + 0.7)) * 0.55 : 0,
+            upper = (c) => {
+              const q = rx3(c, swing)
+              return [lx + q[0], 0.95 + q[1], lz + q[2]]
+            },
+            lower = (c) => {
+              const q = rx3(c, flex)
+              return upper([q[0], q[1] - 0.4, q[2]])
+            },
+            back = lz < 0
+          put(MID, upper([0, -0.2, 0]), back ? 0.3 : 0.24, 0.44, back ? 0.37 : 0.29, 0, swing)
+          put(DARK, lower([0, -0.18, 0.015]), 0.19, 0.4, 0.23, 0, swing + flex)
+          put(DARK, lower([0, -0.47, 0.075]), 0.24, 0.16, 0.37, 0, swing + flex)
+          put(MID, lower([0, -0.535, 0.2]), 0.19, 0.045, 0.08, 0, swing + flex)
         }
-        add(cube, fur, ...at(-0.3, 0.36, 0), 0.09, 0.1, 0.2, a + wag)
-        add(cube, dark, ...at(-0.4 + wag * 0.05, 0.39, 0), 0.07, 0.08, 0.14, a + wag)
       } else {
         const working = ['Building', 'Felling tree', 'Clearing rock', 'Working', 'Firing', 'In combat'].includes(p.status)
         const carrying = ['Hauling', 'Delivering'].includes(p.status)
