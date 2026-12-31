@@ -424,7 +424,7 @@ function panel(s, u, t) {
                   : cool
                     ? `Ready in ${Math.ceil((w.cool[sp.id] - s.time) / rules.day)} days.`
                     : `Cast for ${sp.cost} gold.`
-                return `<div class="ach${locked ? '' : ' got'}"><b>${sp.name}</b><small>${sp.info}</small>${locked || cool ? `<small>${why}</small>` : btn('witch:cast:' + sp.id, `Cast · ${sp.cost} gold`, why, 'tiny', poor) + (poor ? '<small class="danger">Not enough gold.</small>' : '')}</div>`
+                return `<div class="ach${locked ? '' : ' got'}"><b>${sp.name}</b><small>${sp.info}</small>${locked || cool ? `<small>${why}</small>` : btn('witch:cast:' + sp.id, `Cast · ${sp.cost} gold`, why, 'cast', poor) + (poor ? '<small class="danger">Not enough gold.</small>' : '')}</div>`
               }).join('')
             text += '<p>Using any spell while a Chapel, Church or Cathedral stands costs <b>15 happiness for a year</b>.</p>'
           }

@@ -890,25 +890,35 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
         box(stoneL, j * 0.84, 0.34, -0.32, 0.24, 0.3, 0.24)
         box(stoneL, j * 0.84, 0.3, 0.32, 0.24, 0.24, 0.24)
       }
-      // timber gun carriage with four low wheels
-      box(timber, -0.04, 0.46, 0.02, 0.72, 0.16, 0.86)
-      box(timberD, -0.04, 0.58, 0.0, 0.5, 0.14, 0.68)
+      // timber gun carriage with four low wheels, standing on the stone slab (slab top y = 0.29)
+      box(timberD, -0.04, 0.5, 0.0, 0.56, 0.1, 0.76)
+      box(timber, -0.04, 0.62, 0.02, 0.72, 0.16, 0.86)
+      box(timberD, -0.04, 0.74, 0.0, 0.5, 0.14, 0.68)
       for (const jx of [-1, 1])
-        for (const jz of [-1, 1])
-          part(round, 0x5a4632, -0.04 + jx * 0.42, 0.42, jz * 0.26, 0.58, 0.1, 0.58, 0, Math.PI / 2)
-      for (const jx of [-1, 1]) part(round, 0xb08a55, -0.04 + jx * 0.48, 0.42, 0.0, 0.16, 0.11, 0.16, 0, Math.PI / 2)
-      // long iron barrel, tilted a little upward toward +z, with reinforcing rings, a dark muzzle and a breech knob
-      const tilt = Math.PI / 2 - 0.13
-      part(round, 0x2c2f36, -0.04, 0.86, 0.1, 0.36, 1.12, 0.36, 0, 0, tilt)
-      part(round, 0x1d2025, -0.04, 0.96, 0.6, 0.44, 0.1, 0.44, 0, 0, tilt)
-      part(round, 0x1d2025, -0.04, 0.68, -0.38, 0.42, 0.1, 0.42, 0, 0, tilt)
-      part(round, 0x15171b, -0.04, 0.98, 0.66, 0.24, 0.06, 0.24, 0, 0, tilt)
-      part(stone, 0x2c2f36, -0.04, 0.71, -0.5, 0.26, 0.26, 0.26)
-      // round shot piled on the right, powder keg and crate on the left
-      for (const [bx, bz, by] of [[0.66, 0.24, 0.38], [0.82, 0.24, 0.38], [0.74, 0.41, 0.38], [0.74, 0.3, 0.53]])
+        for (const jz of [-1, 1]) {
+          part(round, 0x5a4632, -0.04 + jx * 0.42, 0.58, jz * 0.26, 0.58, 0.1, 0.58, 0, Math.PI / 2)
+          part(round, 0xb08a55, -0.04 + jx * 0.48, 0.58, jz * 0.26, 0.15, 0.12, 0.15, 0, Math.PI / 2)
+        }
+      // long iron barrel, tilted a little upward toward +z, with reinforcing rings on its axis, a black bore
+      // and a breech knob
+      const tilt = Math.PI / 2 - 0.13,
+        axisY = (z) => 1.02 + (z - 0.1) * Math.tan(0.13)
+      part(round, 0x3a3f48, -0.04, 1.02, 0.1, 0.36, 1.12, 0.36, 0, 0, tilt)
+      part(round, 0x23272e, -0.04, axisY(0.6), 0.6, 0.44, 0.1, 0.44, 0, 0, tilt)
+      part(round, 0x23272e, -0.04, axisY(-0.38), -0.38, 0.42, 0.1, 0.42, 0, 0, tilt)
+      part(round, 0x15171b, -0.04, axisY(0.66), 0.66, 0.24, 0.06, 0.24, 0, 0, tilt)
+      part(stone, 0x2c2f36, -0.04, axisY(-0.5), -0.5, 0.26, 0.26, 0.26)
+      // round shot piled on the slab on the right (bottom row at y 0.385, top ball at y 0.555)
+      for (const [bx, bz, by] of [[0.66, -0.06, 0.385], [0.82, -0.06, 0.385], [0.74, 0.08, 0.385], [0.74, 0.0, 0.555]])
         part(stone, 0x34373d, bx, by, bz, 0.17, 0.17, 0.17)
-      propBarrel(-0.66, 0.26)
-      propCrate(-0.62, -0.24, 0.22)
+      // powder keg and crate sitting on the slab on the left
+      pole(0x6b4a30, -0.6, 0.46, 0.24, 0.21, 0.3)
+      box(0x3d332e, -0.6, 0.39, 0.24, 0.23, 0.04, 0.23)
+      box(0x3d332e, -0.6, 0.535, 0.24, 0.22, 0.04, 0.22)
+      box(0x7d5c3c, -0.6, 0.61, 0.24, 0.18, 0.025, 0.18)
+      box(0xa87c4e, -0.58, 0.45, -0.16, 0.2, 0.2, 0.2, 0.16)
+      box(0x7a583a, -0.58, 0.538, -0.16, 0.23, 0.04, 0.23, 0.16)
+      box(0x5f3d26, -0.58, 0.45, -0.16, 0.22, 0.04, 0.22, 0.16)
       pole(timberD, -0.9, 0.75, -0.34, 0.05, 0.9)
       box(blue, -0.74, 1.1, -0.34, 0.32, 0.16, 0.04)
       box(blue, -0.55, 1.05, -0.34, 0.14, 0.08, 0.04)
@@ -943,11 +953,13 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
       // Witch's Hut: a crooked little hut in the woods — dark timber walls on a mossy stone footing, a leaning
       // upper storey, a sagging moss-green roof, a bent chimney, a glowing green round window and a bubbling
       // cauldron on a small fire, with purple mushrooms and a crooked signpost outside.
-      box(0x4c4a44, 0, 0.07, 0, 1.92, 0.14, 1.92)
+      box(0x76736a, 0, 0.07, 0, 1.92, 0.14, 1.92)
       for (const j of [-1, 1]) {
-        box(0x6d6a60, j * 0.6, 0.11, 0.74, 0.52, 0.12, 0.3)
-        box(0x6d6a60, j * 0.5, 0.11, -0.74, 0.56, 0.12, 0.3)
+        box(0x9c988c, j * 0.6, 0.11, 0.74, 0.52, 0.12, 0.3)
+        box(0x9c988c, j * 0.5, 0.11, -0.74, 0.56, 0.12, 0.3)
       }
+      box(0x5d7a48, 0.3, 0.15, -0.8, 0.34, 0.05, 0.2)
+      box(0x5d7a48, -0.82, 0.15, 0.1, 0.2, 0.05, 0.4)
       box(0x6f5a3f, 0, 0.55, 0, 1.25, 0.9, 1.05)
       for (const j of [-1, 1]) {
         box(timberD, j * 0.59, 0.55, 0.52, 0.08, 0.92, 0.06)
@@ -965,14 +977,14 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
       // upper storey leaning to one side
       box(0x84704f, 0.1, 1.3, -0.04, 0.98, 0.56, 0.86, 0.05, 0, 0.06)
       box(timberD, 0.12, 1.3, 0.4, 1.02, 0.07, 0.06, 0.05, 0, 0.06)
-      // glowing green round window with timber cross
-      part(round, 0x9be36a, -0.22, 1.32, 0.42, 0.32, 0.05, 0.32, 0, 0, Math.PI / 2)
-      box(timberD, -0.22, 1.32, 0.46, 0.05, 0.34, 0.04)
-      box(timberD, -0.22, 1.32, 0.46, 0.34, 0.05, 0.04)
-      // sagging moss-green roof with a crooked dark peak
+      // glowing green round window with timber cross, proud of the leaning front wall and below the roof eave
+      part(round, 0x9be36a, -0.22, 1.25, 0.48, 0.32, 0.05, 0.32, 0, 0, Math.PI / 2)
+      box(timberD, -0.22, 1.25, 0.525, 0.05, 0.34, 0.04)
+      box(timberD, -0.22, 1.25, 0.525, 0.34, 0.05, 0.04)
+      // sagging moss-green roof with a crooked ridge cap and a bent green spire rooted on the ridge
       roof(0.08, 1.56, -0.03, 1.5, 1.32, 0.64, 0x4d5a3a, 0x7d6747)
-      box(0x3d4a2f, 0.16, 2.2, 0.2, 0.82, 0.07, 0.86, 0.28, -0.32, 0.14)
-      part(cone, 0x3a5a2f, -0.14, 2.3, -0.5, 0.34, 0.5, 0.34, 0, 0.1)
+      box(0x3d4a2f, 0.1, 2.26, -0.03, 0.86, 0.08, 0.11, 0.12, -0.22, 0.05)
+      part(cone, 0x3a5a2f, -0.36, 2.4, -0.03, 0.3, 0.66, 0.3, 0, 0.2, 0.06)
       // bent chimney with a green wisp
       box(0x7b766c, -0.5, 1.96, -0.36, 0.24, 0.78, 0.24, 0, 0.16)
       box(0x9a9488, -0.59, 2.37, -0.36, 0.3, 0.09, 0.3)
@@ -982,10 +994,10 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
         const ang = (k / 5) * Math.PI * 2
         part(stone, 0x6f6a62, 0.62 + Math.cos(ang) * 0.26, 0.12, 0.72 + Math.sin(ang) * 0.26, 0.16, 0.13, 0.16)
       }
-      part(round, 0xffa63d, 0.62, 0.13, 0.72, 0.22, 0.07, 0.22)
-      part(round, 0x26262c, 0.62, 0.3, 0.72, 0.46, 0.34, 0.46)
-      part(round, 0x9be36a, 0.62, 0.48, 0.72, 0.38, 0.05, 0.38)
-      part(round, 0x26262c, 0.62, 0.37, 0.72, 0.54, 0.07, 0.54)
+      part(round, 0xffa63d, 0.62, 0.17, 0.72, 0.3, 0.08, 0.3)
+      part(round, 0x2b2b33, 0.62, 0.4, 0.72, 0.44, 0.36, 0.44)
+      part(round, 0x22222a, 0.62, 0.57, 0.72, 0.54, 0.08, 0.54)
+      part(round, 0x9be36a, 0.62, 0.59, 0.72, 0.42, 0.05, 0.42)
       // crooked signpost and purple mushrooms
       pole(timberD, -0.8, 0.42, 0.74, 0.06, 0.84)
       box(oak, -0.64, 0.68, 0.74, 0.4, 0.22, 0.05, 0, -0.2)
@@ -3111,13 +3123,6 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
         propCrate(p1[0], p1[1])
         propBarrel(p2[0], p2[1])
         propHay(p3[0], p3[1])
-        break
-      case 'cannon':
-        propCrate(p1[0], p1[1])
-        propBarrel(p2[0], p2[1])
-        break
-      case 'dragonstakes':
-        propLogs(p1[0], p1[1])
         break
       case 'outpost':
         propCrate(p1[0], p1[1])
