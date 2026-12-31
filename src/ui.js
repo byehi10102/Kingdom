@@ -276,7 +276,7 @@ function panel(s, u, t) {
     case 'military':
       return frame(
         'Coast guard',
-        `${row('Guards', s.people.filter((p) => p.guard).length)}${row('Archers', s.people.filter((p) => p.archer).length)}${row('Invaders', s.enemies.length)}${row('Defences', defended(s) ? 'Ready' : 'None yet')}${row('Ready towers', all(s).filter((b) => book[b.type].range && b.active).length)}${row('Next fleet', fleet(s))}${row('Next dragon', s.nextDragon != null ? Math.max(1, Math.ceil((s.nextDragon - s.time) / rules.year)) + ' years' : rules.danger[s.mode] ? `After ${s.mode === 'Vintar' ? 40 : 70} residents` : 'None')}${row('Yearly upkeep', yearlyUpkeep(s) + ' gold')}<p>Raiders only come once your settlement has <b>${rules.threatAt} residents</b> (peak) and you have raised real defences — an Archer Tower, Barracks, Archer School, Ballista or Greek Fire Tower — and you always get a ${rules.raidNotice}-second fleet warning. Staff towers and train guards at a barracks. Raiders attack homes, ogres breach defenses and flying drakes target granaries. Burning buildings can be saved: villagers carry water from a nearby Well, or run to the sea if there is none.</p>${s.enemies.map((e) => btn('locate:' + e.i, `${icon('Crosshair')} ${e.kind} · ${Math.ceil(e.hp)} / ${foes[e.kind].hp}`)).join('')}${btn('group:Defense', icon('Shield') + ' Build defenses')}`,
+        `${row('Guards', s.people.filter((p) => p.guard).length)}${row('Archers', s.people.filter((p) => p.archer).length)}${row('Invaders', s.enemies.filter((e) => e.kind !== 'wolf').length)}${row('Wolves', s.enemies.filter((e) => e.kind === 'wolf').length)}${row('Defences', defended(s) ? 'Ready' : 'None yet')}${row('Ready towers', all(s).filter((b) => book[b.type].range && b.active).length)}${row('Next fleet', fleet(s))}${row('Next dragon', s.nextDragon != null ? Math.max(1, Math.ceil((s.nextDragon - s.time) / rules.year)) + ' years' : rules.danger[s.mode] ? `After ${s.mode === 'Vintar' ? 40 : 70} residents` : 'None')}${row('Yearly upkeep', yearlyUpkeep(s) + ' gold')}<p>Raiders only come once your settlement has <b>${rules.threatAt} residents</b> (peak) and you have raised real defences — an Archer Tower, Barracks, Archer School, Ballista or Greek Fire Tower — and you always get a ${rules.raidNotice}-second fleet warning. Staff towers and train guards at a barracks. Raiders attack homes, ogres breach defenses and flying drakes target granaries. Burning buildings can be saved: villagers carry water from a nearby Well, or run to the sea if there is none. Wolves live in packs in the forests; villagers fight back and can survive, and every wolf killed by a tower, guard or archer yields meat.</p>${s.enemies.map((e) => btn('locate:' + e.i, `${icon('Crosshair')} ${e.kind} · ${Math.ceil(e.hp)} / ${foes[e.kind].hp}`)).join('')}${btn('group:Defense', icon('Shield') + ' Build defenses')}`,
       )
     case 'log':
       return frame('Chronicle', s.log.map((l) => `<p><b>Day ${day(l)}</b> · ${l.text}</p>`).join(''))
@@ -659,7 +659,7 @@ export function renderUI(s, u, v) {
     taxes = hasTreasury(s),
     goal = objective(s),
     raids = rules.danger[s.mode] && (s.peak || 0) >= rules.threatAt,
-    invaders = s.enemies.length,
+    invaders = s.enemies.filter((e) => e.kind !== 'wolf').length,
     warn = invaders || (raids && parseInt(fleet(s)) <= 45),
     issue = townIssue(s),
     goldCap = built.reduce((n, b) => n + (ready(b) && (!book[b.type].accepts || book[b.type].accepts.includes('gold')) ? capacity(b) : 0), 0)
@@ -852,8 +852,10 @@ function drawMap(s, v) {
       : { tree: '#326944', grass: '#84ab59', cliff: '#55524d', rival: hiddenRival ? '#84ab59' : '#bc6aad', shoal: '#8ad6d6' }[t.kind] || '#d6c4a1'
     ctx.fillRect(px, pz, Math.ceil(k), Math.ceil(k))
   })
-  ctx.fillStyle = '#f03425'
-  for (const e of s.enemies) ctx.fillRect(X(e.i) * k - 2, Z(e.i) * k - 2, 7, 7)
+  for (const e of s.enemies) {
+    ctx.fillStyle = e.kind === 'wolf' ? '#8a5a2b' : '#f03425'
+    ctx.fillRect(X(e.i) * k - 2, Z(e.i) * k - 2, 7, 7)
+  }
   ctx.save()
   ctx.translate(v.focus.x * k + k / 2, v.focus.z * k + k / 2)
   ctx.rotate(-v.angle)

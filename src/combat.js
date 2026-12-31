@@ -72,13 +72,62 @@ function strike(s, e, b) {
     remove(s, b, true)
   }
 }
-function invade(s, e, dt) {
+function invade(s, e, dt, prey = null) {
   if (e.delay > 0) {
     e.delay -= dt
     return
   }
   const d = foes[e.kind]
   e.cool -= dt
+  if (e.kind === 'wolf') {
+    // Wolves live in packs. They roam around their forest den, chase villagers together and bite anyone
+    // they catch. A villager who is bitten fights back and can kill the wolf, or die to the pack.
+    const den = e.den ?? e.i
+    if (prey && (prey.hp <= 0 || prey.insideHome || distance(den, prey.i) > 16)) prey = null
+    if (prey) {
+      if (distance(e.i, prey.i) <= 1.45) {
+        e.path = null
+        e.step = 0
+        if (e.cool <= 0) {
+          e.cool = d.period
+          prey.hp -= d.hit
+          // Humans fight back: each bitten villager strikes the wolf that holds them.
+          if (s.time >= (prey.fightCool || 0)) {
+            prey.fightCool = s.time + 1.1
+            e.hp -= 6 + random(s) * 5
+          }
+        }
+        return
+      }
+      if (e.chase !== prey.id || e.rev !== s.revision || !e.path?.length || s.time >= (e.repathAt || 0)) {
+        e.chase = prey.id
+        e.rev = s.revision
+        e.repathAt = s.time + 1.5
+        const path = route(s, e.i, [prey.i], true)
+        e.path = path?.length ? path : null
+      }
+      if (e.path?.length) {
+        e.step += dt * d.speed * 0.95
+        if (e.step >= 1) {
+          e.i = e.path.shift()
+          e.step -= 1
+        }
+      }
+      return
+    }
+    if (!e.path?.length) {
+      const around = neighbors(e.i).filter((j) => passable(s, j) && distance(j, den) <= 5)
+      if (around.length) e.path = [around[Math.floor(random(s) * around.length)]]
+    }
+    if (e.path?.length) {
+      e.step += dt * d.speed * 0.4
+      if (e.step >= 1) {
+        e.i = e.path.shift()
+        e.step -= 1
+      }
+    }
+    return
+  }
   const fly = e.kind === 'drake'
   const victim = s.people.find((p) => distance(e.i, p.i) < 1.2 && p.hp > 0)
   if (victim && !fly && e.cool <= 0) {
@@ -211,8 +260,21 @@ export function combat(s, dt) {
         p.status = 'In combat'
       }
     }
-  for (const e of s.enemies) if (e.hp > 0) invade(s, e, dt)
-  const hadInvaders = s.enemies.length > 0
+  // Wolf packs hunt together: a villager close to any wolf of a pack draws the whole pack after them.
+  const packPrey = new Map()
+  for (const e of s.enemies) {
+    if (e.kind !== 'wolf' || e.hp <= 0 || e.delay > 0) continue
+    const den = e.den ?? e.i,
+      near = s.people
+        .filter((p) => p.hp > 0 && !p.insideHome && distance(e.i, p.i) <= 6 && distance(den, p.i) <= 16)
+        .sort((a, b) => distance(e.i, a.i) - distance(e.i, b.i))[0]
+    if (near) {
+      const d = distance(e.i, near.i)
+      if (!packPrey.has(e.pack) || d < packPrey.get(e.pack).d) packPrey.set(e.pack, { p: near, d })
+    }
+  }
+  for (const e of s.enemies) if (e.hp > 0) invade(s, e, dt, packPrey.get(e.pack)?.p ?? null)
+  const hadInvaders = s.enemies.some((e) => e.kind !== 'wolf')
   // Kills: stolen gold comes back with a dead looter, a dragon killed on land drops dragon pork,
   // and slaying a dragon or an ogre unlocks its achievement.
   for (const e of s.enemies)
@@ -228,6 +290,9 @@ export function combat(s, dt) {
         deposit(s, 'meat', 20)
         log(s, 'The dragon is slain! Its carcass yields dragon pork, and the peasants celebrate.')
         award(s, 'dragonslayer')
+      } else if (e.kind === 'wolf') {
+        deposit(s, 'meat', foes.wolf.meat || 4)
+        log(s, 'A wolf is slain. Its carcass yields meat.')
       } else if (e.kind === 'ogre') {
         s.mood = s.mood || {}
         s.mood.routUntil = s.time + rules.year
@@ -235,5 +300,5 @@ export function combat(s, dt) {
       }
     }
   s.enemies = s.enemies.filter((e) => e.hp > 0)
-  if (hadInvaders && !s.enemies.length) log(s, 'The coast is clear. The defenders held!')
+  if (hadInvaders && !s.enemies.some((e) => e.kind !== 'wolf')) log(s, 'The coast is clear. The defenders held!')
 }

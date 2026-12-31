@@ -103,8 +103,12 @@ export function advisors(s) {
   if (n > 50 && s.wants?.tavern) city.push('Taverns are too crowded, try building more.')
   if (!city.length) city.push('The town is calm, sire. A road here and a house there will do.')
 
-  const army = []
-  if (s.enemies?.length) army.push(`${s.enemies.length} invader${s.enemies.length === 1 ? '' : 's'} are in the kingdom, sire!`)
+  const army = [],
+    foesHere = s.enemies || [],
+    invaders = foesHere.filter((e) => e.kind !== 'wolf').length,
+    wolves = foesHere.filter((e) => e.kind === 'wolf').length
+  if (invaders) army.push(`${invaders} invader${invaders === 1 ? '' : 's'} are in the kingdom, sire!`)
+  if (wolves) army.push(`${wolves} wolf${wolves === 1 ? '' : 's'} hunt in the woods near the keep, sire.`)
   if (s.nextRaid != null) army.push(`Vikings are approaching, sire. Landing in ${Math.max(0, Math.ceil(s.nextRaid - s.time))} seconds.`)
   if (s.dragonSeen != null && s.nextDragon != null) army.push(`A dragon was sighted, sire. Expect its return in about ${Math.max(1, Math.ceil((s.nextDragon - s.time) / rules.year))} years.`)
   if ((s.peak || 0) >= 40 && s.dragonSeen == null && rules.danger[s.mode]) army.push('Scouts speak of a dragon in the hills, sire. Build Archer or Ballista Towers on tall walls.')

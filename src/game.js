@@ -17,7 +17,7 @@ import {
   hasTreasury,
 } from './town.js'
 import { index, random, distance, cells, neighbors, N, X, Z, SHOAL_MAX } from './world.js'
-import { rules, book, modeName, food } from './catalog.js'
+import { rules, book, modeName, food, foes } from './catalog.js'
 import { combat, raid } from './combat.js'
 import { council } from './council.js'
 import { route } from './routes.js'
@@ -99,6 +99,33 @@ function choosePort(s, r) {
   )
   r.port = coast.find((i) => route(s, i, [s.capital], true)) ?? null
 }
+// Wolf packs live in forest dens 16-34 tiles from the Keep. Each pack has its own den and hunts together.
+export function spawnWolves(s, packs = 2, per = 4) {
+  const spots = []
+  for (let i = 0; i < s.tiles.length; i++) {
+    const t = s.tiles[i]
+    if (t.kind !== 'tree' || t.b) continue
+    const d = distance(i, s.capital)
+    if (d < 16 || d > 34) continue
+    if (!neighbors(i).some((j) => passable(s, j))) continue
+    if (route(s, i, [s.capital], true) == null) continue
+    spots.push(i)
+  }
+  const dens = []
+  for (let k = 0; k < packs && spots.length; k++) {
+    const pool = spots.filter((i) => dens.every((d) => distance(i, d) > 12))
+    if (!pool.length) break
+    const den = pool[Math.floor(random(s) * pool.length)]
+    dens.push(den)
+    const pack = (s.nextPack = (s.nextPack || 0) + 1),
+      near = neighbors(den).filter((j) => passable(s, j))
+    for (let n = 0; n < per; n++) {
+      const at = near.length ? near[n % near.length] : den
+      s.enemies.push({ id: s.next++, kind: 'wolf', pack, i: at, den, hp: foes.wolf.hp, step: 0, cool: 0, delay: n * 0.4, war: false })
+    }
+  }
+  return dens.length
+}
 export function found(s, i, rot = 0) {
   if (!s.founding) return false
   const keep = place(s, 'keep', i, rot)
@@ -127,6 +154,7 @@ export function found(s, i, rot = 0) {
   assign(s)
   // The rival kingdoms claim the other three large islands that you did not choose.
   placeRival(s)
+  spawnWolves(s)
   log(s, 'Landfall! Your Keep is under construction. Lay a road and build hovels for your people.')
   return true
 }
@@ -379,8 +407,14 @@ export function restore(text) {
       else if (b.type === 'cottage' && (b.area?.length === 1 || (!b.area && !s.corpses))) b.type = 'hovel'
     }
     s.mode = modeName(s.mode)
-    // Old saves may hold wolves: they are no longer part of the game.
-    if (Array.isArray(s.enemies)) s.enemies = s.enemies.filter((e) => e.kind !== 'wolf')
+    // Old saves may hold wolves from an earlier version: keep them and fill in the pack fields.
+    if (Array.isArray(s.enemies))
+      for (const e of s.enemies)
+        if (e.kind === 'wolf') {
+          e.den ??= e.i
+          e.pack ??= e.id ?? 0
+        }
+    // Wolf marker tiles from the very first version become plain grass.
     for (const t of s.tiles)
       if (t.kind === 'wolf') {
         t.kind = 'grass'

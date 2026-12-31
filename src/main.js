@@ -142,7 +142,7 @@ function show(panel, id) {
 // Clicking the town-issue alarm tries to help: start placing the cure (clinic/hospital, tavern, chapel…)
 // or clear a blocked path by removing nearby walls / cancelling an unreachable site for free.
 function fixTownIssue() {
-  if (s.enemies.length) {
+  if (s.enemies.some((e) => e.kind !== 'wolf')) {
     show('military')
     return
   }
