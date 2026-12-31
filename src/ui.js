@@ -1,5 +1,5 @@
 import { icon, pic, crest } from './icons.js'
-import { rules, goods, groups, book, amounts, describe, foes, fleetPeriod, familyOf } from './catalog.js'
+import { rules, goods, groups, book, amounts, describe, foes, fleetPeriod, familyOf, DEFAULT_KINGDOM } from './catalog.js'
 import { X, Z, N, distance, isWater, WATER_FRESH, WATER_DEEP } from './world.js'
 import { all, stock, ready, capacity, count, stores, size, hasTreasury, hasBuilding, soil, soilName, reach, revealMap, costOf } from './town.js'
 import { meals, beds, enlisted, variety, crewMax, crewTarget, sectorInfo, workforce, pantryMeals, pantryTotal, pantryCap, pantryFood, blockedReport } from './people.js'
@@ -10,6 +10,8 @@ import { WITCH_SPELLS, WITCH_REQUESTS, WITCH_TRUST } from './game.js'
 import { research, hasResearch, achievements, advisors, feastCost, yearlyUpkeep, moodJoy, annualTax, taxPenalty } from './kingdom.js'
 
 const $ = (id) => document.getElementById(id)
+// Escape a kingdom name for HTML text and input values.
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 // A home has clean water when a Well (5 tiles), Fountain (8) or Large Fountain (12) covers it.
 export const waterAt = (s, home) =>
   !!home &&
@@ -239,11 +241,11 @@ function panel(s, u, t) {
       const taxes = hasTreasury(s)
       return frame(
         'Town council',
-        `${row('Residents', `${n} / ${beds(s)} beds`)}${row('Children', s.people.filter((p) => p.baby).length)}${row('Visitors looking around', (s.guests || []).reduce((a, g) => a + g.n, 0))}${row('Homes without water', all(s).filter((b) => ready(b) && book[b.type].beds && b.residents > 0 && !waterAt(s, b)).length)}${row('Idle workers', free)}${btn('jobs', icon('Hammer') + ' Job priority · J')}${btn('advisors', icon('BookOpen') + ' Advisors')}${btn('achievements', icon('Crown') + ' Achievements')}${row('Happiness', s.joy + '%')}${row('Health', Math.round(s.people.reduce((a, p) => a + p.hp, 0) / Math.max(n, 1)) + '%')}${row('Sick', s.people.filter((p) => p.sick).length)}${row('Awaiting burial', s.corpses?.length || 0)}${row('Tax per day', taxes ? Math.round(annualTax(s) / 12) + ' gold' : 'Build throne room')}${row('Yearly upkeep', yearlyUpkeep(s) + ' gold')}<div class="line">Tax rate <div>${btn('tax:-5', '−', 'Lower taxes', 'tiny', !taxes || !s.tax)} <b>${s.tax}%</b> ${btn('tax:5', '+', 'Raise taxes', 'tiny', !taxes || s.tax >= (rules.taxMax || 40))}</div></div><p>Taxes come from each home: Hovel 1.25, Cottage 2.5 and Manor 6.25 gold per 5% a year. Unhappiness: 5% −3, 10% −7, 15% −12, 20% −18, 25% −30, 30% −40. At ${s.tax}% taxes cost <b>−${taxPenalty(s.tax)}</b> happiness.</p><h3>What affects happiness</h3>${(() => {
+        `${row('Residents', `${n} / ${beds(s)} beds`)}${row('Children', s.people.filter((p) => p.baby).length)}${row('Visitors looking around', (s.guests || []).reduce((a, g) => a + g.n, 0))}${row('Homes without water', all(s).filter((b) => ready(b) && book[b.type].beds && b.residents > 0 && !waterAt(s, b)).length)}${row('Idle workers', free)}${btn('jobs', icon('Hammer') + ' Job priority · J')}${btn('advisors', icon('BookOpen') + ' Advisors')}${btn('achievements', icon('Crown') + ' Achievements')}${btn('rename', icon('Crown') + ' Rename kingdom')}${row('Happiness', s.joy + '%')}${row('Health', Math.round(s.people.reduce((a, p) => a + p.hp, 0) / Math.max(n, 1)) + '%')}${row('Sick', s.people.filter((p) => p.sick).length)}${row('Awaiting burial', s.corpses?.length || 0)}${row('Tax per day', taxes ? Math.round(annualTax(s) / 12) + ' gold' : 'Build throne room')}${row('Yearly upkeep', yearlyUpkeep(s) + ' gold')}<div class="line">Tax rate <div>${btn('tax:-5', '−', 'Lower taxes', 'tiny', !taxes || !s.tax)} <b>${s.tax}%</b> ${btn('tax:5', '+', 'Raise taxes', 'tiny', !taxes || s.tax >= rules.taxMax)}</div></div><p>Taxes come from each home: Hovel 1.25, Cottage 2.5 and Manor 6.25 gold per 5% a year, from 0% up to ${rules.taxMax}%. Unhappiness: 5% −3, 10% −7, 15% −12, 20% −18, 25% −30, 30% −40, 35% −50, 40% −60, 45% −70, 50% −80. At ${s.tax}% taxes cost <b>−${taxPenalty(s.tax)}</b> happiness.</p><h3>What affects happiness</h3>${(() => {
           const jw = s.joyWhy || {}
           const names = [
             ['Base mood', 'base'], ['Taxes', 'tax'], ['Services', 'services'], ['Neighborhood', 'neighborhood'],
-            ['Waterfront homes (next to water)', 'waterfront'],
+            ['Waterfront homes (next to water or a moat)', 'waterfront'],
             ['Festivals (stacked)', 'festival'], ['Food variety', 'diet'], ['Hunger', 'hunger'], ['Unmet demands', 'demands'],
             ['Housing quality', 'housing'], ['No charcoal for heating (Cottage −8, Manor −16)', 'fuel'], ['Fine rugs', 'rugs'],
             ['Dragon news (worried −15, slain +20, driven off +10, attack −25)', 'events'],
@@ -553,9 +555,10 @@ function panel(s, u, t) {
 }
 function modal(s, u) {
   const back = btn(u.back || 'menu', 'Back')
-  const kingdom = (s.kingdom || 'Aldermere').replace(/[<>&]/g, '')
+  const name = s.kingdom || DEFAULT_KINGDOM,
+    kingdom = esc(name)
   const saved = u.back === 'mainmenu' ? (() => { try { return !!localStorage.getItem(slot) } catch { return false } })() : false
-  const cfg = u.newGame || { name: 'Aldermere', mode: 'Summon', woods: 1, seed: '' }
+  const cfg = u.newGame || { name: DEFAULT_KINGDOM, mode: 'Summon', woods: 1, seed: '' }
   switch (u.modal) {
     case 'mainmenu':
       return (
@@ -569,9 +572,11 @@ function modal(s, u) {
         `</div>`
       )
     case 'menu':
-      return `<div class="menutitle">${crest}<h1>${kingdom}</h1><small>${s.mode} · Day ${day(s)} · Seed ${s.initialSeed}</small></div>${s.lost ? `<p>${s.lost}</p>` : btn('resume', icon('Play') + ' Resume', '', 'primary') + btn('save', icon('Save') + ' Save kingdom')}${btn('rename', icon('Crown') + ' Rename empire')}${btn('load', icon('FolderOpen') + ' Load saved kingdom')}${btn('new', icon('Flag') + ' New kingdom')}${btn('settings', icon('Settings') + ' Settings')}${btn('guide', icon('BookOpen') + ' Field guide')}`
+      return `<div class="menutitle">${crest}<h1>${kingdom}</h1><small>${s.mode} · Day ${day(s)} · Seed ${s.initialSeed}</small></div>${s.lost ? `<p>${s.lost}</p>` : btn('resume', icon('Play') + ' Resume', '', 'primary') + btn('save', icon('Save') + ' Save kingdom')}${btn('rename', icon('Crown') + ' Rename kingdom')}${btn('load', icon('FolderOpen') + ' Load saved kingdom')}${btn('new', icon('Flag') + ' New kingdom')}${btn('settings', icon('Settings') + ' Settings')}${btn('guide', icon('BookOpen') + ' Field guide')}`
     case 'new':
-      return `<div class="newgame-head"><h2>New Game</h2><p>Name your empire and choose how dangerous the coast will be. Next, explore a real archipelago and place your Keep on the island you like best.</p></div><label>Empire name<input id="kingdom" type="text" maxlength="24" value="${String(cfg.name).replace(/"/g, '&quot;')}" placeholder="Aldermere"></label><label>Difficulty<select id="mode"><option ${cfg.mode === 'Paxlon' ? 'selected' : ''}>Paxlon</option><option ${cfg.mode === 'Summon' ? 'selected' : ''}>Summon</option><option ${cfg.mode === 'Vintar' ? 'selected' : ''}>Vintar</option></select></label><p class="tiny-help">Paxlon has no scheduled raids. Summon is the standard experience. Vintar brings larger fleets sooner.</p><label>Land character<select id="woods"><option value="1" ${cfg.woods == 1 ? 'selected' : ''}>Mixed groves</option><option value="1.55" ${cfg.woods == 1.55 ? 'selected' : ''}>Dense forest</option><option value="0.6" ${cfg.woods == 0.6 ? 'selected' : ''}>Open country</option></select></label><label>World seed <small>(optional — leave blank for a random map)</small><input id="worldseed" type="number" min="1" max="999999" value="${cfg.seed || ''}" placeholder="Random"></label><p class="newgame-note">You begin with <b>five settlers</b>, an unfinished <b>Keep</b>, and landing supplies. You must build hovels, roads, farms and everything else yourself.</p>${btn('startworld', icon('Compass') + ' Explore the islands →', '', 'primary')}${back}`
+      return `<div class="newgame-head"><h2>New Game</h2><p>Name your kingdom and choose how dangerous the coast will be.</p></div><label>Kingdom name<span class="namerow"><input id="kingdom" type="text" maxlength="24" value="${esc(cfg.name)}" placeholder="${DEFAULT_KINGDOM}"><button type="button" data-act="newrandom" title="Roll another random name">${icon('RotateCw')} Random name</button></span></label><p class="tiny-help">Edit the name (up to 24 letters), roll another, or leave it blank for a random name.</p><label>Difficulty<select id="mode"><option ${cfg.mode === 'Paxlon' ? 'selected' : ''}>Paxlon</option><option ${cfg.mode === 'Summon' ? 'selected' : ''}>Summon</option><option ${cfg.mode === 'Vintar' ? 'selected' : ''}>Vintar</option></select></label><p class="tiny-help">Paxlon has no scheduled raids. Summon is the standard experience. Vintar brings larger fleets sooner.</p><label>Land character<select id="woods"><option value="1" ${cfg.woods == 1 ? 'selected' : ''}>Mixed groves</option><option value="1.55" ${cfg.woods == 1.55 ? 'selected' : ''}>Dense forest</option><option value="0.6" ${cfg.woods == 0.6 ? 'selected' : ''}>Open country</option></select></label><label>World seed <small>(optional — leave blank for a random map)</small><input id="worldseed" type="number" min="1" max="999999" value="${cfg.seed || ''}" placeholder="Random"></label><p class="newgame-note">You begin with <b>five settlers</b>, an unfinished <b>Keep</b>, and landing supplies. You must build hovels, roads, farms and everything else yourself.</p>${btn('startworld', icon('Compass') + ' Explore the islands →', '', 'primary')}${back}`
+    case 'rename':
+      return `<div class="newgame-head"><h2>Rename kingdom</h2><p>Edit the name of your kingdom. It can be up to 24 letters and appears on your banner, in the menu and in messages.</p></div><label>Kingdom name<input id="rename-name" type="text" maxlength="24" value="${esc(name)}" placeholder="${DEFAULT_KINGDOM}"></label><p class="tiny-help">Type a new name, roll a random one, or save it as it is. Leave it blank to use a random name.</p>${btn('namesave', icon('Save') + ' Save name', '', 'primary')}${btn('namerandom', icon('RotateCw') + ' Random name')}${u.back === 'menu' ? back : btn('cancel', 'Cancel')}`
     case 'settings':
       return `<h2>Settings</h2>${btn('sound', 'Sound effects · ' + (u.sound ? 'On' : 'Off'))}${btn('cycle', 'Day & night · ' + (u.cycle ? 'On' : 'Off'))}${btn('shadows', 'Shadows · ' + (u.shadows ? 'On' : 'Off'))}${back}`
     case 'remove':
@@ -675,8 +680,8 @@ export function renderUI(s, u, v) {
     n = s.people.length,
     season = ['Spring', 'Summer', 'Autumn', 'Winter'][Math.floor(s.time / rules.season) % 4],
     year = Math.floor(s.time / (rules.season * 4)) + 1
-  const kingdom = (s.kingdom || 'Aldermere').replace(/[<>&]/g, '')
-  document.title = `${kingdom} · Kingdoms`
+  const kingdom = esc(s.kingdom || DEFAULT_KINGDOM)
+  document.title = `${s.kingdom || DEFAULT_KINGDOM} · Kingdoms`
   const bedsN = beds(s),
     free = s.people.filter((p) => !p.job && !enlisted(p) && !p.baby).length,
     health = n ? Math.round(s.people.reduce((a, p) => a + p.hp, 0) / n) : 0,
@@ -808,8 +813,9 @@ export function renderUI(s, u, v) {
       : '',
   )
   if (u.choosing) {
-    const pn = $('place-name')
-    if (pn && pn.textContent !== (s.kingdom || 'Aldermere')) pn.textContent = s.kingdom || 'Aldermere'
+    const pn = $('place-name'),
+      want = s.kingdom || DEFAULT_KINGDOM
+    if (pn && pn.textContent !== want) pn.textContent = want
     replace('placehint', `<span class="${u.reason ? 'bad' : ''}">${u.reason || 'Click an open patch of land to build your Keep here.'}</span>`)
   }
   const modalEl = $('modal')
@@ -817,7 +823,7 @@ export function renderUI(s, u, v) {
   $('veil').hidden = !u.modal
   $('veil').classList.toggle('title', u.modal === 'mainmenu')
   // Keep live form fields from being rebuilt by the HUD ticker while the player is typing.
-  const keepModal = u.modal === 'new' && $('kingdom')
+  const keepModal = (u.modal === 'new' && $('kingdom')) || (u.modal === 'rename' && $('rename-name'))
   if (!keepModal) replace('modal', modal(s, u))
   drawMap(s, v)
 }

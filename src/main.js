@@ -5,7 +5,7 @@ import * as T from 'three'
 import { view, tileY } from './view.js'
 import { scenery, preview } from './models.js'
 import { game, step, restore, diplomacy, found, merchant, witchAct, WITCH_SPELLS } from './game.js'
-import { book, rules, amounts } from './catalog.js'
+import { book, rules, amounts, kingdomName, DEFAULT_KINGDOM } from './catalog.js'
 import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach, all, ready, passable } from './town.js'
 import { assign, recruit, adjustSector, adjustCrew, autofillJobs, freeStuck, blockedReport } from './people.js'
 import { celebrate, council } from './council.js'
@@ -283,6 +283,15 @@ function startLanding(name, site) {
   el.classList.add('active')
   u.speed = 0
 }
+// Open the New Game form. A fresh start rolls a random kingdom name that the player can edit;
+// coming back from the island picker keeps what was typed.
+function openNewGame(fresh = true) {
+  const prev = u.newGame
+  u.newGame = fresh
+    ? { mode: prev?.mode || 'Summon', woods: prev?.woods || 1, seed: '', name: kingdomName() }
+    : { mode: prev?.mode || 'Summon', woods: prev?.woods || 1, seed: prev?.seed || '', name: prev?.name || kingdomName() }
+  u.modal = 'new'
+}
 function action(cmd) {
   const parts = cmd.split(':'),
     a = parts[0],
@@ -334,7 +343,7 @@ function action(cmd) {
     case 'newgame':
       stopChoosing()
       u.back = 'mainmenu'
-      u.modal = 'new'
+      openNewGame()
       break
     case 'menu':
       stopChoosing()
@@ -342,10 +351,19 @@ function action(cmd) {
       u.modal = 'menu'
       break
     case 'backsetup':
-    case 'new':
       stopChoosing()
-      if (u.modal === 'menu') u.back = 'menu'
-      u.modal = 'new'
+      openNewGame(false)
+      break
+    case 'new':
+      // Esc in the island picker goes back to setup with the typed name; "New kingdom" from the menu rolls a random name.
+      if (u.choosing) {
+        stopChoosing()
+        openNewGame(false)
+      } else {
+        stopChoosing()
+        if (u.modal === 'menu') u.back = 'menu'
+        openNewGame()
+      }
       break
     case 'settings':
       if (u.modal === 'menu') u.back = 'menu'
@@ -401,7 +419,7 @@ function action(cmd) {
       v.renderer.shadowMap.enabled = u.shadows
       break
     case 'startworld': {
-      const name = ($('kingdom')?.value || 'Aldermere').trim().slice(0, 24) || 'Aldermere'
+      const name = ($('kingdom')?.value || '').trim().slice(0, 24) || kingdomName()
       const mode = $('mode')?.value || 'Summon', woods = +$('woods')?.value || 1
       const raw = Number($('worldseed')?.value || 0)
       if (raw && (!Number.isInteger(raw) || raw < 1 || raw > 999999)) { notice('World seed must be 1–999999, or leave it blank.'); break }
@@ -414,13 +432,36 @@ function action(cmd) {
       break
     }
     case 'rename': {
-      const name = typeof prompt === 'function' ? prompt('Name your empire', s.kingdom || 'Aldermere') : null
-      const clean = name == null ? '' : String(name).trim().slice(0, 24)
-      if (clean) {
-        s.kingdom = clean
-        notice(`Your empire is now called ${clean}.`)
+      // Open the rename dialog with the current name in an editable field (works in game and from the menu).
+      u.back = u.modal === 'menu' ? 'menu' : ''
+      u.modal = 'rename'
+      setTimeout(() => {
+        const el = $('rename-name')
+        if (el) {
+          el.focus()
+          el.select()
+        }
+      }, 60)
+      break
+    }
+    case 'namesave': {
+      // Save the edited name; a blank field falls back to a freshly rolled random name.
+      const typed = ($('rename-name')?.value || '').trim().slice(0, 24),
+        clean = typed || kingdomName()
+      s.kingdom = clean
+      notice(`Your kingdom is now called ${clean}.`)
+      u.modal = u.back || ''
+      break
+    }
+    case 'namerandom':
+    case 'newrandom': {
+      const el = $(a === 'namerandom' ? 'rename-name' : 'kingdom'),
+        fresh = kingdomName()
+      if (el) {
+        el.value = fresh
+        el.focus()
       }
-      u.modal = ''
+      if (a === 'newrandom' && u.newGame) u.newGame.name = fresh
       break
     }
     case 'hideGoal':
@@ -469,7 +510,7 @@ function action(cmd) {
     case 'tax':
       if (!hasTreasury(s)) notice('Build a Treasure Room before collecting taxes.')
       else {
-        s.tax = Math.min(rules.taxMax || 40, Math.max(0, s.tax + Number(val)))
+        s.tax = Math.min(rules.taxMax, Math.max(0, s.tax + Number(val)))
         // Taxes lower happiness by the wiki table: recompute mood right away so the effect is visible.
         council(s)
       }
@@ -563,6 +604,18 @@ $('ui').onclick = (e) => {
     ping()
   }
 }
+// Enter confirms the rename dialog and the New Game form, so names can be typed and saved by keyboard.
+$('ui').onkeydown = (e) => {
+  if (e.key !== 'Enter') return
+  const id = e.target?.id
+  if (id === 'rename-name') {
+    e.preventDefault()
+    action('namesave')
+  } else if (id === 'kingdom' && u.modal === 'new') {
+    e.preventDefault()
+    action('startworld')
+  }
+}
 $('mapbtn').onclick = (e) => {
   const r = $('mini').getBoundingClientRect(),
     i = index(
@@ -588,7 +641,7 @@ function click(e) {
         stopChoosing()
         close()
         dirty = true
-        startLanding(s.kingdom || 'Aldermere', s.capital)
+        startLanding(s.kingdom || DEFAULT_KINGDOM, s.capital)
       }
       return
     }
@@ -769,6 +822,7 @@ window.onkeydown = (e) => {
       if (u.modal === 'mainmenu') return
       if (u.modal === 'menu') action('resume')
       else if (['new', 'settings', 'load', 'overwrite'].includes(u.modal)) action(u.back || 'menu')
+      else if (u.modal === 'rename') action(u.back === 'menu' ? 'menu' : 'cancel')
       else action('cancel')
     } else if (u.panel || u.group || (u.type && !s.founding)) close()
     else action('menu')

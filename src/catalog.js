@@ -28,7 +28,7 @@ export const rules = {
   masterAt: 2160, // three years at the same crop job makes a master farmer or orchardist
   fetchRadius: 30, // heads of household fetch food only from stores within 30 tiles of their home
   flood: 0.25, // heavy rain can wash out the crop of a farm within 2 tiles of water
-  taxMax: 40,
+  taxMax: 50,
   shoalRegen: 0.6,
   threatAt: 100,
   raidGrace: 120,
@@ -53,9 +53,18 @@ export const foes = {
 }
 export const goods = ['wood', 'stone', ...food, 'pigs', 'coal', 'iron', 'tools', 'armaments', 'gold']
 // Taxes lower happiness by a fixed table (wiki): 5% -3, 10% -7, 15% -12, 20% -18, 25% -30, 30% -40.
-export const taxPenaltyTable = [0, 3, 7, 12, 18, 30, 40, 50, 60, 70]
+export const taxPenaltyTable = [0, 3, 7, 12, 18, 30, 40, 50, 60, 70, 80]
 export const groups = ['Village', 'Food', 'Industry', 'Civic', 'Defense', 'Castle', 'Town', 'Advanced', 'Maritime', 'Dragon', 'Parks']
 export const modeName = (mode) => ({ Calm: 'Paxlon', Frontier: 'Summon', Siege: 'Vintar' })[mode] ?? mode
+// Kingdom names: a new game offers a random name built from a first and a second part (Aldermere, Briarwick,
+// Thornhollow…). The player can type any name of up to 24 letters instead, roll another, or rename later.
+export const DEFAULT_KINGDOM = 'Aldermere'
+const NAME_FIRST = ['Alder', 'Ash', 'Briar', 'Cinder', 'Dun', 'Elder', 'Fair', 'Glen', 'Gold', 'Grey', 'Harrow', 'Hearth', 'High', 'Iron', 'Kings', 'Lark', 'Moss', 'Oak', 'Raven', 'River', 'Rook', 'Silver', 'Stone', 'Storm', 'Thorn', 'Vale', 'West', 'Wind', 'Wolf', 'Wyn'],
+  NAME_LAST = ['mere', 'ford', 'wick', 'holm', 'crest', 'hollow', 'vale', 'reach', 'fall', 'brook', 'moor', 'stead', 'haven', 'gate', 'ridge', 'field', 'wood', 'march', 'port', 'bury', 'ton', 'shire', 'well', 'dale']
+export function kingdomName(rand = Math.random) {
+  const pick = (list) => list[Math.min(list.length - 1, Math.max(0, Math.floor(rand() * list.length)))]
+  return pick(NAME_FIRST) + pick(NAME_LAST)
+}
 export const fleetPeriod = (mode) =>
   rules.danger[mode] ? Math.floor(rules.raid / Math.max(1, rules.danger[mode])) : Infinity
 export const book = {}
@@ -110,7 +119,7 @@ add('barracks', 'Barracks', 4, 23, 35, 100, 16, { jobs: 0, gold: 50, hp: 300, re
 more('archery', 'Archer School', 'Castle', 23, { wood: 125, stone: 40, gold: 125 }, 16, { jobs: 2, requires: 'chamber', hp: 280, info: 'Trains mobile archer detachments. Needs a working instructor.' })
 more('chamber', 'Chamber of War', 'Castle', 13, { wood: 25, stone: 75, gold: 75 }, 14, { jobs: 2, requires: 'throne', hp: 330, info: 'Unlocks Ballista, Barracks, Archer School, Siege Workshop and Greek Fire.' })
 more('siege', 'Siege Workshop', 'Castle', 23, { wood: 45, stone: 75, gold: 50 }, 14, { jobs: 2, requires: 'chamber', approx: true, note: 'Cost, workers and footprint approximate: wiki page unavailable.', hp: 260, info: 'Builds catapult crews for siege work (Kingdoms abstract workshop).' })
-more('moat', 'Moat', 'Castle', 11, { gold: 25 }, 2, { pass: false, requires: 'chamber', hp: 70, info: 'Fresh-water ditch. Slows enemies and supplies nearby wells and fountains.' })
+more('moat', 'Moat', 'Castle', 11, { gold: 25 }, 2, { pass: false, requires: 'chamber', hp: 70, info: 'Fresh-water ditch. Slows enemies and supplies nearby wells and fountains. Each home it touches, even diagonally, gets +5 happiness like open water.' })
 add('throne', 'Treasure Room', 3, 11, 10, 40, 10, { taxes: true, store: 1000, accepts: ['gold'], jobs: 0, hp: 200, info: 'Enables taxation and stores 1,000 gold. Additional rooms raise capacity.' })
 more('bigtreasure', 'Large Treasure Room', 'Castle', 21, { wood: 20, stone: 70, gold: 20 }, 12, { taxes: true, store: 2200, accepts: ['gold'], approx: true, note: 'Cost approximated from the 2023 update; capacity inferred.', hp: 330, info: 'Holds more than two Treasure Rooms. Enables taxation.' })
 more('greathall', 'Great Hall', 'Castle', 23, { wood: 35, stone: 150 }, 18, { jobs: 3, feast: true, radius: 12, hp: 420, info: 'Host a Great Feast: it costs wheat and apples scaled to the population and gives +20 morale to homes within 12 tiles for two days.' })
@@ -143,8 +152,8 @@ add('quarry', 'Quarry', 2, 11, 15, 0, 7, { jobs: 4, source: 'rock', out: { stone
 more('bigquarry', 'Large Quarry', 'Industry', 33, { wood: 35, stone: 20, gold: 30 }, 16, { jobs: 2, source: 'rock', out: { stone: 12 }, cycle: 9, radius: 7, store: 180, accepts: ['stone'], adjBonus: { per: 2, max: 6 }, approx: true, note: 'Cost/workers approximate. Footprint and placement from 2023 notes.', hp: 190, info: 'Large quarry producing more stone than three small Quarries. Each extra stone tile touching it adds +2 stone per batch (up to +6).' })
 add('mine', 'Iron Mine', 2, 11, 25, 5, 8, { jobs: 1, gold: 25, source: 'ore', out: { iron: 3 }, cycle: 10, radius: 5, store: 27, accepts: ['iron'], info: 'Mines iron beside rust-coloured ore. Stores 27 iron.' })
 more('bigmine', 'Large Iron Mine', 'Industry', 33, { wood: 35, stone: 20, gold: 45 }, 16, { jobs: 2, source: 'ore', out: { iron: 9 }, cycle: 10, radius: 7, store: 120, accepts: ['iron'], approx: true, note: 'Cost/workers approximate. Footprint and placement from 2023 notes.', hp: 190, info: 'Large mine producing more iron than three small Iron Mines.' })
-add('kiln', 'Charcoal Maker', 2, 11, 15, 0, 6, { jobs: 3, input: { wood: 2 }, out: { coal: 4 }, cycle: 18, store: 40, accepts: ['wood', 'coal'], requires: 'nursery', info: 'Turns wood into charcoal for heating, baking and smithing. Needs a Forester; smoke lowers nearby morale.' })
-more('bigkiln', 'Large Charcoal Maker', 'Industry', 22, { wood: 35, stone: 25, gold: 20 }, 12, { jobs: 2, input: { wood: 6 }, out: { coal: 14 }, cycle: 8, store: 120, accepts: ['wood', 'coal'], requires: 'nursery', approx: true, note: 'Cost/workers approximate from the 2023 update.', hp: 150, info: 'Large charcoal works producing far more than a small kiln. Needs a Forester.' })
+add('kiln', 'Charcoal Maker', 2, 11, 15, 0, 6, { jobs: 3, input: { wood: 2 }, out: { coal: 4 }, cycle: 18, store: 40, accepts: ['wood', 'coal'], requires: 'nursery', info: 'Turns wood into charcoal for heating, baking and smithing. Needs a Forester. Must be built at least 3 tiles from every house; smoke lowers nearby morale.' })
+more('bigkiln', 'Large Charcoal Maker', 'Industry', 22, { wood: 35, stone: 25, gold: 20 }, 12, { jobs: 2, input: { wood: 6 }, out: { coal: 14 }, cycle: 8, store: 120, accepts: ['wood', 'coal'], requires: 'nursery', approx: true, note: 'Cost/workers approximate from the 2023 update.', hp: 150, info: 'Large charcoal works producing far more than a small kiln. Needs a Forester. Must be built at least 3 tiles from every house.' })
 add('smith', 'Blacksmith', 2, 22, 25, 50, 11, { jobs: 5, gold: 75, input: { iron: 2, coal: 1 }, out: { tools: 4 }, altOut: { armaments: 4 }, cycle: 9, store: 54, accepts: ['iron', 'coal', 'tools', 'armaments'], joy: -3, radius: 2, hp: 290, info: 'Forges tools and armaments from iron and charcoal, one batch of each in turn. Tools boost resource gathering; armaments equip Barracks and Archer School recruits. Stores 27 tools and 27 armaments.' })
 more('mason', 'Mason', 'Industry', 12, { wood: 10, stone: 20, gold: 45 }, 10, { jobs: 2, radius: 10, hp: 150, info: 'Stonemasons repair damaged buildings within a 10-tile radius.' })
 more('smallstockpile', 'Small Stockpile', 'Industry', 11, { wood: 7, stone: 3 }, 5, { jobs: 2, store: 240, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'armaments', 'meat', 'fillets', 'fish'], hp: 76, info: 'Small local store for wood, stone, fuel, iron, tools, armaments, fish and meat.' })
@@ -225,6 +234,8 @@ statue('gargoyle', 'Gargoyle', 11)
 statue('gnome', 'Gnome', 11)
 statue('fishstatue', 'Fish', 11)
 statue('obelisk', 'Obelisk', 11)
+// The beginner tutorial shows the Obelisk as the cheapest statue: 30 stone and 20 gold for +3 happiness.
+Object.assign(book.obelisk, { cost: { stone: 30, gold: 20 }, note: 'Cost 30 stone and 20 gold from the beginner tutorial video; other Parks & Statues DLC values are approximations.' })
 statue('monolith', 'Stone Monolith', 11)
 dlc('goblet', 'Goblet of Flowers', 22, 'goblet', { pass: false })
 dlc('pond', 'Pond', 22, 'pond', { pass: false })
