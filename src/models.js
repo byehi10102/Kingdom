@@ -3367,6 +3367,41 @@ export function scenery(v) {
         add(stone, 0x9d2716, x, 2.75, z, 0.66, 0.66, 1.6)
         for (const u of [-1, 1])
           add(cube, red, x + u * 0.58, 2.88, z, 1.28, 0.08, 0.8, 0, u * Math.sin(time * 7) * 0.59)
+      } else if (k === 'wolf') {
+        // Wolf: grey quadruped with a darker saddle, pale chest, muzzle and belly, pointed ears, amber eyes
+        // and a bushy tail. Diagonal legs swing in a trot, and the tail wags.
+        const jx = X(j) - X(i),
+          jz = Z(j) - Z(i)
+        if (jx || jz) p.heading = Math.atan2(jx, jz)
+        const a = p.heading ?? 0,
+          fx = Math.sin(a),
+          fz = Math.cos(a),
+          run = i !== j,
+          trot = run ? Math.sin(time * 14 + p.id * 1.3) : 0,
+          wag = Math.sin(time * 9 + p.id) * (run ? 0.4 : 0.18),
+          fur = 0x7f858d,
+          dark = 0x555b63,
+          light = 0xc9c3b4,
+          black = 0x24272b,
+          at = (dx, yy, dz) => [x + fx * dx + fz * dz, y + yy, z + fz * dx - fx * dz]
+        for (const [dx, dz, ph] of [[0.17, 0.075, 1], [0.17, -0.075, -1], [-0.17, 0.075, -1], [-0.17, -0.075, 1]]) {
+          const sw = trot * ph * 0.07
+          add(cube, dark, ...at(dx + sw, 0.115, dz), 0.055, 0.23, 0.06, a)
+          add(cube, black, ...at(dx + sw, 0.02, dz), 0.065, 0.05, 0.075, a)
+        }
+        add(cube, fur, x, y + 0.32, z, 0.18, 0.2, 0.46, a)
+        add(cube, dark, x, y + 0.4, z, 0.16, 0.05, 0.36, a)
+        add(cube, light, x, y + 0.225, z, 0.15, 0.055, 0.34, a)
+        add(cube, light, ...at(0.21, 0.34, 0), 0.19, 0.17, 0.12, a)
+        add(cube, fur, ...at(0.3, 0.45, 0), 0.155, 0.15, 0.18, a)
+        add(cube, light, ...at(0.41, 0.415, 0), 0.095, 0.085, 0.14, a)
+        add(cube, black, ...at(0.485, 0.42, 0), 0.055, 0.05, 0.04, a)
+        for (const side of [-1, 1]) {
+          add(cone, dark, ...at(0.27, 0.56, side * 0.055), 0.06, 0.11, 0.05, a)
+          addGlow(cube, 0xffd45c, ...at(0.365, 0.462, side * 0.048), 0.03, 0.022, 0.03, a)
+        }
+        add(cube, fur, ...at(-0.3, 0.36, 0), 0.09, 0.1, 0.2, a + wag)
+        add(cube, dark, ...at(-0.4 + wag * 0.05, 0.39, 0), 0.07, 0.08, 0.14, a + wag)
       } else {
         const working = ['Building', 'Felling tree', 'Clearing rock', 'Working', 'Firing', 'In combat'].includes(p.status)
         const carrying = ['Hauling', 'Delivering'].includes(p.status)

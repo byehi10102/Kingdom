@@ -218,6 +218,7 @@ A landing occurs every 360s on Summon and every 211s on Vintar. Paxlon disables 
 | looter | 26 | 1.35 | 4 | 1.6 |
 | ogre | 145 | 0.63 | 24 | 2.5 |
 | drake | 104 | 1.4 | 10 | 2.8 |
+| wolf | 26 | 2.1 | 5 | 1.3 |
 
 Three rival kingdoms — Greyhaven, Valeholm and Dunmarch — each claim one of the other large islands after you choose your own. Diplomacy is handled separately with each kingdom: gift 10 gold for trust, buy 6 timber for 5 gold, and at 70 trust each ally shares spare grain daily. Declaring war triggers a war party from that kingdom only and may bring more every 120 seconds; peace costs 15 gold. A staffed Hall of Diplomacy slowly improves the trust of every kingdom that is at peace.
 

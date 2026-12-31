@@ -9,6 +9,7 @@ import { index, distance, X, Z, neighbors, N, isWater, worldDetails, WATER_FRESH
 import { route } from '../src/routes.js'
 import { council, waterfront } from '../src/council.js'
 import { townIssue } from '../src/ui.js'
+import { combat } from '../src/combat.js'
 
 const nearKeep = (s, type) => {
   let best = -1,
@@ -21,19 +22,60 @@ const nearKeep = (s, type) => {
   return best
 }
 
-test('wolves are gone from the game and old saves drop them', () => {
-  assert.equal(foes.wolf, undefined, 'no wolf entry in the threat table')
-  assert.equal(book.wolf, undefined, 'no wolf building or marker')
+test('wolves live in packs, villagers fight back and towers turn wolves into meat', () => {
+  assert(foes.wolf && foes.wolf.hp > 0, 'wolves are in the threat table')
   const s = game(71, 'Summon', 1, true)
   const spot = nearKeep(s, 'keep')
   assert(found(s, spot))
-  assert(!s.enemies.some((e) => e.kind === 'wolf'))
-  for (let i = 0; i < 80 * 4; i++) tick(s)
-  assert(!s.enemies.some((e) => e.kind === 'wolf'), 'no wolves spawn around the Keep')
+  const wolves = s.enemies.filter((e) => e.kind === 'wolf')
+  assert(wolves.length >= 4, 'wolves spawn in packs in the forest away from the Keep')
+  const pack = wolves[0].pack
+  assert(wolves.filter((e) => e.pack === pack && e.den === wolves[0].den).length >= 3, 'a pack shares one den')
+  for (const w of wolves) {
+    const d = distance(w.den, s.capital)
+    assert(d >= 16 && d <= 34, 'dens sit in the outer forest')
+    assert.equal(w.hp, foes.wolf.hp)
+  }
+  // A villager bitten by a wolf fights back, kills the wolf and can walk away hurt but alive.
+  const t = start()
+  const keep = all(t).find((b) => b.type === 'keep')
+  const p = t.people[0]
+  Object.assign(p, { hp: 100, meal: 99999, home: 0, path: null, insideHome: false, job: 0 })
+  const tile = keep.area.flatMap(neighbors).find((j) => j >= 0 && passable(t, j))
+  p.i = tile
+  t.people = [p]
+  t.enemies = [{ id: t.next++, kind: 'wolf', pack: 1, den: tile, i: tile, hp: foes.wolf.hp, step: 0, cool: 0, delay: 0, war: false }]
+  for (let i = 0; i < 40 * 4 && t.enemies.length; i++) {
+    t.time += 0.25
+    combat(t, 0.25)
+  }
+  assert.equal(t.enemies.length, 0, 'the villager kills the wolf')
+  assert(p.hp > 0, 'the villager survives')
+  assert(stock(t).meat >= foes.wolf.meat, 'the dead wolf gives meat')
+  // An attack tower kills a wolf and the kill gives meat too.
+  const u = start()
+  place(u, 'chamber', index(24, 26), 0, true)
+  place(u, 'throne', index(32, 35), 0, true)
+  const tower = place(u, 'ballista', index(34, 35), 0, true)
+  tower.active = true
+  u.people = []
+  const at = index(36, 35)
+  u.enemies = [{ id: u.next++, kind: 'wolf', pack: 2, den: at, i: at, hp: foes.wolf.hp, step: 0, cool: 0, delay: 0, war: false }]
+  const before = stock(u).meat || 0
+  for (let i = 0; i < 12 * 4 && u.enemies.length; i++) {
+    u.time += 0.25
+    combat(u, 0.25)
+  }
+  assert.equal(u.enemies.length, 0, 'the tower kills the wolf')
+  assert(stock(u).meat >= before + foes.wolf.meat, 'the tower kill gives meat')
+  // Old saves that held wolves keep them, with the pack fields filled in.
   const copy = JSON.parse(JSON.stringify(s))
-  copy.enemies = [{ kind: 'wolf', hp: 20, i: s.capital, den: s.capital, cool: 0, delay: 0, step: 0 }]
+  copy.enemies = [{ id: 999, kind: 'wolf', hp: 20, i: s.capital, den: s.capital, cool: 0, delay: 0, step: 0 }]
   const old = restore(JSON.stringify(copy))
-  assert(!old.enemies.some((e) => e.kind === 'wolf'), 'old saves lose their wolves')
+  const kept = old.enemies.find((e) => e.kind === 'wolf')
+  assert(kept, 'old saves keep their wolves')
+  assert.equal(kept.den, s.capital)
+  assert.equal(typeof kept.pack, 'number')
 })
 
 test('felling wood is never lost when every store is full, and it arrives once space frees', () => {

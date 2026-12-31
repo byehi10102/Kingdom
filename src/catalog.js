@@ -47,6 +47,9 @@ export const foes = {
   looter: { hp: 26, speed: 1.35, hit: 4, period: 1.6 },
   ogre: { hp: 145, speed: 0.63, hit: 24, period: 2.5 },
   drake: { hp: 104, speed: 1.4, hit: 10, period: 2.8 },
+  // Wolves live in packs in the forest. They are faster than a villager on grass, slower than on a road,
+  // and each dead wolf yields meat.
+  wolf: { hp: 26, speed: 2.1, hit: 5, period: 1.3, meat: 4 },
 }
 export const goods = ['wood', 'stone', ...food, 'pigs', 'coal', 'iron', 'tools', 'armaments', 'gold']
 // Taxes lower happiness by a fixed table (wiki): 5% -3, 10% -7, 15% -12, 20% -18, 25% -30, 30% -40.
