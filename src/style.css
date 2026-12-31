@@ -1896,6 +1896,21 @@ select {
   justify-self: start;
   margin-top: 4px;
 }
+/* Spell buy buttons inside the witch's hut trust cards: a normal text button, not a 24px icon button. */
+.ach button.cast {
+  justify-self: start;
+  margin-top: 5px;
+  min-height: 32px;
+  padding: 6px 14px;
+  border: 1px solid #9eb0a34a;
+  background: #a4cec711;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ach button.cast:hover:not(:disabled) {
+  background: #ecd38824;
+  border-color: #ebd2908c;
+}
 /* Main menu: deep-blue stacked buttons with a light-blue border, like the wiki title screen. */
 .menu-buttons button {
   border: 1px solid #8fc7e8cc;

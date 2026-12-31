@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { game, tick, found, restore } from '../src/game.js'
+import { game, tick, found, restore, witchAct } from '../src/game.js'
 import { settlement, place, stock, invalid, all, build, capacity, stores, count, accepts, passable, remove, ready, openSpot } from '../src/town.js'
 import { start, assign, population, freeStuck, pantryFood, pantryMeals, meals, adjustCrew, blockedReport } from '../src/people.js'
-import { book, foes } from '../src/catalog.js'
+import { book, foes, rules } from '../src/catalog.js'
 import { labor, adjacentDeposits, depositBonus } from '../src/work.js'
 import { index, distance, X, Z, neighbors, N, isWater, worldDetails, WATER_FRESH, WATER_SALT, WATER_DEEP } from '../src/world.js'
 import { route } from '../src/routes.js'
@@ -309,6 +309,7 @@ test('a Keep on split ground never causes a false Blocked path: villagers walk t
   const ring = keep.area.flatMap(neighbors).filter((j) => passable(s, j))
   assert(ring.length >= 2, 'the Keep has open ground beside it')
   assert(ring.every((j) => j === ring[0] || route(s, ring[0], [j])), 'every open tile beside the Keep connects through it')
+  assert(place(s, 'road', ring[0], 0, true), 'a road is laid beside the Keep')
   const hovel = place(s, 'hovel', nearKeep(s, 'hovel'))
   assert(hovel, 'a hovel site is placed beside the Keep')
   const trees = []
@@ -415,8 +416,19 @@ test('homes beside any water get +5 happiness', () => {
   Object.assign(all(s).find((b) => b.type === 'keep').stock, { wood: 900, stone: 900, gold: 900, tools: 90 })
   const hovel = (wet) => {
     for (let i = 0; i < s.tiles.length; i++) {
+      if (neighbors(i).some((j) => isWater(s.tiles[j])) !== wet) continue
+      // Houses need a road within 3 tiles: lay a free road beside the waterfront plot first.
+      let road = -1
+      for (let dz = -3; dz <= 3 && road < 0; dz++)
+        for (let dx = -3; dx <= 3 && road < 0; dx++) {
+          if (!dx && !dz) continue
+          const j = index(X(i) + dx, Z(i) + dz)
+          if (j >= 0 && !invalid(s, 'road', j)) road = j
+        }
+      if (road < 0) continue
+      place(s, 'road', road, 0, true)
       if (invalid(s, 'hovel', i)) continue
-      if (neighbors(i).some((j) => isWater(s.tiles[j])) === wet) return place(s, 'hovel', i)
+      return place(s, 'hovel', i)
     }
     return null
   }
@@ -473,4 +485,174 @@ test('a blocked walker is explained: who, where, why and what to do', () => {
   assert.match(blocked.advice, /Clear walls|remove the site/, 'the report says what to do')
   assert.equal(s.people.filter((p) => p.status === 'No path').length, blockedReport(s).length, 'every blocked walker is listed')
   assert.equal(townIssue(s), 'Blocked path', 'the alarm shows the blocked path')
+})
+
+test('houses need a road within 3 tiles of their plot', () => {
+  const s = game(71, 'Paxlon', 1, true)
+  assert(found(s, index(s.home.x, s.home.z)))
+  const keep = all(s).find((b) => b.type === 'keep')
+  Object.assign(keep.stock, { wood: 900, stone: 900, gold: 900 })
+  keep.work = 0
+  // With no roads at all, every potential house plot is refused for the missing road.
+  const i = s.tiles.findIndex((_, k) => invalid(s, 'hovel', k) === 'Houses need a road within 3 tiles')
+  assert(i >= 0, 'a hovel plot without a road is refused with the road reason')
+  assert.equal(place(s, 'hovel', i), null, 'no house is placed without a road nearby')
+  // A road exactly 3 tiles away lets the house be placed.
+  let ok = false
+  for (let dz = -3; dz <= 3 && !ok; dz++)
+    for (let dx = -3; dx <= 3 && !ok; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== 3) continue
+      const j = index(X(i) + dx, Z(i) + dz)
+      if (j < 0 || invalid(s, 'road', j)) continue
+      const road = place(s, 'road', j)
+      if (!road) continue
+      if (invalid(s, 'hovel', i) === '') ok = true
+      else remove(s, road)
+    }
+  assert(ok, 'a road 3 tiles away allows the house')
+  assert(place(s, 'hovel', i), 'the hovel is placed beside the road')
+  // A plot further than 3 tiles from the road is still refused.
+  const far = s.tiles.findIndex((_, k) => invalid(s, 'hovel', k) === 'Houses need a road within 3 tiles')
+  assert(far >= 0, 'a plot more than 3 tiles from the road is refused')
+})
+
+test("the witch's hut wakes, asks for gifts and sells spells with cooldowns", () => {
+  const s = game(71, 'Paxlon', 1, true)
+  assert(found(s, index(s.home.x, s.home.z)))
+  const hut = all(s).find((b) => b.type === 'witchhut')
+  assert(hut, "a witch's hut appears in the home island's woods after landfall")
+  assert(distance(hut.i, s.capital) >= 14 && distance(hut.i, s.capital) <= 30, 'the hut stands away from the Keep')
+  assert.equal(book.witchhut.hidden, true, 'the hut stays out of the build menu')
+  const keep = all(s).find((b) => b.type === 'keep')
+  Object.assign(keep.stock, { wood: 150, stone: 100, bread: 120, grain: 60, meat: 50 })
+  keep.work = 0
+  // Two treasure rooms hold the gold for the spells (each stores up to 1,000 gold).
+  const free = s.tiles.map((t, k) => (t.kind === 'grass' && !t.b && t.h === 0.32 ? k : -1)).filter((k) => k >= 0)
+  for (const k of free.slice(0, 2)) place(s, 'throne', k, 0, true).stock = { gold: 900 }
+  for (const p of s.people) p.meal = 99999
+  // Sleeping: nothing happens until you knock.
+  assert.equal(witchAct(s, 'cast', 'feed'), false, 'spells are locked before knocking')
+  assert.equal(witchAct(s, 'give'), false)
+  assert(witchAct(s, 'knock'), 'knocking wakes the witch')
+  assert.equal(s.witch.awake, true)
+  assert.equal(witchAct(s, 'cast', 'feed'), false, 'her first spells need her first gift')
+  // Request 1: 30 food from the stores.
+  const food0 = stock(s).bread + stock(s).grain + stock(s).meat
+  assert(witchAct(s, 'give'), 'the 30-food request is paid from the stores')
+  assert.equal(stock(s).bread + stock(s).grain + stock(s).meat, food0 - 30)
+  assert.equal(s.witch.done, 1)
+  // Feed Peasants: clears hunger and feeds everyone for a year.
+  const p = s.people[0]
+  p.meal = s.time - 5
+  const gold0 = stock(s).gold
+  assert(witchAct(s, 'cast', 'feed'), 'Feed Peasants is cast for gold')
+  assert.equal(stock(s).gold, gold0 - 150, 'the spell costs 150 gold')
+  assert(p.meal >= s.time + rules.meal, 'the hungry resident is fed for a year')
+  assert.equal(witchAct(s, 'cast', 'feed'), false, 'the spell is on cooldown')
+  // Tree Double Yield: a felled tree gives double wood while the spell runs.
+  assert(witchAct(s, 'cast', 'trees'), 'Tree Double Yield is cast')
+  let tree = -1
+  for (let k = 0; k < s.tiles.length && tree < 0; k++)
+    if (s.tiles[k].kind === 'tree' && !s.tiles[k].b && invalid(s, 'cut', k) === '' && openSpot(s, k) != null) tree = k
+  assert(tree >= 0, 'a tree can be marked')
+  const cut = place(s, 'cut', tree)
+  const worker = { i: openSpot(s, tree), cargo: {}, returning: false, dest: null, path: null, step: 0, rev: -1 }
+  for (let n = 0; n < 20000 && s.tiles[tree].kind === 'tree'; n++) labor(s, worker, cut, 0.25)
+  assert.equal(worker.cargo.wood, 24, 'the doubled spell yields 24 wood from one tree')
+  // Request 2: 60 wood, 40 stone and 35 gold unlocks Viking Smite and Dragon Smite.
+  assert(witchAct(s, 'give'), 'the second request is paid')
+  assert.equal(s.witch.done, 2)
+  assert.equal(witchAct(s, 'cast', 'plague'), false, 'Plague Cure waits for her third request')
+  s.enemies = [
+    { id: s.next++, kind: 'raider', i: s.capital, hp: foes.raider.hp, step: 0, cool: 0, delay: 0, stolen: 12 },
+    { id: s.next++, kind: 'ogre', i: s.capital, hp: foes.ogre.hp, step: 0, cool: 0, delay: 0 },
+    { id: s.next++, kind: 'drake', i: s.capital, hp: foes.drake.hp, step: 0, cool: 0, delay: 0 },
+  ]
+  assert(witchAct(s, 'cast', 'vikings'), 'Viking Smite is cast')
+  assert(s.enemies.filter((e) => ['raider', 'looter', 'ogre'].includes(e.kind)).every((e) => e.hp <= 0), 'all Vikings and ogres are struck down')
+  assert(witchAct(s, 'cast', 'dragons'), 'Dragon Smite is cast')
+  assert(s.enemies.filter((e) => e.kind === 'drake').every((e) => e.hp <= 0), 'the dragon is struck down')
+  const goldAfterCasts = stock(s).gold
+  s.time += 0.25
+  combat(s, 0.25)
+  assert.equal(s.enemies.length, 0, 'the smitten enemies are removed and drop their rewards')
+  assert.equal(stock(s).gold, goldAfterCasts + 12, 'stolen gold comes back with the dead raider')
+  assert(stock(s).meat >= 20, 'the smitten dragon drops dragon pork')
+  // Request 3: 150 gold unlocks Plague Cure.
+  assert(witchAct(s, 'give'), 'the third request is paid')
+  const patient = s.people[1]
+  patient.sick = true
+  assert(witchAct(s, 'cast', 'plague'), 'Plague Cure is cast')
+  assert.equal(patient.sick, false, 'the plague is cured')
+  // Casting with a church standing costs 15 happiness for a year.
+  let chapel = -1
+  for (let k = 0; k < s.tiles.length && chapel < 0; k++) {
+    const t = s.tiles[k],
+      a = index(X(k) + 1, Z(k))
+    if (t.kind !== 'grass' || t.b || t.h !== 0.32 || a < 0 || s.tiles[a].b || s.tiles[a].kind !== 'grass') continue
+    if (distance(k, s.capital) <= 10) chapel = k
+  }
+  assert(chapel >= 0, 'a plot for a chapel exists')
+  place(s, 'chapel', chapel, 0, true)
+  s.witch.cool = {}
+  assert(witchAct(s, 'cast', 'feed'), 'a spell can be cast again after its cooldown')
+  assert(s.mood.witchUntil > s.time, 'church disapproval lasts a year')
+  council(s)
+  assert.equal(s.joyWhy.witch, -15, 'church disapproval costs 15 happiness')
+  // The hut and the witch's trust, cooldowns and spell timers survive a save and load.
+  const loaded = restore(JSON.stringify(s))
+  assert.equal(loaded.witch.done, 3, 'her trust is saved')
+  assert(loaded.witch.awake, 'the awakened hut is saved')
+  assert.equal(loaded.witch.cool.feed > loaded.time, true, 'the cooldown is saved')
+  assert.equal(loaded.buildings[hut.id]?.type, 'witchhut', 'the hut building is saved')
+})
+
+test('Cannons hit ground and air; Dragon Stakes strike only flying dragons', () => {
+  assert.equal(book.cannon.requires, 'chamber')
+  assert.equal(book.dragonstakes.onlyAir, true)
+  // A cannon one-shots a raider in range and kills a dragon with two bursts.
+  const s = start()
+  s.people = []
+  for (const b of all(s).filter((b) => b.type === 'granary')) remove(s, b, true)
+  place(s, 'throne', index(24, 26), 0, true)
+  place(s, 'chamber', index(24, 28), 0, true)
+  const cannon = place(s, 'cannon', index(30, 35), 0, true)
+  cannon.active = true
+  place(s, 'granary', index(34, 36), 0, true)
+  s.enemies = [{ id: s.next++, kind: 'raider', i: index(33, 35), hp: foes.raider.hp, step: 0, cool: 0, delay: 0 }]
+  for (let i = 0; i < 4 * 4 && s.enemies.length; i++) {
+    s.time += 0.25
+    combat(s, 0.25)
+  }
+  assert.equal(s.enemies.length, 0, 'the cannon kills a raider in range')
+  s.enemies = [{ id: s.next++, kind: 'drake', i: index(34, 34), hp: foes.drake.hp, step: 0, cool: 0, delay: 0 }]
+  for (let i = 0; i < 16 * 4 && s.enemies.length; i++) {
+    s.time += 0.25
+    combat(s, 0.25)
+  }
+  assert.equal(s.enemies.length, 0, 'the cannon kills a dragon')
+  assert(stock(s).meat >= 20, 'the slain dragon yields dragon pork')
+  // Dragon Stakes ignore raiders standing beside them but kill a dragon in range.
+  const t = start()
+  t.people = []
+  for (const b of all(t).filter((b) => b.type === 'granary')) remove(t, b, true)
+  place(t, 'throne', index(24, 26), 0, true)
+  place(t, 'chamber', index(24, 28), 0, true)
+  const stakes = place(t, 'dragonstakes', index(30, 35), 0, true)
+  stakes.active = true
+  place(t, 'granary', index(32, 36), 0, true)
+  const raider = { id: t.next++, kind: 'raider', i: index(31, 35), hp: foes.raider.hp, step: 0, cool: 0, delay: 0 }
+  t.enemies = [raider]
+  for (let i = 0; i < 3 * 4; i++) {
+    t.time += 0.25
+    combat(t, 0.25)
+  }
+  assert.equal(raider.hp, foes.raider.hp, 'Dragon Stakes never strike ground enemies')
+  t.enemies = [{ id: t.next++, kind: 'drake', i: index(32, 34), hp: foes.drake.hp, step: 0, cool: 0, delay: 0 }]
+  for (let i = 0; i < 12 * 4 && t.enemies.length; i++) {
+    t.time += 0.25
+    combat(t, 0.25)
+  }
+  assert.equal(t.enemies.length, 0, 'Dragon Stakes kill a dragon in range')
+  assert(stock(t).meat >= 20, 'the dragon killed by Dragon Stakes yields dragon pork')
 })

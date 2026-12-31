@@ -67,13 +67,24 @@ test('without a well nearby villagers run to the sea and put a fire out', () => 
   let spot = -1,
     best = 1e9
   s.tiles.forEach((t, i) => {
-    if (t.kind !== 'grass' || t.h !== 0.32 || t.b || invalid(s, 'hovel', i)) return
+    if (t.kind !== 'grass' || t.h !== 0.32 || t.b) return
     if (!neighbors(i).some((j) => !s.tiles[j].h)) return
     const d = Math.hypot((i % N) - (s.capital % N), Math.floor(i / N) - Math.floor(s.capital / N))
-    if (d < best) {
-      best = d
-      spot = i
-    }
+    if (d >= best) return
+    let why = invalid(s, 'hovel', i)
+    // The house road rule: lay a free road within 3 tiles of the coastal plot when none is near.
+    for (let dz = -3; dz <= 3 && why === 'Houses need a road within 3 tiles'; dz++)
+      for (let dx = -3; dx <= 3 && why === 'Houses need a road within 3 tiles'; dx++) {
+        if (!dx && !dz) continue
+        const j = index((i % N) + dx, Math.floor(i / N) + dz)
+        if (j < 0 || invalid(s, 'road', j)) continue
+        place(s, 'road', j, 0, true)
+        why = invalid(s, 'hovel', i)
+        if (!why) break
+      }
+    if (why) return
+    best = d
+    spot = i
   })
   assert(spot >= 0, 'needs a coastal hovel plot')
   const h = place(s, 'hovel', spot, 0, true)

@@ -4,7 +4,7 @@ import './style.css'
 import * as T from 'three'
 import { view, tileY } from './view.js'
 import { scenery, preview } from './models.js'
-import { game, step, restore, diplomacy, found, merchant } from './game.js'
+import { game, step, restore, diplomacy, found, merchant, witchAct, WITCH_SPELLS } from './game.js'
 import { book, rules, amounts } from './catalog.js'
 import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach, all, ready, passable } from './town.js'
 import { assign, recruit, adjustSector, adjustCrew, autofillJobs, freeStuck, blockedReport } from './people.js'
@@ -505,6 +505,16 @@ function action(cmd) {
     case 'trade':
       notice(merchant(s, val) ? 'Trade complete.' : 'Check supplies, storage and dock staff.')
       break
+    case 'witch': {
+      const ok = witchAct(s, val, extra)
+      if (val === 'knock') notice(ok ? "You knock on the witch's door. She wakes and sets her first request." : 'The witch is already awake.')
+      else if (val === 'give') notice(ok ? 'The witch accepts the gift and warms to you.' : 'You cannot pay her request yet: check your stores.')
+      else if (val === 'cast') {
+        const sp = WITCH_SPELLS.find((x) => x.id === extra)
+        notice(ok ? `${sp?.name || 'Spell'} cast!` : 'The spell is not ready: check her trust, the gold cost and the cooldown.')
+      }
+      break
+    }
     case 'toggle':
       if (b) {
         b.paused = !b.paused

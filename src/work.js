@@ -175,9 +175,11 @@ function construct(s, p, b, dt) {
   b.work -= dt
   if (b.work > 0) return
   const t = s.tiles[b.i]
-  p.cargo.wood = (p.cargo.wood || 0) + t.left
+  // The witch's Tree Double Yield spell doubles the wood from every tree felled during its year.
+  const wood = t.left * (s.witch?.treeUntil > s.time ? 2 : 1)
+  p.cargo.wood = (p.cargo.wood || 0) + wood
   p.returning = true
-  record(s, 'wood', t.left)
+  record(s, 'wood', wood)
   Object.assign(t, { kind: 'grass', left: 0, stump: true })
   s.land++
   remove(s, b)

@@ -15,6 +15,9 @@ import {
   place,
   accepts,
   hasTreasury,
+  colony,
+  walkReach,
+  stock,
 } from './town.js'
 import { index, random, distance, cells, neighbors, N, X, Z, SHOAL_MAX } from './world.js'
 import { rules, book, modeName, food, foes } from './catalog.js'
@@ -35,6 +38,9 @@ export function game(seed, mode = 'Summon', woods, pioneer = false) {
   s.rivals = RIVAL_NAMES.map(makeRival)
   linkRival(s)
   if (!pioneer) placeRival(s)
+  // Every game has one witch's hut in the home island's woods: the established hamlet gets it now, a fresh
+  // landfall gets it in found(). Then loading a save never has to add a building the running game lacks.
+  if (!pioneer) placeWitch(s)
   return s
 }
 // Moves each rival kingdom (and its outposts) onto its own large island that is not the player's, and finds its war port.
@@ -126,6 +132,121 @@ export function spawnWolves(s, packs = 2, per = 4) {
   }
   return dens.length
 }
+// ── The Witch's Hut ────────────────────────────────────────────────────────────────────────────────
+// One witch's hut spawns in the home island's woods after landfall (as in Kingdoms and Castles' Halloween
+// update). She wakes when you knock on her door, asks three requests in turn, and each completed request raises
+// her trust and unlocks spells. Spells cost gold and have a long cooldown. Casting any spell while a Chapel,
+// Church or Cathedral stands turns the clergy against you: −15 happiness for a year.
+export const WITCH_REQUESTS = [
+  { food: 30, text: '30 food (grain, bread, fruit, fish, meat or fillets)' },
+  { wood: 60, stone: 40, gold: 35, text: '60 wood, 40 stone and 35 gold' },
+  { gold: 150, text: '150 gold' },
+]
+export const WITCH_SPELLS = [
+  { id: 'feed', name: 'Feed Peasants', cost: 150, cooldown: 2, trust: 1, info: 'Every resident gets a meal at once: current hunger is cleared and each resident is fed for a year.' },
+  { id: 'trees', name: 'Tree Double Yield', cost: 200, cooldown: 2, trust: 1, info: 'Every tree felled in the next year gives double wood.' },
+  { id: 'vikings', name: 'Viking Smite', cost: 300, cooldown: 3, trust: 2, info: 'Lightning kills every Viking raider, looter and ogre, and any stolen gold comes back.' },
+  { id: 'dragons', name: 'Dragon Smite', cost: 350, cooldown: 3, trust: 2, info: 'Lightning kills every dragon attacking the kingdom.' },
+  { id: 'plague', name: 'Plague Cure', cost: 250, cooldown: 2, trust: 3, info: 'Cures every sick resident at once.' },
+]
+export const WITCH_TRUST = ['She watches you from the window.', 'The witch likes you.', 'The witch really likes you.', 'The witch trusts you completely.']
+export const witchState = (s) => (s.witch ??= { awake: false, done: 0, cool: {}, treeUntil: 0 })
+export function placeWitch(s) {
+  if (all(s).some((b) => b.type === 'witchhut')) return false
+  const reach = walkReach(s),
+    cands = []
+  for (let i = 0; i < s.tiles.length; i++) {
+    const t = s.tiles[i]
+    if (t.kind !== 'grass' || t.h !== 0.32 || t.b) continue
+    const d = distance(i, s.capital)
+    if (d < 14 || d > 30) continue
+    const area = cells(i, 2, 2)
+    if (area.some((j) => !colony(s, j) || !s.tiles[j] || s.tiles[j].kind !== 'grass' || s.tiles[j].h !== 0.32 || s.tiles[j].b)) continue
+    if (!area.flatMap(neighbors).some((j) => j >= 0 && !area.includes(j) && reach.has(j))) continue
+    cands.push(i)
+  }
+  if (!cands.length) return false
+  const b = place(s, 'witchhut', cands[Math.floor(random(s) * cands.length)], 0, true)
+  if (!b) return false
+  s.witch = { awake: false, done: 0, cool: {}, treeUntil: 0 }
+  return true
+}
+// Spend n units of any food from the stores (bread, grain, meat, fish, fillets, fruit in that order).
+function spendFood(s, n) {
+  const t = stock(s),
+    cost = {}
+  let left = n
+  for (const k of ['bread', 'grain', 'meat', 'fish', 'fillets', 'fruit']) {
+    const take = Math.min(left, t[k] || 0)
+    if (take) {
+      cost[k] = take
+      left -= take
+    }
+    if (!left) break
+  }
+  return left === 0 && spend(s, cost, s.capital)
+}
+function castSpell(s, id) {
+  if (id === 'feed') {
+    for (const p of s.people) if (!p.baby) p.meal = Math.max(p.meal, s.time + rules.meal)
+    log(s, 'The witch feeds the peasants! Nobody is hungry.')
+  } else if (id === 'trees') {
+    s.witch.treeUntil = s.time + rules.year
+    log(s, 'The witch doubles the yield of the woods for a year.')
+  } else if (id === 'vikings') {
+    let n = 0
+    for (const e of s.enemies) if (['raider', 'looter', 'ogre'].includes(e.kind) && e.hp > 0) (e.hp = 0), n++
+    log(s, n ? `Lightning strikes the Vikings! ${n} ${n === 1 ? 'enemy is' : 'enemies are'} slain.` : 'The witch calls down lightning, but no Vikings are in the kingdom.')
+  } else if (id === 'dragons') {
+    let n = 0
+    for (const e of s.enemies) if (e.kind === 'drake' && e.hp > 0) (e.hp = 0), n++
+    log(s, n ? 'Lightning strikes the dragon!' : 'The witch calls down lightning, but no dragon is in the kingdom.')
+  } else if (id === 'plague') {
+    for (const p of s.people) p.sick = false
+    log(s, 'The witch cures every sick peasant.')
+  }
+}
+// Actions from the witch's hut panel: knock (wake her), give (answer her current request) or cast:<spell id>.
+export function witchAct(s, act, spell) {
+  const w = witchState(s),
+    hut = all(s).find((b) => b.type === 'witchhut')
+  if (!hut) return false
+  if (act === 'knock') {
+    if (w.awake) return false
+    w.awake = true
+    log(s, 'You knock on the witch\'s door. She smiles and sets her first request.')
+    return true
+  }
+  if (!w.awake) return false
+  if (act === 'give') {
+    const req = WITCH_REQUESTS[w.done]
+    if (!req) return false
+    if (req.food) {
+      if (!spendFood(s, req.food)) return false
+    } else {
+      const cost = { ...req }
+      delete cost.text
+      if (!spend(s, cost, hut.i)) return false
+    }
+    w.done++
+    log(s, ['The witch takes the gift and smiles. Her first spells are yours to buy.', 'The witch is pleased. Her stronger spells are unlocked.', 'The witch trusts you completely. Her deepest spell is unlocked.'][w.done - 1])
+    return true
+  }
+  if (act === 'cast') {
+    const sp = WITCH_SPELLS.find((x) => x.id === spell)
+    if (!sp || w.done < sp.trust || (w.cool[sp.id] || 0) > s.time) return false
+    if (!spend(s, { gold: sp.cost }, hut.i)) return false
+    w.cool[sp.id] = s.time + sp.cooldown * rules.year
+    castSpell(s, sp.id)
+    if (all(s).some((b) => ready(b) && ['chapel', 'church', 'cathedral'].includes(b.type))) {
+      s.mood = s.mood || {}
+      s.mood.witchUntil = s.time + rules.year
+      log(s, 'Churches dislike your dabbling in witchcraft! (-15 happiness for a year)')
+    }
+    return true
+  }
+  return false
+}
 export function found(s, i, rot = 0) {
   if (!s.founding) return false
   const keep = place(s, 'keep', i, rot)
@@ -155,6 +276,7 @@ export function found(s, i, rot = 0) {
   // The rival kingdoms claim the other three large islands that you did not choose.
   placeRival(s)
   spawnWolves(s)
+  placeWitch(s)
   log(s, 'Landfall! Your Keep is under construction. Lay a road and build hovels for your people.')
   return true
 }
@@ -433,6 +555,10 @@ export function restore(text) {
     s.dragonSeen ??= null
     s.nextDragon ??= null
     s.season ??= Math.floor(s.time / rules.season)
+    s.witch ??= { awake: false, done: 0, cool: {}, treeUntil: 0 }
+    s.witch.cool ??= {}
+    s.witch.done ??= 0
+    s.witch.treeUntil ??= 0
     if (!hasTreasury(s)) s.tax = 0
   }
   if (
@@ -449,5 +575,7 @@ export function restore(text) {
   )
     throw Error('Invalid Kingdoms save')
   linkRival(s)
+  // Older saves get a witch's hut too (if there is room), as in the original's Halloween update.
+  if (s.version === 1 && !s.founding && !all(s).some((b) => b.type === 'witchhut')) placeWitch(s)
   return s
 }

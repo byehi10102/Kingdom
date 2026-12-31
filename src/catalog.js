@@ -83,7 +83,7 @@ add('keep', 'Keep', 0, 33, 0, 0, rules.keepWork || 24, {
   beds: 0, store: 500, hp: 480, pass: true,
   info: 'Home, court and general store (500 of every resource). Villagers walk through its courtyard, so land on both sides of the Keep is one connected area. Gains towers as castle buildings are added.',
 })
-add('road', 'Road', 0, 11, 1, 0, 1, { pass: true, info: 'Peasants walk much faster on roads. Buildings do not need a road nearby.' })
+add('road', 'Road', 0, 11, 1, 0, 1, { pass: true, info: 'Peasants walk much faster on roads. Houses must be built within 3 tiles of a road, bridge or stone road.' })
 more('stoneroad', 'Stone Road', 'Town', 11, { stone: 5, gold: 5 }, 2, { pass: true, fastRoad: true, info: 'Paved road. Peasants travel 50% faster than on a dirt road.' })
 more('bridge', 'Bridge', 'Maritime', 11, { wood: 2 }, 2, { pass: true, info: 'Cross shallows on foot. Joins roads, bridges and piers.' })
 
@@ -101,6 +101,11 @@ more('stairs', 'Castle Stairs', 'Castle', 11, { wood: 3, stone: 12 }, 4, { hp: 1
 add('tower', 'Archer Tower', 4, 11, 25, 5, 9, { jobs: 2, range: 5, damage: 10, reload: 1.3, gold: 20, upkeep: 6, requires: 'throne', info: 'Rapid arrows. Range rises with tower upgrades. 2 archers, 6 gold a year upkeep.' })
 add('ballista', 'Ballista Tower', 4, 11, 35, 5, 14, { jobs: 4, range: 8, damage: 30, reload: 4, splash: 1.8, iron: 0, gold: 25, upkeep: 12, requires: 'chamber', info: 'Slow, long-range bolts. Strong against ogres, dragons and groups. 4 operators, 12 gold a year upkeep.' })
 more('greekfire', 'Greek Fire Tower', 'Castle', 11, { wood: 25, stone: 5, gold: 125, iron: 25 }, 8, { jobs: 8, range: 5, damage: 78, reload: 6, splash: 2.1, fuel: 'coal', fuelCost: 10, store: 75, accepts: ['coal'], upkeep: 36, noAir: true, requires: 'chamber', hp: 180, info: 'Short-range fire blast. Burns groups, cannot target dragons. 8 workers, 36 gold a year upkeep, stores 75 charcoal and burns 10 per shot.' })
+// Cannon and Dragon Stakes are original Kingdoms additions requested for this project; neither is an official
+// Kingdoms and Castles building. Cannon: a slow, long-range iron gun with burst damage. Dragon Stakes: a cheap
+// ring of iron-tipped stakes that only strikes flying dragons (drakes).
+more('cannon', 'Cannon', 'Castle', 21, { wood: 40, stone: 50, iron: 30, gold: 40 }, 14, { jobs: 3, range: 9, damage: 55, reload: 5, splash: 2, upkeep: 18, requires: 'chamber', hp: 200, info: 'Heavy iron cannon on a stone platform. Slow, long-range shots that burst over a group of enemies, including dragons. 3 crew, 18 gold a year upkeep.' })
+more('dragonstakes', 'Dragon Stakes', 'Castle', 11, { wood: 20, iron: 15, gold: 10 }, 6, { jobs: 2, range: 4, damage: 55, reload: 3, onlyAir: true, requires: 'chamber', hp: 160, info: 'A ring of tall iron-tipped stakes. Strikes only flying dragons (drakes) that come within 4 tiles. 2 crew. Original addition — not an official Kingdoms and Castles building.' })
 add('barracks', 'Barracks', 4, 23, 35, 100, 16, { jobs: 0, gold: 50, hp: 300, requires: 'chamber', info: 'Trains melee guards. Each recruit uses one free resident, 2 gold and 1 armament.' })
 more('archery', 'Archer School', 'Castle', 23, { wood: 125, stone: 40, gold: 125 }, 16, { jobs: 2, requires: 'chamber', hp: 280, info: 'Trains mobile archer detachments. Needs a working instructor.' })
 more('chamber', 'Chamber of War', 'Castle', 13, { wood: 25, stone: 75, gold: 75 }, 14, { jobs: 2, requires: 'throne', hp: 330, info: 'Unlocks Ballista, Barracks, Archer School, Siege Workshop and Greek Fire.' })
@@ -192,6 +197,14 @@ more('dragonbath', 'Dragon Bath', 'Dragon', 22, { wood: 40, stone: 80, gold: 150
 more('dragonflight', 'Dragon Flight Training', 'Dragon', 33, { wood: 60, stone: 40, gold: 150 }, 16, { requires: 'greatlibrary', jobs: 1, joy: 3, radius: 10, approx: true, note: 'Footprint/cost/workers unpublished; based on beta guide estimates.', hp: 160, info: 'Aerial obstacle hoops where dragons train and keep their wings nimble.' })
 more('dragondoctor', 'Dragon Doctor', 'Dragon', 33, { wood: 50, stone: 60, gold: 180 }, 16, { requires: 'greatlibrary', jobs: 1, joy: 2, radius: 8, approx: true, note: 'Footprint/cost not published; based on the 2024 preview. Upkeep unverified.', hp: 170, info: 'Dragon doctors treat teeth, scales and pests when a dragon needs a checkup.' })
 
+/* ── Map feature: Witch's Hut (not built by the player) ─────────── */
+// One crooked hut appears in the woods of the home island after landfall. It is hidden from the build menu and
+// placed by the game itself; the player knocks on the door and answers the witch's requests to unlock spells.
+more('witchhut', "Witch's Hut", 'Advanced', 22, {}, 0, {
+  hidden: true, hp: 300,
+  info: "A crooked hut in the woods. Knock on the door, answer the witch's three requests and she will cast powerful spells for gold. Spells have long cooldowns, and a Chapel, Church or Cathedral makes each spell cost 15 happiness for a year.",
+})
+
 /* ── Parks & Statues DLC (24 entries) ────────────────────────────── */
 const dlc = (type, name, size, kind, extra = {}) =>
   more(type, name, 'Parks', size, size > 20 ? { wood: 12, stone: 12, gold: 50 } : size > 10 ? { wood: 8, stone: 8, gold: 35 } : { wood: 5, stone: 5, gold: 25 }, 5, {
@@ -272,7 +285,7 @@ Object.assign(book.logger, { source: 'tree', radius: 8, forest: 3, forestRadius:
 Object.assign(book.nursery, { forest: 3, forestRadius: 2 })
 groups.splice(0, groups.length, 'Castle', 'Town', 'Food', 'Industry', 'Advanced', 'Maritime', 'Dragon', 'Parks')
 // Kingdoms work orders and legacy extras are not part of the original 115-entry building count.
-export const extras = ['cut', 'warehouse', 'logger', 'explorership']
+export const extras = ['cut', 'warehouse', 'logger', 'explorership', 'cannon', 'dragonstakes', 'witchhut']
 export const originalBuildingEntries = 115
 
 export const amounts = (obj) =>
@@ -288,7 +301,7 @@ export function describe(d) {
     d.cycle && d.cycle > 1 &&
       `${amounts(d.input)}${d.input ? ' → ' : ''}${amounts(d.out) || (d.type === 'nursery' ? '1 tree' : 'work')} / ${d.cycle}s`,
     d.joy && `${d.joy > 0 ? '+' : ''}${d.joy} morale within ${d.radius} tiles`,
-    d.range && `${d.damage} damage / ${d.reload}s · range ${d.range}`,
+    d.range && `${d.damage} damage / ${d.reload}s · range ${d.range}${d.onlyAir ? ' · flying dragons only' : d.noAir ? ' · cannot hit dragons' : ''}`,
     d.shore && 'Build beside water.',
     d.waterBuild && 'Build on shallow water.',
     d.grass && 'Fertile grass only.',

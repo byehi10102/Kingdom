@@ -26,6 +26,23 @@ export const soil = (s, i) => (s.tiles[i]?.soil ?? 1) || Number(irrigation(s, i)
 export const soilName = (s, i) => ['Barren', 'Fertile', 'Very fertile'][soil(s, i)]
 export const reach = (b) => (book[b.type].range ? book[b.type].range + (b.level - 1) * 2 : 0)
 export const roadType = (type) => ['road', 'stoneroad'].includes(type)
+// Roads, stone roads, bridges and drawbridges count as road access for houses. A house must stand within 3 tiles
+// of one of them (Chebyshev distance, like the 3-tile buildable strip beside a road in Kingdoms and Castles).
+export const roadLinks = ['road', 'stoneroad', 'bridge', 'stonebridge', 'drawbridge']
+export function roadNear(s, area, r = 3) {
+  for (const a of area) {
+    const ax = X(a),
+      az = Z(a)
+    for (let dz = -r; dz <= r; dz++)
+      for (let dx = -r; dx <= r; dx++) {
+        const j = index(ax + dx, az + dz)
+        if (j < 0) continue
+        const b = s.buildings[s.tiles[j].b]
+        if (b && roadLinks.includes(b.type)) return true
+      }
+  }
+  return false
+}
 // Roads turn themselves to face whatever they connect to (north/south runs are rotated 90°).
 export function roadRot(s, i) {
   const link = (j) => {
@@ -304,6 +321,8 @@ export function invalid(s, type, i, rot = 0) {
   // Buildings go only on an island that holds your Keep or an Outpost (the Keep is the starting hub).
   if (!waterBuild && !['keep', 'outpost'].includes(type) && !area.some((j) => colony(s, j)))
     return 'No walking path from your Keep — build a bridge to this island first'
+  // Houses (Hovel, Cottage, Manor) need road access: a road, stone road or bridge within 3 tiles of the house.
+  if (d.beds && !roadNear(s, area, 3)) return 'Houses need a road within 3 tiles'
   if (d.requires) {
     const req = all(s).find((b) => b.type === d.requires)
     if (!req) return `Requires ${book[d.requires].name}`
