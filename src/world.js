@@ -64,6 +64,7 @@ const SMALL_ISLAND = 30, // landmasses this size or smaller get no Keep pad
   ROCK_MAX = 600,
   ORE_MIN = 150, // iron outcrop tiles on the map
   ORE_MAX = 350,
+  CLIFF_SHARE_MAX = 0.095, // tall unusable stone stays below ~10% of the land so no island is choked by cliffs
   SHOAL_MIN = 20
 const DIRS4 = [
     [1, 0],
@@ -1119,8 +1120,9 @@ function rollCover(w) {
   return { coverOf }
 }
 
-// Stone and iron outcrops: 2-6 stone clusters (radius 2-5, density 0.5-0.9) and 1-3 iron clusters per
-// settleable island, biased to high ground and coastal edges. Clusters are irregular noise blobs, not discs.
+// Stone and iron outcrops: many small stone patches (radius 1.6-2.8, density 0.55-0.8) and 1-3 larger iron
+// clusters per settleable island, biased to high ground and coastal edges. Stone is scattered in lots of
+// little heaps across the island instead of a few large clusters. Clusters are irregular noise blobs.
 //
 // Deposits spread out: the clusters are placed one after another on each island (stone first, then
 // iron), and every cluster already on an island pushes the next pick away. Clusters of the same
@@ -1160,10 +1162,11 @@ function scatterOutcrops(w) {
     const big = c.size >= BIG_ISLAND,
       crad = Math.sqrt(c.size / Math.PI),
       maxR = Math.min(5, Math.max(2.8, crad * 0.3)),
-      // Four similar main islands share the outcrops: stone 300-600 and iron 150-350 tiles per map.
-      stoneN = big ? pickInt(6, 9) : pickInt(4, 5),
+      // Four similar main islands share the outcrops: stone 300-600 and iron 150-350 tiles per map. Stone
+      // comes in many small scattered patches so boulders dot the whole island; iron stays in fewer veins.
+      stoneN = big ? pickInt(17, 21) : pickInt(10, 12),
       oreN = big ? pickInt(3, 5) : pickInt(2, 4),
-      gap = crad * 0.7
+      gap = crad * 0.34
     placed.length = 0
     const same = (kind) => placed.filter((q) => q.kind === kind),
       isOpen = (i) => {
@@ -1187,12 +1190,12 @@ function scatterOutcrops(w) {
       open = lists[c.id].filter(isOpen),
       cands = Math.min(open.length, 420)
     for (const [kind, count, rmin, rmax] of [
-      ['rock', stoneN, 2.4, Math.min(4.4, maxR)],
+      ['rock', stoneN, 1.6, Math.min(2.6, maxR)],
       ['ore', oreN, 2.4, Math.min(4, maxR)],
     ]) {
       for (let k = 0; k < count; k++) {
         const rad = rnd(rmin, Math.max(rmin, rmax)),
-          density = rnd(0.6, 0.88)
+          density = kind === 'rock' ? rnd(0.55, 0.75) : rnd(0.6, 0.88)
         // Weighted pick of a cluster centre: high ground and coastal edges win, with some luck.
         // Earlier clusters add a crowd penalty around their spot.
         let cx = -1,
@@ -1556,10 +1559,11 @@ function fillResourceLeft(tiles) {
   for (const t of tiles) if (!t.left) t.left = t.kind === 'tree' ? 12 : t.kind === 'rock' || t.kind === 'ore' ? 240 : 0
 }
 
-// Soil quality from the moisture field. Every island rolls its own share of very fertile, fertile and barren
-// ground (lush islands are mostly very fertile, dry ones carry more barren patches), so each map mixes lush
-// and lean islands while the patches follow the same blobby, low-frequency moisture field. Barren ground
-// stays off the home plateau and its soft rim.
+// Soil quality from the moisture field. Every island rolls its own share of very fertile and ordinary fertile
+// ground (lush islands are mostly very fertile, drier ones more ordinary fertile ground), so each map mixes
+// lush and lean islands while the patches follow the same blobby, low-frequency moisture field. New maps have
+// no muddy brown barren tiles: every land tile is fertile (green) or very fertile (dark green). The barren
+// (soil 0) rules remain for older saves.
 function paintSoil(w, moist) {
   const { P, tiles, compOf, comps } = w
   const { rnd } = P
@@ -1574,16 +1578,9 @@ function paintSoil(w, moist) {
     if (!list.length) continue
     const lush = rnd(-1, 1),
       vShare = clamp(0.36 + 0.06 * lush + rnd(-0.02, 0.02), 0.29, 0.43),
-      bShare = clamp(0.1 - 0.04 * lush + rnd(-0.02, 0.02), 0.05, 0.18),
       order = list.slice().sort((a, b) => moist[a] - moist[b] || a - b),
-      barrenEnd = Math.floor(order.length * bShare),
       veryStart = order.length - Math.floor(order.length * vShare)
-    for (let n = 0; n < order.length; n++) {
-      const i = order[n],
-        x = X(i),
-        z = Z(i)
-      tiles[i].soil = n >= veryStart ? 2 : n < barrenEnd && !inHome(x, z) && !nearHome(x, z) ? 0 : 1
-    }
+    for (let n = 0; n < order.length; n++) tiles[order[n]].soil = n >= veryStart ? 2 : 1
   }
 }
 
@@ -2075,6 +2072,7 @@ function finishWorld(w, lakes) {
     trees = 0,
     rock = 0,
     ore = 0,
+    cliff = 0,
     openFertile = 0,
     openVery = 0,
     barren = 0
@@ -2091,7 +2089,9 @@ function finishWorld(w, lakes) {
     if (t.kind === 'tree') trees++
     else if (t.kind === 'rock') rock++
     else if (t.kind === 'ore') ore++
+    else if (t.kind === 'cliff') cliff++
   }
+  if (cliff > land * CLIFF_SHARE_MAX) return null
   const share = land / (N * N)
   if (share < LAND_MIN || share > LAND_MAX) return null
   // Fertility: most open ground is fertile or very fertile, very fertile patches are common, and barren soil

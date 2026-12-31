@@ -5,7 +5,7 @@ import { place, all, stock, invalid, hasTreasury } from '../src/town.js'
 import { book } from '../src/catalog.js'
 import { index, cells, X, Z, N, distance } from '../src/world.js'
 
-test('every catalog building has a valid plot given prerequisites, resources and no road', () => {
+test('every catalog building has a valid plot given prerequisites, resources and roads', () => {
   const s = game(71, 'Paxlon')
   s.peak = 500
   for (const t of s.tiles) t.b = 0
@@ -15,6 +15,17 @@ test('every catalog building has a valid plot given prerequisites, resources and
   s.buildings[1] = keep
   s.tiles[keep.i].b = 1
   Object.assign(keep.stock, { wood: 9000, stone: 9000, gold: 9000, tools: 9000, iron: 9000, coal: 9000, bread: 9000, grain: 9000, fruit: 9000, meat: 9000, fish: 9000, fillets: 9000 })
+  // A road ring beside the Keep: houses must stand within 3 tiles of a road, stone road or bridge.
+  let rid = -1
+  for (let dz = -5; dz <= 5; dz++)
+    for (let dx = -5; dx <= 5; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== 4) continue
+      const j = index(hx + dx, hz + dz)
+      if (j < 0 || s.tiles[j].b || s.tiles[j].kind !== 'grass' || s.tiles[j].h !== 0.32) continue
+      s.tiles[j].b = rid
+      s.buildings[rid] = { id: rid, type: 'road', work: 0, level: 1, area: [j], i: j, paused: false }
+      rid--
+    }
   let id = -1
   for (const d of Object.values(book)) if (d.requires)
     s.buildings[id--] = { id, type: d.requires, work: 0, level: 1, area: [], i: index(hx, hz + 1), paused: false }

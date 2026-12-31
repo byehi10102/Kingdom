@@ -25,9 +25,10 @@ test('founding freezes the clock, checks roads and delivers materials before lab
   assert(found(s, at(s, -1, -1)))
   assert.equal(s.people.length, 5)
   assert(!found(s, at(s, 3, 2)))
-  // Buildings never need a road nearby; roads only speed up walking.
-  assert.equal(invalid(s, 'hovel', at(s, -1, 3)), '')
+  // Houses need a road within 3 tiles: the plot is refused before the road, then allowed.
+  assert.equal(invalid(s, 'hovel', at(s, -1, 3)), 'Houses need a road within 3 tiles')
   assert(place(s, 'road', at(s, 0, 2)))
+  assert.equal(invalid(s, 'hovel', at(s, -1, 3)), '')
   const home = place(s, 'hovel', at(s, -1, 3)),
     tree = place(s, 'cut', at(s, -5, -3))
   assert(home && tree)

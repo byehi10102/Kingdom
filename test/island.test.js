@@ -499,12 +499,12 @@ test('interior variation: clean forest regions, scattered dark rock patches inst
   }
 })
 
-test('most open ground is fertile: very fertile patches are common and barren soil stays a minority', () => {
+test('every land tile is fertile or very fertile: new maps have no muddy brown barren soil', () => {
   for (const seed of seeds) {
     const f = facts(seed)
+    assert.equal(f.barren, 0, `seed ${seed}: ${f.barren} barren soil tiles (want 0)`)
     assert(f.openFertile / f.land >= 0.57, `seed ${seed}: open fertile and very fertile grass is ${((f.openFertile / f.land) * 100).toFixed(1)}% of the land (want >= 57%)`)
     assert(f.openVery / f.land >= 0.17, `seed ${seed}: open very fertile grass is ${((f.openVery / f.land) * 100).toFixed(1)}% of the land (want >= 17%)`)
-    assert(f.barren / f.land <= 0.2, `seed ${seed}: barren soil is ${((f.barren / f.land) * 100).toFixed(1)}% of the land (want <= 20%)`)
   }
 })
 

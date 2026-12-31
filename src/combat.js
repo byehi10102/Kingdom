@@ -7,7 +7,7 @@ import { award } from './kingdom.js'
 import { deposit } from './town.js'
 // The settlement can defend itself once a tower, barracks or archery school stands finished.
 export const defended = (s) =>
-  all(s).some((b) => ready(b) && ['tower', 'ballista', 'greekfire', 'barracks', 'archery'].includes(b.type))
+  all(s).some((b) => ready(b) && ['tower', 'ballista', 'greekfire', 'cannon', 'barracks', 'archery'].includes(b.type))
 export function raid(s, wave = 1, war = false, who = 0) {
   const coast = []
   for (let i = 0; i < s.tiles.length; i++)
@@ -223,8 +223,11 @@ export function combat(s, dt) {
     // A crew whose yearly wage went unpaid stops work until the wage is paid.
     if (b.unpaid) continue
     if (d.fuel && !spend(s, { [d.fuel]: d.fuelCost || 2 }, b.i)) continue
-    const e = live(b.i).find((foe) => !(d.noAir && foe.kind === 'drake'))
-    if (e && distance(e.i, b.i) <= reach(b)) {
+    // Greek Fire cannot hit dragons; Dragon Stakes hit only flying dragons (drakes). Other towers hit anything.
+    const e = live(b.i).find(
+      (foe) => !(d.noAir && foe.kind === 'drake') && !(d.onlyAir && foe.kind !== 'drake') && distance(foe.i, b.i) <= reach(b),
+    )
+    if (e) {
       // Great Library research: Armor Piercing Arrows (archer towers) and Ballista bolts add 25% damage.
       const tech = (b.type === 'tower' && s.research?.archers) || (b.type === 'ballista' && s.research?.ballista) ? 1.25 : 1
       const damage = d.damage * b.level * (hasBuilding(s, 'chamber') ? 1.15 : 1) * tech

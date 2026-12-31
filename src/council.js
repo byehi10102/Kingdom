@@ -278,7 +278,7 @@ export function council(s) {
       }
     }
   }
-  const why = { base: 0, tax: 0, services: 0, neighborhood: 0, waterfront: 0, festival: 0, diet: 0, hunger: 0, demands: 0, housing: 0, fuel: 0, rugs: 0, homeless: 0, jobless: 0, sick: 0, health: 0, events: 0 }
+  const why = { base: 0, tax: 0, services: 0, neighborhood: 0, waterfront: 0, festival: 0, diet: 0, hunger: 0, demands: 0, housing: 0, fuel: 0, rugs: 0, homeless: 0, jobless: 0, sick: 0, health: 0, events: 0, witch: 0 }
   let careN = 0,
     cleanN = 0,
     dietSum = 0,
@@ -322,6 +322,8 @@ export function council(s) {
       fuel: -unfed,
       rugs: s.rugsUntil > s.time ? 6 : 0,
       events: moodJoy(s),
+      // Using the witch's spells while a Chapel, Church or Cathedral stands costs 15 happiness for a year.
+      witch: s.mood?.witchUntil > s.time ? -15 : 0,
       homeless: home ? 0 : -24,
       jobless: p.baby || p.job || enlisted(p) ? 0 : -7,
       sick: p.sick ? -16 : 0,
