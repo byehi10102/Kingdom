@@ -8,7 +8,7 @@ import { deposit } from './town.js'
 // The settlement can defend itself once a tower, barracks or archery school stands finished.
 export const defended = (s) =>
   all(s).some((b) => ready(b) && ['tower', 'ballista', 'greekfire', 'cannon', 'barracks', 'archery'].includes(b.type))
-export function raid(s, wave = 1, war = false, who = 0) {
+export function raid(s, wave = 1, war = false, who = 0, landAt = null) {
   const coast = []
   for (let i = 0; i < s.tiles.length; i++)
     if (passable(s, i, true) && neighbors(i).some((j) => !s.tiles[j].h) && distance(i, s.capital) > 7)
@@ -23,7 +23,7 @@ export function raid(s, wave = 1, war = false, who = 0) {
       .find((i) => route(s, i, [s.capital], true)) ??
     null
   const r = war ? s.rivals?.[who] : null
-  const land = r?.port ?? shore
+  const land = landAt ?? r?.port ?? shore
   if (land == null) return
   if (!war && shore != null) s.raidSpot = shore
   const n = war ? 3 : Math.min(24, Math.ceil((1 + wave + s.peak / 30) * rules.danger[s.mode]))
@@ -300,6 +300,20 @@ export function combat(s, dt) {
         s.mood = s.mood || {}
         s.mood.routUntil = s.time + rules.year
         award(s, 'ogreslayer')
+      }
+      // A beaten rival war party weakens that kingdom: it loses people and gold, and sues for peace when spent.
+      if (e.war && typeof e.rival === 'number' && s.rivals?.[e.rival]?.war) {
+        const r = s.rivals[e.rival]
+        r.pop = Math.max(2, (r.pop || 0) - 1)
+        r.gold = Math.max(0, (r.gold || 0) - 3)
+        r.grain = Math.max(0, (r.grain || 0) - 1)
+        if (r.pop <= 2 && r.war) {
+          r.war = false
+          r.trust = 10
+          s.enemies = s.enemies.filter((x) => !(x.war && (x.rival || 0) === e.rival))
+          s.rivalShips = (s.rivalShips || []).filter((sh) => !(sh.rival === e.rival && sh.kind === 'war'))
+          log(s, `${r.name} is beaten back and sues for peace.`)
+        }
       }
     }
   s.enemies = s.enemies.filter((e) => e.hp > 0)

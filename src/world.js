@@ -41,12 +41,11 @@ const SMALL_ISLAND = 30, // landmasses this size or smaller get no Keep pad
   KEEP_OPEN_TARGET = 86, // keep opening cliff bands until this many tiles are reachable ...
   KEEP_WALK_BIG = 85, // ... and a large island must end up with at least this many
   KEEP_WALK_SMALL = 55, // small islets only need a walkable clearing and shore
-  MAIN_ISLANDS = 4, // landmasses bigger than SMALL_ISLAND: one dominant home island + three secondary islands
+  MAIN_ISLANDS = 4, // landmasses bigger than SMALL_ISLAND: four islands of similar size
   EDGE_KEEP = 6, // no land tile lies closer than this to the map border
-  DOM_SHARE_MIN = 0.42, // the dominant (home) island's share of all land
-  DOM_SHARE_MAX = 0.65,
-  SECOND_SHARE_MIN = 0.09, // each secondary island's share of all land
-  SECOND_SHARE_MAX = 0.23,
+  ISLAND_SHARE_MIN = 0.19, // every main island's share of all land
+  ISLAND_SHARE_MAX = 0.31,
+  ISLAND_EVEN_MAX = 1.45, // biggest main island / smallest main island
   ISLAND_ELONG_MIN = 1.18, // long axis / short axis of every main island
   ISLAND_ELONG_MAX = 2.35, // ... thick-armed islands, never snakes
   BAY_DEPTH_MIN = 0.32, // a deep bay reaches this share of the island's width toward its centre
@@ -179,13 +178,15 @@ function rollCharacter(s) {
   // Octave weights come from makeFbm; here the warp, sea level, noise strength and home size all roll too.
   // Warm up the LCG so neighbouring seeds do not start with near-identical rolls.
   for (let i = 0; i < 6; i++) roll()
-  // One dominant home island and three secondary islands: the rolled land target and dominant share set
-  // their base radii. The planner in step 2 decides where they sit, so every seed gets a different map.
+  // Four islands of similar size: the rolled land target is split into four near-equal shares (the home
+  // island rolls a little extra) and each share sets one island's base radius. The planner in step 2
+  // decides where they sit, so every seed gets a different map.
   const landTarget = rnd(0.31, 0.35),
-    domShare = rnd(0.5, 0.6),
     landArea = landTarget * N * N,
-    bigR = clamp(Math.sqrt((landArea * domShare) / 2.9), 44, 64),
-    smallR = clamp(Math.sqrt((landArea * (1 - domShare)) / (3 * 2.9)), 27, 36),
+    rawShares = [rnd(0.25, 0.30), rnd(0.225, 0.265), rnd(0.225, 0.265), rnd(0.225, 0.265)],
+    shareSum = rawShares.reduce((n, f) => n + f, 0),
+    shares = rawShares.map((f) => f / shareSum),
+    rBase = shares.map((f) => clamp(Math.sqrt((landArea * f) / 2.9), 38, 48)),
     seaLevel = rnd(0.16, 0.2),
     noiseAmp = rnd(0.55, 0.78),
     warpAmp = rnd(3.5, 6),
@@ -213,9 +214,8 @@ function rollCharacter(s) {
     pickInt,
     home: { x: 0, z: 0 },
     homeLake: null,
-    bigR,
-    smallR,
-    domShare,
+    shares,
+    rBase,
     waterReach,
     waterBoost,
     moistWarp,
@@ -237,9 +237,9 @@ function rollCharacter(s) {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Step 2: plan the landmasses. One dominant home island and three secondary islands, each an anisotropic
-// main bump with a rolled number of bent arms of thick lobes, a deep bay on a rolled side and 0-2 smaller
-// coves. They sit across a rolled side and the far side of the map, so wide deep-water channels separate
+// Step 2: plan the landmasses. Four islands of similar size, each an anisotropic
+// main bump with a rolled number of thick lobes and a deep bay on a rolled side, plus 0-1 smaller
+// coves. They sit in the four quadrants of a rolled grid so wide deep-water channels separate
 // every pair. Every planned coast keeps a safety margin from the map edge. 0-2 tiny skerries fill open water.
 // ---------------------------------------------------------------------------------------------------------
 const TAU = Math.PI * 2,
@@ -559,16 +559,16 @@ function planMainIsland(P, groups, qx, qz, baseAng, r, isHome) {
       ang = baseAng + rnd(-0.22, 0.22),
       baySide = roll() < 0.5 ? 1 : -1,
       g = { bumps: [], main: true }
-    const main = bentBody(P, g, cx, cz, ang, r * rnd(0.95, 1.05), {
-      sx: isHome ? rnd(1.28, 1.45) : rnd(1.28, 1.5),
+    const main = bentBody(P, g, cx, cz, ang, r * rnd(0.96, 1.04), {
+      sx: rnd(1.2, 1.34),
       sz: rnd(0.86, 0.98),
-      lobe: rnd(0.45, 0.58),
-      step: isHome ? rnd(0.26, 0.34) : rnd(0.22, 0.3),
-      bend: isHome ? rnd(0.35, 0.8) : rnd(0.15, 0.5),
-      shrink: 0.8,
-      forward: pickInt(0, 2),
-      back: pickInt(0, isHome ? 2 : 1),
-      backScale: 0.82,
+      lobe: rnd(0.42, 0.55),
+      step: rnd(0.24, 0.32),
+      bend: rnd(0.2, 0.6),
+      shrink: 0.78,
+      forward: roll() < 0.5 ? 1 : 0,
+      back: roll() < 0.3 ? 1 : 0,
+      backScale: 0.78,
       side: baySide,
     })
     if (groups.some((o) => coastGap(g, o) < MIN_PLAN_GAP)) continue
@@ -622,13 +622,13 @@ function planMainIsland(P, groups, qx, qz, baseAng, r, isHome) {
   return null
 }
 
-// One dominant island across a rolled side of the map and three secondary islands in a row on the far side.
-// The whole layout is turned by a rolled quarter-turn (north, east, south or west) and slightly tilted, so
-// the home island lands in a different region of the map every seed. Wide deep-water channels separate the
-// islands: the dominant island rolls its place along its side, the secondaries roll their spacing and
-// headings. 0-2 tiny skerries fill gaps in open water. Returns null when the four islands cannot be placed.
+// Four islands of similar size, one in each quadrant of a rolled grid (2 columns by 2 rows). The whole
+// layout is turned by a rolled quarter-turn (north, east, south or west) and slightly tilted, so the home
+// island lands in a different quadrant every seed. Each island rolls its own size and heading inside its
+// quadrant; wide deep-water channels separate every pair. 0-2 tiny skerries fill gaps in open water.
+// Returns null when the four islands cannot be placed.
 function planArchipelago(P) {
-  const { roll, rnd, pickInt, bigR, smallR } = P
+  const { roll, rnd, pickInt, rBase } = P
   const groups = [],
     turn = pickInt(0, 3) * (Math.PI / 2) + rnd(-0.09, 0.09),
     ux = Math.cos(turn),
@@ -637,19 +637,23 @@ function planArchipelago(P) {
     vz = Math.cos(turn),
     at = (lx, lz) => [mid + lx * ux + lz * vx, mid + lx * uz + lz * vz],
     R = mid - PLAN_EDGE,
-    domLx = rnd(-(R - 1.35 * bigR), R - 1.35 * bigR),
-    domLz = -(R - 0.88 * bigR) + rnd(-4, 6),
-    [dvx, dvz] = at(domLx, domLz),
-    dominant = planMainIsland(P, groups, dvx, dvz, turn, bigR * rnd(0.97, 1.03), true)
-  if (!dominant) return null
-  groups.push(dominant)
-  const rowLz = domLz + 0.88 * bigR + rnd(12, 18) + 1.22 * smallR,
-    halfSpan = R - 0.9 * smallR - rnd(12, 20)
-  for (let k = 0; k < MAIN_ISLANDS - 1; k++) {
-    const lx = (k - 1) * halfSpan * rnd(0.92, 1.04) + rnd(-5, 5),
-      lz = rowLz + rnd(-9, 9),
+    gx = R * rnd(0.5, 0.52),
+    gz = R * rnd(0.43, 0.47),
+    slots = [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ],
+    homeSlot = pickInt(0, MAIN_ISLANDS - 1),
+    order = [homeSlot, ...[0, 1, 2, 3].filter((k) => k !== homeSlot)]
+  for (const k of order) {
+    const [sx, sz] = slots[k],
+      lx = sx * gx + rnd(-4, 4),
+      lz = sz * gz + rnd(-4, 4),
       [px, pz] = at(lx, lz),
-      g = planMainIsland(P, groups, px, pz, turn + Math.PI / 2, smallR * rnd(0.9, 1.1), false)
+      // Long axes lie roughly along the grid's rows so neighbours never point their length at each other.
+      g = planMainIsland(P, groups, px, pz, turn + rnd(-0.4, 0.4), rBase[k], k === homeSlot)
     if (!g) return null
     groups.push(g)
   }
@@ -2017,7 +2021,7 @@ function finishWorld(w, lakes) {
   plantSkerryTrees(w)
   // Cleanup: drop stray landmasses larger than a skerry (noise can cut a headland loose). The four biggest
   // landmasses and the home island are always kept, beside up to three tiny skerries; every other piece
-  // becomes open water, so every map reads as one dominant island, three secondary islands and a few islets.
+  // becomes open water, so every map reads as four similar islands and a few islets.
   let final = null
   for (let pass = 0; pass < 3 && !final; pass++) {
     const lab = labelLand(tiles),
@@ -2099,16 +2103,18 @@ function finishWorld(w, lakes) {
   // the tree cover the player asked for.
   const dense = Math.max(0, (w.woods ?? 1) - 1)
   if (openFertile / land < FERTILE_MIN - dense * 0.3 || openVery / land < VERY_FERTILE_MIN - dense * 0.15 || barren / land > BARREN_MAX) return null
-  // Four main islands: one dominant home island (40-56% of the land) and three secondary islands (12-25%
-  // each). They sit far apart: every pair of main islands is at least CHANNEL_MIN tiles of water apart, and
-  // every island has a neighbour within CHANNEL_MAX tiles. All are elongated, though thick-armed, not snakes.
-  if (homeComp.id !== islands[0].id) return null
-  if (islands[0].size / land < DOM_SHARE_MIN || islands[0].size / land > DOM_SHARE_MAX) return null
+  // Four main islands of similar size: every island holds 19-31% of the land and the biggest island is at
+  // most 1.45 times the smallest. They sit far apart: every pair of main islands is at least CHANNEL_MIN
+  // tiles of water apart, and every island has a neighbour within CHANNEL_MAX tiles. All are elongated,
+  // though thick-armed, not snakes. The home island can be any of the four.
+  if (!islands.some((c) => c.id === homeComp.id)) return null
+  const sizes = islands.map((c) => c.size)
+  if (Math.max(...sizes) / Math.min(...sizes) > ISLAND_EVEN_MAX) return null
   for (let k = 0; k < islands.length; k++) {
     const c = islands[k],
       f = c.size / land,
       e = compPca(c).elong
-    if (k > 0 && (f < SECOND_SHARE_MIN || f > SECOND_SHARE_MAX)) return null
+    if (f < ISLAND_SHARE_MIN || f > ISLAND_SHARE_MAX) return null
     if (e < ISLAND_ELONG_MIN || e > ISLAND_ELONG_MAX) return null
   }
   // Big negative shapes: 1-2 deep bays reaching >= BAY_DEPTH_MIN of the width on every main island, and at most 3 lakes.

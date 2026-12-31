@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { world, cells, index, ground, neighbors, N, X, Z, BIG_ISLAND } from '../src/world.js'
-import { game, found, diplomacy, restore } from '../src/game.js'
+import { game, found, diplomacy, restore, tick } from '../src/game.js'
 import { invalid, revealMap, place, passable, all } from '../src/town.js'
 const landIslands = (s) => {
   const seen = new Set(),
@@ -165,6 +165,13 @@ test('after choosing an island, Greyhaven claims another large island and fog hi
     assert(diplomacy(s, 'war', 2))
     assert.equal(s.rivals[2].war, true)
     assert.equal(s.rivals[0].war, false)
+    const warShip = s.rivalShips.find((sh) => sh.rival === 2 && sh.kind === 'war')
+    assert(warShip, 'declaring war sends a Dunmarch war ship')
+    assert(warShip.path.length >= 2 && !s.tiles[warShip.path[0]].h, 'the war ship sails on water')
+    assert.equal(s.rivals[2].seen, true, 'declaring war reveals the rival')
+    // The war ship reaches the coast, then its landing party appears on the shore.
+    warShip.t = warShip.path.length
+    for (let n = 0; n < 4; n++) tick(s)
     assert(s.enemies.some((e) => e.war && e.rival === 2), 'the war party belongs to Dunmarch')
     all(s).find((b) => b.type === 'keep').stock.gold = 60
     assert(diplomacy(s, 'peace', 2))

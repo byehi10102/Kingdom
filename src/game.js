@@ -18,6 +18,7 @@ import {
   colony,
   walkReach,
   stock,
+  revealMap,
 } from './town.js'
 import { index, random, distance, cells, neighbors, N, X, Z, SHOAL_MAX } from './world.js'
 import { rules, book, modeName, food, foes } from './catalog.js'
@@ -26,7 +27,8 @@ import { council } from './council.js'
 import { route } from './routes.js'
 
 const RIVAL_NAMES = ['Greyhaven', 'Valeholm', 'Dunmarch']
-const makeRival = (name) => ({ name, i: index(146, 50), pop: 5, wood: 8, grain: 15, trust: 25, war: false, sites: [], port: null })
+const RIVAL_CAP = 36
+const makeRival = (name) => ({ name, i: index(146, 50), pop: 5, wood: 8, grain: 15, stone: 6, gold: 12, trust: 25, war: false, sites: [], port: null, harbor: null, seen: false, nextRaid: 0, nextTrade: 0 })
 // `rival` is a read-only alias for the first rival kingdom; saves store the list once, in `rivals`.
 const linkRival = (s) =>
   Object.defineProperty(s, 'rival', { get: () => s.rivals[0], enumerable: false, configurable: true })
@@ -36,6 +38,7 @@ export function game(seed, mode = 'Summon', woods, pioneer = false) {
   s.rugsUntil = 0
   // Three rival kingdoms — one for each of the other three large islands, never the player's island.
   s.rivals = RIVAL_NAMES.map(makeRival)
+  s.rivalShips = []
   linkRival(s)
   if (!pioneer) placeRival(s)
   // Every game has one witch's hut in the home island's woods: the established hamlet gets it now, a fresh
@@ -45,10 +48,15 @@ export function game(seed, mode = 'Summon', woods, pioneer = false) {
 }
 // Moves each rival kingdom (and its outposts) onto its own large island that is not the player's, and finds its war port.
 function placeRival(s, avoid = s.capital) {
+  s.rivalShips = []
   for (const r of s.rivals) {
     for (const site of r.sites) for (const j of plot(site.i, site.type)) if (s.tiles[j]?.kind === 'rival') s.tiles[j].kind = s.tiles[j].h ? 'grass' : 'water'
     r.sites = []
     r.port = null
+    r.harbor = null
+    r.seen = false
+    r.nextRaid = 0
+    r.nextTrade = 0
   }
   const big = (s.isles || []).filter((c) => c.r >= 18).sort((a, b) => b.r - a.r)
   const far = big.filter((c) => distance(index(Math.round(c.cx), Math.round(c.cz)), avoid) > c.r * 0.85 + 10)
@@ -91,6 +99,7 @@ function placeRival(s, avoid = s.capital) {
     r.i = centre
     for (const [dx, dz, type] of starter) outpost(s, r, index(X(centre) + dx, Z(centre) + dz), type)
     choosePort(s, r)
+    chooseHarbor(s, r)
     ok = true
   }
   return ok
@@ -104,6 +113,105 @@ function choosePort(s, r) {
     (_, i) => passable(s, i) && distance(s.capital, i) > 7 && neighbors(i).some((j) => !s.tiles[j].h),
   )
   r.port = coast.find((i) => route(s, i, [s.capital], true)) ?? null
+}
+// A rival's home harbour: the water tile next to its settlement nearest to its Keep. Its ships set sail here.
+function chooseHarbor(s, r) {
+  let best = -1,
+    bd = 1e9
+  for (let i = 0; i < s.tiles.length; i++) {
+    const t = s.tiles[i]
+    if (t.h || t.b || t.kind === 'rival') continue
+    if (!neighbors(i).some((j) => s.tiles[j].kind === 'rival' || s.tiles[j].b)) continue
+    const d = distance(i, r.i)
+    if (d < bd) {
+      bd = d
+      best = i
+    }
+  }
+  if (best < 0)
+    for (let i = 0; i < s.tiles.length; i++) {
+      const t = s.tiles[i]
+      if (t.h || t.b) continue
+      const d = distance(i, r.i)
+      if (d < bd) {
+        bd = d
+        best = i
+      }
+    }
+  r.harbor = best >= 0 ? best : null
+}
+// Shortest water route between two sea tiles, as a list of tile indices (null when no route exists).
+function seaPath(s, from, to) {
+  if (from == null || to == null || from < 0 || to < 0 || s.tiles[from].h || s.tiles[to].h) return null
+  const prev = new Int32Array(N * N).fill(-2),
+    q = [from]
+  prev[from] = -1
+  for (let n = 0; n < q.length; n++) {
+    const i = q[n]
+    if (i === to) {
+      const path = []
+      for (let k = to; k >= 0; k = prev[k]) path.push(k)
+      return path.reverse()
+    }
+    for (const j of neighbors(i)) if (prev[j] === -2 && !s.tiles[j].h && !s.tiles[j].b) {
+      prev[j] = i
+      q.push(j)
+    }
+  }
+  return null
+}
+// Water tile a rival ship sails to: the shore beside its war landing beach, or the water beside a working dock.
+function shipTarget(s, r, kind) {
+  if (kind === 'war') {
+    if (r.port == null) return null
+    const near = nearby(s, r.port, 3, (t) => !t.h && !t.b)[0]
+    return near == null ? null : { to: near, land: r.port }
+  }
+  const dock = all(s).find((b) => b.type === 'dock' && ready(b) && b.staff > 0 && !b.paused)
+  if (!dock) return null
+  const near = nearby(s, dock.i, 6, (t) => !t.h && !t.b)[0]
+  return near == null ? null : { to: near, land: null }
+}
+const SHIP_SPEED = { war: 1.5, trade: 1.1 }
+// Launch one of a rival's ships from its harbour. War ships carry a landing party; trade ships sail to your dock.
+function sendShip(s, k, kind) {
+  const r = s.rivals?.[k]
+  if (!r) return null
+  if (r.harbor == null) chooseHarbor(s, r)
+  if (r.harbor == null) return null
+  const target = shipTarget(s, r, kind)
+  if (!target) return null
+  const path = seaPath(s, r.harbor, target.to)
+  if (!path || path.length < 2) return null
+  const ship = { id: s.next++, rival: k, kind, path, t: 0, land: target.land }
+  ;(s.rivalShips ||= []).push(ship)
+  log(s, kind === 'war' ? `${r.name}'s war ship is approaching your coast!` : `A merchant ship from ${r.name} is sailing to your dock.`)
+  return ship
+}
+// Advance every rival ship. A war ship lands its party at the shore; a trade ship pays gold and trust at your dock.
+function updateShips(s) {
+  const list = (s.rivalShips ||= [])
+  for (let n = list.length - 1; n >= 0; n--) {
+    const sh = list[n],
+      r = s.rivals?.[sh.rival]
+    if (!r || (sh.kind === 'war' && !r.war)) {
+      list.splice(n, 1)
+      continue
+    }
+    sh.t += (SHIP_SPEED[sh.kind] || 1.2) * rules.tick
+    if (sh.t < sh.path.length - 1 + 1.2) continue
+    list.splice(n, 1)
+    if (sh.kind === 'war') {
+      const before = s.enemies.length
+      raid(s, 1, true, sh.rival, sh.land)
+      if (s.enemies.length > before) log(s, `${r.name}'s war ship has landed on your coast!`)
+    } else if (sh.kind === 'trade') {
+      r.trust = Math.min(100, r.trust + 3)
+      const gold = 6 + Math.min(10, Math.floor((r.pop || 0) / 4))
+      deposit(s, 'gold', gold)
+      log(s, `A merchant ship from ${r.name} has traded at your dock (+${gold} gold, +3 trust).`)
+    }
+  }
 }
 // Wolf packs live in forest dens 16-34 tiles from the Keep. Each pack has its own den and hunts together.
 export function spawnWolves(s, packs = 2, per = 4) {
@@ -294,11 +402,12 @@ export function diplomacy(s, act, who = 0) {
   const space = stores(s)
     .filter((b) => accepts(b, 'wood'))
     .reduce((n, b) => n + capacity(b) - count(b.stock), 0)
-  if (act === 'gift' && !r.war && r.trust < 100 && spend(s, { gold: rules.gift }))
+  if (act === 'gift' && !r.war && r.trust < 100 && spend(s, { gold: rules.gift })) {
     r.trust = Math.min(100, r.trust + 25)
-  else if (
-    act === 'trade' &&
+    r.seen = true
+  } else if (act === 'trade' &&
     !r.war &&
+    r.seen &&
     r.wood >= rules.trade.wood &&
     space + rules.trade.gold >= rules.trade.wood &&
     spend(s, { gold: rules.trade.gold })
@@ -309,11 +418,15 @@ export function diplomacy(s, act, who = 0) {
   } else if (act === 'war' && !r.war) {
     r.trust = 0
     r.war = true
-    raid(s, 1, true, who)
+    r.seen = true
+    // The first war ship sails at once; if there is no sea route it lands a party straight away instead.
+    if (!sendShip(s, who, 'war')) raid(s, 1, true, who)
+    r.nextRaid = s.time + 120
   } else if (act === 'peace' && r.war && spend(s, { gold: 15 })) {
     r.trust = 15
     r.war = false
     s.enemies = s.enemies.filter((e) => !(e.war && (e.rival || 0) === who))
+    s.rivalShips = (s.rivalShips || []).filter((sh) => !(sh.rival === who && sh.kind === 'war'))
   } else return false
   log(s, `${r.name}: ${r.war ? 'at war' : r.trust >= 70 ? 'allied' : 'at peace'}.`)
   return true
@@ -350,35 +463,87 @@ export function merchant(s, deal) {
   s.ship.orders--
   return true
 }
+const RIVAL_COST = {
+  farm: { wood: 8 },
+  logger: { wood: 8 },
+  hovel: { wood: 8 },
+  cottage: { wood: 10, stone: 4 },
+  quarry: { wood: 8 },
+  tower: { wood: 10, stone: 8 },
+}
+const rivalSites = (r, type) => r.sites.filter((a) => a.type === type).length
+const rivalBeds = (r) => rivalSites(r, 'keep') * 6 + rivalSites(r, 'hovel') * 4 + rivalSites(r, 'cottage') * 8
+// One new rival building on open ground within 6 tiles of its Keep, nearest spot first.
+function buildRival(s, r, type) {
+  const spots = nearby(s, r.i, 6, (_, i) => {
+    if (i === r.port || s.tiles[i]?.kind !== 'grass' || s.tiles[i].b || s.people.some((p) => p.i === i)) return false
+    if (!plot(i, type).every((j) => j >= 0 && j !== r.port && !s.tiles[j].b && s.tiles[j].kind === 'grass' && !s.people.some((p) => p.i === j))) return false
+    return type !== 'quarry' || neighbors(i).some((j) => s.tiles[j].kind === 'rock')
+  })
+  if (!spots.length) return false
+  outpost(s, r, spots[0], type)
+  return true
+}
+// Rival kingdoms grow their own towns every 30 seconds: they gather food, timber, stone and gold, build homes
+// and workplaces, send trade ships at peace and war ships when at war, and learn your kingdom exists when
+// your sight reaches their island.
 function neighbor(s) {
   for (const [k, r] of (s.rivals || []).entries()) {
-    const count = (t) => r.sites.filter((a) => a.type === t).length
-    r.grain += Math.min(count('farm'), r.pop) * 6 - Math.ceil(r.pop * 0.6)
-    r.wood += Math.min(count('logger'), Math.floor(r.pop / 3)) * 4
+    const farms = rivalSites(r, 'farm'),
+      loggers = rivalSites(r, 'logger'),
+      quarries = rivalSites(r, 'quarry')
+    r.stone ??= 0
+    r.gold ??= 0
+    r.wood += Math.min(loggers, Math.floor(r.pop / 3)) * 3
+    r.stone += quarries * 2
+    r.gold += Math.floor(r.pop / 5) + (r.trust >= 70 ? 2 : 0)
+    r.grain += Math.min(farms, r.pop) * 4 - Math.ceil(r.pop * 0.5)
     if (r.grain < 0) {
       r.pop = Math.max(2, r.pop - 1)
       r.grain = 0
-    } else if (r.grain > 4 && r.pop < count('cottage') * 5 + count('hovel') * 3) r.pop++
-    if (r.wood >= 12 && r.sites.length < 22) {
-      const type = r.pop >= count('farm') * 8 ? 'farm' : count('logger') < r.pop / 7 ? 'logger' : 'hovel'
-      const i = nearby(s, r.i, 5, (_, i) =>
-        plot(i, type).every(
-          (j) =>
-            j !== r.port && !s.tiles[j]?.b && s.tiles[j]?.kind === 'grass' && !s.people.some((p) => p.i === j),
-        ),
-      )[0]
-      if (i != null) {
-        outpost(s, r, i, type)
-        r.wood -= 12
+    } else if (s.time % 60 === 0 && r.grain > 4 && r.pop < Math.min(RIVAL_CAP, rivalBeds(r))) r.pop++
+    if (s.time % 30 === 0 && r.sites.length < 30) {
+      const wish = []
+      if (r.pop >= rivalBeds(r)) wish.push(r.pop >= 12 ? 'cottage' : 'hovel')
+      if (farms * 6 < r.pop) wish.push('farm')
+      if (loggers * 6 < r.pop) wish.push('logger')
+      if (r.pop >= 12 && quarries < 1 + Math.floor(r.pop / 12)) wish.push('quarry')
+      if (r.pop >= 14 && rivalSites(r, 'tower') < Math.floor(r.pop / 12)) wish.push('tower')
+      if (r.pop >= 10 && rivalSites(r, 'cottage') < Math.floor(r.pop / 10)) wish.push('cottage')
+      wish.push('hovel')
+      for (const type of wish) {
+        const cost = RIVAL_COST[type] || { wood: 8 }
+        if (r.wood < cost.wood || r.stone < (cost.stone || 0)) continue
+        if (buildRival(s, r, type)) {
+          r.wood -= cost.wood
+          r.stone -= cost.stone || 0
+          break
+        }
       }
     }
-    if (r.war && s.time % 120 === 0 && r.grain >= 4) {
-      r.grain -= 4
-      raid(s, 1, true, k)
+    // War ships carry landing parties; one sails every two minutes while the war lasts.
+    if (r.war && s.time >= (r.nextRaid || 0) && r.grain >= 4 && !(s.rivalShips || []).some((sh) => sh.rival === k && sh.kind === 'war')) {
+      if (sendShip(s, k, 'war')) {
+        r.grain -= 4
+        r.nextRaid = s.time + 120
+      } else r.nextRaid = s.time + 60
+    }
+    // At peace, a trusting rival sends a merchant ship to a working dock.
+    if (!r.war && r.trust >= 35 && s.time >= (r.nextTrade || 0) && s.time >= 90 && !(s.rivalShips || []).some((sh) => sh.rival === k && sh.kind === 'trade')) {
+      r.nextTrade = sendShip(s, k, 'trade') ? s.time + 180 : s.time + 60
     }
     if (r.trust >= 70 && r.grain >= 20 && s.time % rules.day === 0) {
       r.grain -= 6 - deposit(s, 'grain', 6)
     }
+  }
+  // Discovery: your Keep, buildings, Outposts or Exploration Ship make their island visible.
+  if ((s.rivals || []).some((r) => !r.seen)) {
+    const vis = revealMap(s)
+    for (const r of s.rivals || [])
+      if (!r.seen && (vis[r.i] || r.sites.some((site) => vis[site.i]))) {
+        r.seen = true
+        log(s, `Your scouts have sighted the rival kingdom of ${r.name}!`)
+      }
   }
 }
 // Heavy rain floods coastal farms (within 2 tiles of water) and washes out the crop growing in the field.
@@ -494,6 +659,7 @@ export function tick(s) {
     }
     log(s, `${label} begins.`)
   }
+  updateShips(s)
   population(s, rules.tick)
   combat(s, rules.tick)
   if (s.time % 1 === 0) {
@@ -522,7 +688,14 @@ export function restore(text) {
     for (const r of s.rivals.filter(Boolean)) {
       r.name ??= 'Greyhaven'
       r.port ??= null
+      r.harbor ??= null
+      r.seen ??= false
+      r.stone ??= 6
+      r.gold ??= 12
+      r.nextRaid ??= 0
+      r.nextTrade ??= 0
     }
+    s.rivalShips ??= []
     s.rugsUntil ??= 0
     for (const b of [...all(s), ...s.rivals.flatMap((r) => r?.sites ?? [])]) {
       if (b.type === 'house') b.type = 'cottage'

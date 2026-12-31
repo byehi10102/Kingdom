@@ -3998,6 +3998,31 @@ export function scenery(v) {
         add(cube, 0xcdeef0, bx - dirx * 0.46, 0.03, bz - dirz * 0.46, 0.16, 0.018, 0.42, ang)
       }
     }
+    // Rival ships: war longships sail to your coast and merchant cogs to your dock; they bob on the waves.
+    for (const sh of s.rivalShips || []) {
+      const path = sh.path || []
+      if (path.length < 2) continue
+      const war = sh.kind === 'war',
+        speed = war ? 1.5 : 1.1,
+        T = Math.max(0, Math.min(path.length - 1, (sh.t || 0) + alpha * speed)),
+        i0 = Math.min(path.length - 2, Math.floor(T)),
+        f = Math.max(0, Math.min(1, T - i0)),
+        p0 = path[i0],
+        p1 = path[i0 + 1],
+        sx = X(p0) + (X(p1) - X(p0)) * f,
+        sz = Z(p0) + (Z(p1) - Z(p0)) * f,
+        ang = Math.atan2(X(p1) - X(p0), Z(p1) - Z(p0)),
+        hy = 0.06 + Math.sin(time * 2.2 + (sh.id || 0) * 1.3) * 0.025
+      if (visMap && !visMap[path[Math.round(T)]]) continue
+      add(cube, war ? 0x4d2c56 : 0x7d4a2c, sx, hy, sz, 0.5, 0.2, 1.05, ang)
+      add(cube, war ? 0x7c4a86 : 0xb0823f, sx, hy + 0.14, sz, 0.6, 0.07, 1.12, ang)
+      add(cube, war ? 0x8d6a3a : 0x8a5a30, sx, hy + 0.2, sz, 0.42, 0.06, 0.84, ang)
+      add(cube, war ? 0x8f2f3c : 0x5f3724, sx, hy + 0.28, sz, 0.36, 0.2, 0.32, ang)
+      add(cube, 0x6e4a30, sx, hy + 0.64, sz, 0.055, 1.0, 0.055, ang)
+      add(cube, war ? 0xefe6cc : 0xf1ece0, sx, hy + 0.76, sz, 0.62, 0.48, 0.035, ang)
+      add(cube, 0x6b3c8c, sx, hy + 0.76, sz, 0.62, 0.13, 0.042, ang)
+      add(cube, war ? red : gold, sx, hy + 1.16, sz, 0.2, 0.12, 0.03, ang)
+    }
     // Warm window lights: a few panes glow by day and every window of an occupied house and of the finished
     // Keep comes on at dusk and stays lit through the night.
     const litShare = Math.min(1, 0.14 + night * 0.9),

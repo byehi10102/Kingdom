@@ -355,21 +355,21 @@ test('islands use only the tile types of the Tiles reference: grass, water, tree
   assert.equal(shapes.size, seeds.length, 'every seed makes a different coastline')
 })
 
-test('every world has one dominant home island and three secondary islands, all large', () => {
+test('every world has four islands of similar size, all large', () => {
   for (const seed of seeds) {
     const f = facts(seed),
       big = f.islands
     assert.equal(big.length, 4, `seed ${seed}: ${big.length} islands over 25 tiles (want exactly 4)`)
     const home = f.home
     assert(home && big.includes(home), `seed ${seed}: the hamlet sits on one of the four main islands`)
-    assert.equal(home, big[0], `seed ${seed}: the home island is the dominant island`)
-    const domShare = big[0].size / f.land
-    assert(domShare >= 0.42 && domShare <= 0.66, `seed ${seed}: the dominant island holds ${(domShare * 100).toFixed(1)}% of the land (want 42-66%)`)
-    for (let k = 1; k < big.length; k++) {
+    for (let k = 0; k < big.length; k++) {
       const share = big[k].size / f.land
-      assert(share >= 0.09 && share <= 0.23, `seed ${seed}: secondary island ${k} is ${(share * 100).toFixed(1)}% of the land (want 9-23%)`)
+      assert(share >= 0.19 && share <= 0.31, `seed ${seed}: island ${k + 1} is ${(share * 100).toFixed(1)}% of the land (want 19-31%)`)
       assert(big[k].size >= BIG_ISLAND, `seed ${seed}: every main island is large (r >= 18)`)
     }
+    const even = big[0].size / big[3].size
+    assert(even <= 1.45, `seed ${seed}: biggest island is ${even.toFixed(2)} times the smallest (want <= 1.45)`)
+    assert(home.size / f.land >= 0.19, `seed ${seed}: the home island is a full-size island`)
     const landShare = f.land / (N * N)
     assert(landShare >= 0.22 && landShare <= 0.36, `seed ${seed}: land covers ${(landShare * 100).toFixed(1)}% of the map (want 22-36%)`)
     assert.equal(f.w.isles.length, 4, `seed ${seed}: isles lists the four main islands`)
