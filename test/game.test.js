@@ -1,8 +1,41 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { game, tick, restore, diplomacy, weather } from '../src/game.js'
-import { all, stock, place, invalid } from '../src/town.js'
-import { X, Z, WATER_SALT } from '../src/world.js'
+import { game, tick, restore, diplomacy, weather, fleetAct } from '../src/game.js'
+import { all, stock, place, invalid, colony } from '../src/town.js'
+import { resident, recruit, assign } from '../src/people.js'
+import { raid } from '../src/combat.js'
+import { X, Z, WATER_SALT, index } from '../src/world.js'
+// A home dock with a finished Warship, a Barracks and a few recruited guards, ready to sail.
+function fleetSetup(guards = 3) {
+  const s = game(),
+    keep = all(s).find((b) => b.type === 'keep')
+  Object.assign(keep.stock, { wood: 150, stone: 40, gold: 160, armaments: 6, bread: 60, grain: 60 })
+  const dockSpot = s.tiles.findIndex((_, i) => !invalid(s, 'dock', i))
+  assert(dockSpot >= 0, 'the home coast has room for a dock')
+  const dock = place(s, 'dock', dockSpot)
+  assert(dock)
+  dock.work = 0
+  let shipSpot = -1
+  for (let r = 1; r <= 5 && shipSpot < 0; r++)
+    for (let dz = -r; dz <= r && shipSpot < 0; dz++)
+      for (let dx = -r; dx <= r; dx++) {
+        const j = index(X(dockSpot) + dx, Z(dockSpot) + dz)
+        if (j >= 0 && !invalid(s, 'warship', j)) {
+          shipSpot = j
+          break
+        }
+      }
+  assert(shipSpot >= 0, 'shallow water beside the dock can hold a warship')
+  const ship = place(s, 'warship', shipSpot)
+  assert(ship)
+  ship.work = 0
+  const spot = s.tiles.findIndex((t, i) => t.kind === 'grass' && !t.b && t.h === 0.32 && i !== s.capital)
+  const barracks = place(s, 'barracks', spot, 0, true)
+  for (let n = 0; n < guards; n++) resident(s).meal = 99999
+  for (let n = 0; n < guards; n++) assert(recruit(s, barracks), 'a guard is recruited')
+  assign(s)
+  return { s, dock, ship, barracks }
+}
 test('a saved world advances identically after loading; rival expands', () => {
   const s = game()
   for (let i = 0; i < 433; i++) tick(s)
@@ -100,4 +133,104 @@ test('rival kingdoms grow, are discovered by sight, trade by ship and land war p
   assert.equal(r.trust, 10)
   assert(!s.enemies.some((e) => e.war && e.rival === 0), 'peace removes its landing party')
   assert(s.log.some((l) => l.text.includes(`${r.name} is beaten back and sues for peace`)), 'the peace is announced')
+})
+test('a player fleet embarks guards, sails to a rival, fights its coast guard, raids gold and returns home', () => {
+  const { s, ship } = fleetSetup(3)
+  const r = s.rivals[0]
+  assert(fleetAct(s, ship.id, 'embark'), 'guards board the warship')
+  const crew = s.people.filter((p) => p.ship === ship.id)
+  assert.equal(crew.length, 3)
+  assert(diplomacy(s, 'gift', 0), 'an envoy reveals the rival')
+  assert.equal(r.seen, true)
+  assert(fleetAct(s, ship.id, 'raid', '0'), 'the fleet sets sail to raid')
+  assert(r.war, 'raiding a rival starts a war')
+  assert(ship.voyage && ship.voyage.phase === 'out', 'the voyage starts at sea')
+  assert(s.rivalShips.some((sh) => sh.rival === 0 && sh.kind === 'war'), 'the rival sends a war ship to intercept')
+  // Let the interceptor go so the landing is tested on its own.
+  s.rivalShips = []
+  ship.voyage.t = ship.voyage.path.length + 5
+  tick(s)
+  assert.equal(ship.voyage.phase, 'landed')
+  assert(s.people.some((p) => p.ship === ship.id && p.landed), 'the troops go ashore')
+  assert(s.defenders.length >= 2, 'the rival coast guard rallies')
+  for (let n = 0; n < 800 && s.defenders.length; n++) tick(s)
+  assert.equal(s.defenders.length, 0, 'the guards beat the coast guard')
+  assert(s.log.some((l) => l.text.includes('defenders are beaten')), 'the victory is announced')
+  for (let n = 0; n < 800 && ship.voyage?.phase !== 'return'; n++) tick(s)
+  assert.equal(ship.voyage?.phase, 'return', 'the raiders take their plunder and sail home')
+  assert((ship.voyage.loot || 0) > 0, 'the raid looted rival gold')
+  const gold0 = stock(s).gold,
+    loot = ship.voyage.loot
+  ship.voyage.t = ship.voyage.path.length + 5
+  tick(s)
+  assert.equal(ship.voyage, null, 'the fleet is home')
+  assert.equal(stock(s).gold, gold0 + loot, 'the plunder reaches the treasury')
+  assert.equal(s.people.filter((p) => p.ship === ship.id).length, 3, 'the soldiers are back aboard')
+})
+test('a player fleet can capture a rival island and settle it', () => {
+  const { s, ship, barracks } = fleetSetup(2)
+  const r = s.rivals[0]
+  assert(diplomacy(s, 'gift', 0))
+  assert(fleetAct(s, ship.id, 'embark'))
+  assert.equal(fleetAct(s, ship.id, 'capture', '0'), false, 'a capture needs 3 soldiers aboard')
+  assert.equal(r.war, false, 'a refused capture does not start a war')
+  const p = resident(s)
+  p.meal = 99999
+  assert(recruit(s, barracks))
+  assign(s)
+  assert(fleetAct(s, ship.id, 'embark'), 'the third guard boards')
+  assert.equal(s.people.filter((q) => q.ship === ship.id).length, 3)
+  assert(fleetAct(s, ship.id, 'capture', '0'), 'three soldiers can sail to capture')
+  s.rivalShips = []
+  ship.voyage.t = ship.voyage.path.length + 5
+  tick(s)
+  assert.equal(ship.voyage.phase, 'landed')
+  for (let n = 0; n < 800 && s.defenders.length; n++) tick(s)
+  assert.equal(s.defenders.length, 0)
+  for (let n = 0; n < 1600 && !r.captured; n++) tick(s)
+  assert.equal(r.captured, true, 'holding the centre captures the rival island')
+  assert.equal(r.war, false)
+  assert.equal(r.sites.length, 0, 'its buildings are gone')
+  assert(s.log.some((l) => l.text.includes(`${r.name} has fallen`)), 'the capture is announced')
+  const out = all(s).find((b) => b.type === 'outpost')
+  assert(out, 'an Outpost rises on the captured island')
+  assert.equal(ship.voyage?.phase, 'return', 'the fleet turns for home')
+  assert(colony(s, out.i), 'the captured island joins your colony')
+})
+test('player warships fight rival war ships at sea; war parties scale with the rival', () => {
+  const { s, ship } = fleetSetup(2)
+  const r = s.rivals[0]
+  assert(diplomacy(s, 'gift', 0))
+  assert(fleetAct(s, ship.id, 'embark'))
+  assert(fleetAct(s, ship.id, 'raid', '0'))
+  const inter = s.rivalShips.find((sh) => sh.rival === 0 && sh.kind === 'war')
+  assert(inter, 'the rival war ship sails to intercept')
+  // Put the rival ship on the same course as the player fleet: they meet at once.
+  inter.path = [...ship.voyage.path]
+  inter.t = 0
+  ship.voyage.t = 0
+  const hull0 = ship.hp
+  for (let n = 0; n < 40 && s.rivalShips.includes(inter); n++) tick(s)
+  assert(!s.rivalShips.includes(inter), 'the rival war ship is sunk at sea')
+  assert(s.log.some((l) => l.text.includes('sunk a war ship')), 'the sea fight is announced')
+  assert(ship.hp < hull0 && ship.hp > 0, 'the warship took damage but stayed afloat')
+  s.enemies = []
+  r.pop = 5
+  raid(s, 1, true, 0, ship.voyage.land)
+  assert.equal(s.enemies.filter((e) => e.war && e.rival === 0).length, 2, 'a small rival sends 2 raiders')
+  s.enemies = []
+  r.pop = 30
+  raid(s, 1, true, 0, ship.voyage.land)
+  assert.equal(s.enemies.filter((e) => e.war && e.rival === 0).length, 6, 'a large rival sends 6 raiders')
+})
+test('rival growth stops at 30 people', () => {
+  const s = game()
+  const r = s.rivals[0]
+  for (let n = 0; n < 8; n++) r.sites.push({ i: r.i, type: 'cottage' })
+  r.grain = 200
+  r.pop = 29
+  for (let n = 0; n < 260; n++) tick(s)
+  assert.equal(r.pop, 30, 'a rival with grain and beds grows up to the cap of 30')
+  for (let n = 0; n < 500; n++) tick(s)
+  assert.equal(r.pop, 30, 'a rival never grows past 30 people')
 })

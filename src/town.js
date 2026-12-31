@@ -409,6 +409,7 @@ export function place(s, type, i, rot = 0, initial = false) {
         p.step = 0
         p.retry = 0
       }
+  if (type === 'warship') b.voyage = null
   s.buildings[id] = b
   if (type === 'keep') s.capital = area[4]
   s.revision++
@@ -427,6 +428,17 @@ export function remove(s, b, attack = false) {
     for (const j of b.area) if (s.tiles[j]?.h) s.scorches.push({ i: j, t: s.time })
     if (s.scorches.length > 90) s.scorches.splice(0, s.scorches.length - 90)
   }
+  // A fleet ship at its dock releases its soldiers back to their posts; a sunk ship's crew is already gone.
+  if (b.type === 'warship' && !attack)
+    for (const p of s.people || [])
+      if (p.ship === b.id) {
+        p.ship = 0
+        p.landed = false
+        p.path = null
+        p.dest = null
+        p.step = 0
+        p.status = p.archer ? 'Archer' : 'Guard'
+      }
   for (const j of b.area) s.tiles[j].b = 0
   if (b.type === 'moat') for (const j of b.area) s.tiles[j].kind = 'grass'
   delete s.buildings[b.id]

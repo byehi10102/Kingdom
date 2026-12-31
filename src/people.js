@@ -424,8 +424,14 @@ export function assign(s) {
       p.job = 0
       continue
     }
+    if (p.ship && s.buildings[p.ship]) {
+      p.job = 0
+      continue
+    }
     p.guard = 0
     p.archer = 0
+    p.ship = 0
+    p.landed = false
     const j = s.buildings[p.job]
     if (j) prevJob.set(p, j)
   }

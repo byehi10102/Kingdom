@@ -199,6 +199,7 @@ more('cargoship', 'Transport Ship', 'Maritime', 11, { wood: 45, gold: 50 }, 8, {
 more('troopship', 'Troop Transport Ship', 'Maritime', 11, { wood: 60, gold: 150 }, 10, { waterBuild: true, hp: 150, needsDock: true, approx: true, note: 'Unit approximated as a harbour building. Crew/worker counts unverified.', info: 'Sturdy transport for troops, envoys and siege engines.' })
 more('merchantship', 'Merchant Ship', 'Maritime', 11, { wood: 45, stone: 10, gold: 90 }, 10, { waterBuild: true, store: 270, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'armaments', 'grain', 'bread', 'fish', 'fruit', 'pigs', 'meat'], hp: 110, needsDock: true, approx: true, note: 'Cost unpublished. Uses dock-adjacent water placement in Kingdoms.', info: 'Player-built trading vessel for dock-to-dock commerce.' })
 more('explorership', 'Exploration Ship', 'Maritime', 11, { wood: 45, gold: 60 }, 8, { waterBuild: true, hp: 110, radius: 34, info: 'Kingdoms extra: a swift scout ship. Place it on the water beside any coast to chart the seas — it reveals rival-kingdom buildings within 34 tiles (islands and resources are always visible).' })
+more('warship', 'Warship', 'Maritime', 11, { wood: 60, gold: 100 }, 12, { waterBuild: true, hp: 170, needsDock: true, fleetCap: 6, approx: true, note: 'Original Kingdoms addition for the player fleet. Not in the Kingdoms and Castles research.', info: 'Your fleet ship. Build it on water beside a finished Dock. Embark up to 6 guards or archers from their posts, then sail to a discovered rival island to raid its gold or capture it. Your warship fights rival war ships that meet it at sea; the rival coast guard and watchtowers defend the shore.' })
 
 /* ── Dragon taming (Dragon Husbandry research) ──────────────────── */
 more('dragonnest', 'Dragon Nest', 'Dragon', 55, { wood: 120, stone: 100, gold: 300 }, 30, { requires: 'greatlibrary', jobs: 2, joy: 3, radius: 8, approx: true, note: 'Published build costs unavailable. Placement/cost are Kingdoms estimates.', hp: 300, info: 'Home for two adult dragons and an offspring. Gold and meat attract a roost.' })
@@ -264,7 +265,7 @@ const category = {
   mine: 'Industry', bigmine: 'Industry', kiln: 'Industry', bigkiln: 'Industry', smith: 'Industry', mason: 'Industry',
   remove: 'Industry', reservoir: 'Food', bigreservoir: 'Food', noria: 'Food', aqueduct: 'Food',
   dock: 'Maritime', outpost: 'Maritime', pier: 'Maritime', drawbridge: 'Maritime', stonebridge: 'Maritime',
-  seagate: 'Maritime', cargoship: 'Maritime', troopship: 'Maritime', merchantship: 'Maritime',
+  seagate: 'Maritime', cargoship: 'Maritime', troopship: 'Maritime', merchantship: 'Maritime', warship: 'Maritime',
   throne: 'Castle', bigtreasure: 'Castle', wall: 'Castle', gate: 'Castle', woodwall: 'Castle', woodgate: 'Castle',
   stairs: 'Castle', tower: 'Castle', ballista: 'Castle', greekfire: 'Castle', barracks: 'Castle', archery: 'Castle',
   chamber: 'Castle', siege: 'Castle', moat: 'Castle', greathall: 'Castle', diplomacy: 'Castle',
@@ -296,7 +297,7 @@ Object.assign(book.logger, { source: 'tree', radius: 8, forest: 3, forestRadius:
 Object.assign(book.nursery, { forest: 3, forestRadius: 2 })
 groups.splice(0, groups.length, 'Castle', 'Town', 'Food', 'Industry', 'Advanced', 'Maritime', 'Dragon', 'Parks')
 // Kingdoms work orders and legacy extras are not part of the original 115-entry building count.
-export const extras = ['cut', 'warehouse', 'logger', 'explorership', 'cannon', 'dragonstakes', 'witchhut']
+export const extras = ['cut', 'warehouse', 'logger', 'explorership', 'warship', 'cannon', 'dragonstakes', 'witchhut']
 export const originalBuildingEntries = 115
 
 export const amounts = (obj) =>

@@ -4,7 +4,7 @@ import './style.css'
 import * as T from 'three'
 import { view, tileY } from './view.js'
 import { scenery, preview } from './models.js'
-import { game, step, restore, diplomacy, found, merchant, witchAct, WITCH_SPELLS } from './game.js'
+import { game, step, restore, diplomacy, found, merchant, witchAct, fleetAct, WITCH_SPELLS } from './game.js'
 import { book, rules, amounts, kingdomName, DEFAULT_KINGDOM } from './catalog.js'
 import { invalid, size, place, remove, improve, discard, hasTreasury, soilName, reach, all, ready, passable } from './town.js'
 import { assign, recruit, adjustSector, adjustCrew, autofillJobs, freeStuck, blockedReport } from './people.js'
@@ -567,11 +567,35 @@ function action(cmd) {
       break
     case 'dismiss': {
       const p = s.people.find((p) => p.id === +val)
-      if (p) p.guard = p.archer = 0
+      if (p) {
+        p.guard = p.archer = 0
+        p.ship = 0
+        p.landed = false
+      }
       assign(s)
       break
     }
+    case 'fleet': {
+      const [, id, act, arg] = cmd.split(':')
+      if (fleetAct(s, +id, act, arg)) {
+        assign(s)
+        const last = s.log[0]
+        if (last) notice(last.text)
+      } else
+        notice(
+          act === 'embark'
+            ? 'No guards or archers are free to board — recruit some at a Barracks or Archer School.'
+            : act === 'disembark'
+              ? 'No soldiers are aboard to disembark.'
+              : `Needs an idle warship, ${act === 'capture' ? '3 soldiers aboard' : 'a soldier aboard'}, a discovered rival kingdom and a sea route.`,
+        )
+      break
+    }
     case 'warnremove':
+      if (b?.type === 'warship' && b.voyage) {
+        notice('Bring the warship home before you demolish it.')
+        break
+      }
       u.modal = 'remove'
       break
     case 'remove': {

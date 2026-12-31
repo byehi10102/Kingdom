@@ -27,8 +27,19 @@ import { council } from './council.js'
 import { route } from './routes.js'
 
 const RIVAL_NAMES = ['Greyhaven', 'Valeholm', 'Dunmarch']
-const RIVAL_CAP = 36
-const makeRival = (name) => ({ name, i: index(146, 50), pop: 5, wood: 8, grain: 15, stone: 6, gold: 12, trust: 25, war: false, sites: [], port: null, harbor: null, seen: false, nextRaid: 0, nextTrade: 0 })
+const RIVAL_CAP = 30
+const RIVAL_WAR_PERIOD = 150
+// Player fleet: each Warship carries up to 6 soldiers, sails at 1.6 tiles/s and fights rival war ships at sea.
+const FLEET_CAP = 6
+const FLEET_SPEED = 1.6
+const FLEET_ATTACK = 12
+const RIVAL_SHIP_HP = 70
+const RIVAL_SHIP_ATTACK = 8
+const CAPTURE_TIME = 10
+const RAID_LOOT = 24
+// Values the building panel reads to explain the fleet.
+export const FLEET = { cap: FLEET_CAP, speed: FLEET_SPEED, captureTime: CAPTURE_TIME, loot: RAID_LOOT, warPeriod: RIVAL_WAR_PERIOD }
+const makeRival = (name) => ({ name, i: index(146, 50), pop: 5, wood: 8, grain: 15, stone: 6, gold: 12, trust: 25, war: false, captured: false, sites: [], port: null, harbor: null, seen: false, nextRaid: 0, nextTrade: 0 })
 // `rival` is a read-only alias for the first rival kingdom; saves store the list once, in `rivals`.
 const linkRival = (s) =>
   Object.defineProperty(s, 'rival', { get: () => s.rivals[0], enumerable: false, configurable: true })
@@ -39,6 +50,7 @@ export function game(seed, mode = 'Summon', woods, pioneer = false) {
   // Three rival kingdoms — one for each of the other three large islands, never the player's island.
   s.rivals = RIVAL_NAMES.map(makeRival)
   s.rivalShips = []
+  s.defenders = []
   linkRival(s)
   if (!pioneer) placeRival(s)
   // Every game has one witch's hut in the home island's woods: the established hamlet gets it now, a fresh
@@ -49,12 +61,15 @@ export function game(seed, mode = 'Summon', woods, pioneer = false) {
 // Moves each rival kingdom (and its outposts) onto its own large island that is not the player's, and finds its war port.
 function placeRival(s, avoid = s.capital) {
   s.rivalShips = []
+  s.defenders = []
   for (const r of s.rivals) {
     for (const site of r.sites) for (const j of plot(site.i, site.type)) if (s.tiles[j]?.kind === 'rival') s.tiles[j].kind = s.tiles[j].h ? 'grass' : 'water'
     r.sites = []
     r.port = null
     r.harbor = null
     r.seen = false
+    r.captured = false
+    r.centre = null
     r.nextRaid = 0
     r.nextTrade = 0
   }
@@ -174,16 +189,18 @@ function shipTarget(s, r, kind) {
 }
 const SHIP_SPEED = { war: 1.5, trade: 1.1 }
 // Launch one of a rival's ships from its harbour. War ships carry a landing party; trade ships sail to your dock.
-function sendShip(s, k, kind) {
+// `targets.to` lets an intercepting war ship sail to a chosen water tile instead of your landing beach.
+function sendShip(s, k, kind, targets = null) {
   const r = s.rivals?.[k]
-  if (!r) return null
+  if (!r || r.captured) return null
   if (r.harbor == null) chooseHarbor(s, r)
   if (r.harbor == null) return null
-  const target = shipTarget(s, r, kind)
-  if (!target) return null
+  const normal = targets?.to != null ? null : shipTarget(s, r, kind)
+  const target = targets?.to != null ? { to: targets.to, land: targets.land ?? r.port ?? null } : normal
+  if (!target || target.to == null) return null
   const path = seaPath(s, r.harbor, target.to)
   if (!path || path.length < 2) return null
-  const ship = { id: s.next++, rival: k, kind, path, t: 0, land: target.land }
+  const ship = { id: s.next++, rival: k, kind, path, t: 0, land: target.land, hp: kind === 'war' ? RIVAL_SHIP_HP : 40 }
   ;(s.rivalShips ||= []).push(ship)
   log(s, kind === 'war' ? `${r.name}'s war ship is approaching your coast!` : `A merchant ship from ${r.name} is sailing to your dock.`)
   return ship
@@ -194,7 +211,7 @@ function updateShips(s) {
   for (let n = list.length - 1; n >= 0; n--) {
     const sh = list[n],
       r = s.rivals?.[sh.rival]
-    if (!r || (sh.kind === 'war' && !r.war)) {
+    if (!r || r.captured || (sh.kind === 'war' && !r.war)) {
       list.splice(n, 1)
       continue
     }
@@ -212,6 +229,396 @@ function updateShips(s) {
       log(s, `A merchant ship from ${r.name} has traded at your dock (+${gold} gold, +3 trust).`)
     }
   }
+}
+// ── Player fleet: warships, sea fights, landings, raids and captures ────────────────────────────────
+const crewOf = (s, b) => s.people.filter((p) => p.ship === b.id && p.hp > 0)
+// The rival's home centre: a passable tile beside its settlement that a landing party can reach.
+function rivalCentre(s, r) {
+  if (r.centre != null && passable(s, r.centre)) return r.centre
+  const near = nearby(s, r.i, 6, (_, i) => passable(s, i))
+  r.centre = near[0] ?? r.i
+  return r.centre
+}
+// A shore tile on the rival island near its harbour: where your landing party goes ashore.
+function landingSpot(s, r) {
+  const centre = rivalCentre(s, r),
+    cands = nearby(s, r.harbor, 16, (_, j) => passable(s, j))
+  return cands.find((i) => route(s, i, [centre], true)) ?? cands[0] ?? null
+}
+const shipTile = (sh) => {
+  const p = sh.path || []
+  return p.length ? p[Math.max(0, Math.min(p.length - 1, Math.round(sh.t || 0)))] : -1
+}
+// March one soldier or defender toward a tile over open ground (units may wade the shallows).
+function marchUnit(s, u, goal, speed, dt) {
+  const g = passable(s, goal) ? goal : nearby(s, goal, 4, (_, j) => passable(s, j))[0]
+  if (g == null) return false
+  if (u.i === g) return true
+  if (u.dest !== g || u.rev !== s.revision || !u.path?.length) {
+    if (s.time < (u.retry || 0)) return false
+    u.dest = g
+    u.rev = s.revision
+    u.path = route(s, u.i, [g], true)
+    u.step = 0
+    if (!u.path) u.retry = s.time + 1
+  }
+  if (!u.path?.length) return false
+  u.step = (u.step || 0) + dt * speed
+  while (u.step >= 1 && u.path.length) {
+    u.i = u.path.shift()
+    u.step -= 1
+  }
+  return u.i === g
+}
+// Rival soldiers leave their defenders' post once no landing party of yours is ashore on that island.
+function clearDefenders(s, k) {
+  const busy = all(s).some(
+    (b) => b.type === 'warship' && b.voyage && b.voyage.rival === k && b.voyage.phase === 'landed' && s.people.some((p) => p.ship === b.id && p.landed && p.hp > 0),
+  )
+  if (!busy) s.defenders = (s.defenders || []).filter((d) => d.rival !== k)
+}
+// The rival coast guard rallies to meet a landing party: 2 defenders, more for large towns and watchtowers.
+function spawnDefenders(s, k, v) {
+  const r = s.rivals[k],
+    centre = rivalCentre(s, r),
+    towers = rivalSites(r, 'tower')
+  const want = Math.max(2, Math.min(8, 2 + Math.floor((r.pop || 0) / 6) + towers * 2))
+  const spots = nearby(s, centre, 5, (_, j) => passable(s, j))
+  s.defenders = (s.defenders || []).filter((d) => d.rival !== k)
+  for (let n = 0; n < want; n++) {
+    const at = spots[n % Math.max(1, spots.length)] ?? centre
+    s.defenders.push({ id: s.next++, kind: 'rivalguard', rival: k, i: at, hp: 36, maxHp: 36, step: 0, cool: 0, delay: 0.4 + n * 0.25, path: null, dest: null })
+  }
+  log(s, `${r.name}'s coast guard rallies to defend the island (${want} defenders).`)
+  return want
+}
+// Sail the fleet home: reverse the water path from where it is now.
+function returnVoyage(s, b, r = s.rivals?.[b.voyage?.rival]) {
+  const v = b.voyage
+  if (!v) return
+  for (const p of s.people)
+    if (p.ship === b.id) {
+      p.landed = false
+      p.path = null
+      p.dest = null
+      p.step = 0
+      p.status = 'Aboard'
+    }
+  if (v.phase === 'return') return
+  const end = Math.max(1, Math.min(v.path.length, Math.round(v.t || 0) + 1))
+  v.path = v.path.slice(0, end).reverse()
+  v.t = 0
+  v.phase = 'return'
+  v.hold = 0
+  clearDefenders(s, v.rival)
+  log(s, 'Your fleet sails for home.')
+  return r
+}
+// Troops go ashore: they step onto the rival shore, and the rival coast guard comes out to fight.
+function landParty(s, b, r, v) {
+  const crew = crewOf(s, b)
+  v.phase = 'landed'
+  v.hold = 0
+  v.landedAt = s.time
+  if (!crew.length) return returnVoyage(s, b, r)
+  const spots = [v.land, ...neighbors(v.land), ...nearby(s, v.land, 2, (_, j) => passable(s, j))].filter((j) => j >= 0 && passable(s, j))
+  crew.forEach((p, n) => {
+    p.landed = true
+    p.i = spots[n % Math.max(1, spots.length)] ?? v.land
+    p.path = null
+    p.dest = null
+    p.step = 0
+    p.cool = 0
+    p.rev = -1
+    p.retry = 0
+    p.status = 'Landing'
+    p.insideHome = false
+  })
+  log(s, `Your troops land on ${r.name}'s shore!`)
+  spawnDefenders(s, v.rival, v)
+}
+// Hold the rival centre for CAPTURE_TIME seconds with the coast guard beaten: the island becomes yours.
+function captureRival(s, k, b) {
+  const r = s.rivals[k]
+  if (!r || r.captured) return null
+  r.war = false
+  r.captured = true
+  r.trust = 0
+  r.pop = 0
+  r.wood = r.stone = r.gold = r.grain = 0
+  for (const site of r.sites) for (const j of plot(site.i, site.type)) if (s.tiles[j]?.kind === 'rival') s.tiles[j].kind = s.tiles[j].h ? 'grass' : 'water'
+  r.sites = []
+  s.defenders = (s.defenders || []).filter((d) => d.rival !== k)
+  s.enemies = s.enemies.filter((e) => !(e.war && (e.rival || 0) === k))
+  s.rivalShips = (s.rivalShips || []).filter((sh) => sh.rival !== k)
+  // Raise an Outpost on the fallen centre so the player can settle and build on the captured island.
+  const i = rivalCentre(s, r)
+  let out = null
+  if (i >= 0) {
+    for (const j of plot(i, 'outpost')) {
+      const t = s.tiles[j]
+      if (t && !t.b && ['tree', 'rock', 'ore', 'cliff', 'rival'].includes(t.kind)) {
+        t.kind = 'grass'
+        t.left = 0
+        s.land++
+      }
+    }
+    if (plot(i, 'outpost').every((j) => j >= 0 && s.tiles[j] && !s.tiles[j].b && s.tiles[j].kind === 'grass')) out = place(s, 'outpost', i, 0, true)
+  }
+  s.revision++
+  log(s, `${r.name} has fallen! The island now flies your banner${out ? ' and an Outpost keeps it' : ''}.`)
+  // Every fleet in these waters turns for home.
+  for (const ship of all(s)) if (ship.type === 'warship' && ship.voyage?.rival === k) returnVoyage(s, ship, r)
+  return out
+}
+// Back at your dock: survivors step off, plunder is paid out, and a raided rival weakens.
+function homeFromVoyage(s, b, r, v) {
+  const spots = nearby(s, b.i, 6, (_, j) => passable(s, j)).filter((j) => j !== s.capital && !s.tiles[j].b)
+  for (const p of s.people)
+    if (p.ship === b.id) {
+      p.landed = false
+      p.path = null
+      p.dest = null
+      p.step = 0
+      p.status = p.archer ? 'Archer' : 'Guard'
+      p.insideHome = false
+      if (!passable(s, p.i) || spots.length) p.i = spots[(p.id || 0) % Math.max(1, spots.length)] ?? s.capital
+    }
+  if (v.loot) {
+    deposit(s, 'gold', v.loot)
+    log(s, `Your fleet brings home ${v.loot} gold from ${r.name}.`)
+  }
+  if (r && !r.captured && v.kind === 'raid' && v.loot > 0) {
+    r.pop = Math.max(2, (r.pop || 0) - Math.floor(v.loot / 8))
+    r.trust = Math.max(0, (r.trust || 0) - 5)
+    if (r.pop <= 2 && r.war) {
+      r.war = false
+      r.trust = 10
+      s.enemies = s.enemies.filter((e) => !(e.war && (e.rival || 0) === v.rival))
+      s.rivalShips = (s.rivalShips || []).filter((sh) => !(sh.rival === v.rival && sh.kind === 'war'))
+      log(s, `${r.name} is beaten back and sues for peace.`)
+    }
+  }
+  b.voyage = null
+  s.revision++
+  log(s, 'Your fleet is back at the dock.')
+}
+// The landing battle: your soldiers fight the coast guard, plunder or hold the centre, while towers shoot.
+function landCombat(s, b, r, v, dt) {
+  const troops = s.people.filter((p) => p.ship === b.id && p.landed && p.hp > 0)
+  if (!troops.length) {
+    if (!v.driven) {
+      v.driven = true
+      log(s, `${r.name}'s defenders drove off your landing party!`)
+    }
+    return returnVoyage(s, b, r)
+  }
+  const defenders = (s.defenders || []).filter((d) => d.rival === v.rival && d.hp > 0)
+  const centre = rivalCentre(s, r)
+  // Rival watchtowers on the island shoot at the nearest landing troops.
+  for (const site of r.sites) {
+    if (site.type !== 'tower' || (site.cool || 0) > s.time) continue
+    const target = troops.filter((p) => distance(p.i, site.i) <= 5).sort((x, y) => distance(x.i, site.i) - distance(y.i, site.i))[0]
+    if (target) {
+      target.hp -= 8
+      site.cool = s.time + 1.3
+      s.shots.push({ time: s.time, from: site.i, to: target.i })
+    }
+  }
+  for (const p of troops) {
+    if (p.hp <= 0) continue
+    p.cool = (p.cool || 0) - dt
+    const target = defenders.filter((d) => d.hp > 0).sort((x, y) => distance(p.i, x.i) - distance(p.i, y.i))[0]
+    if (target) {
+      const d = distance(p.i, target.i)
+      if (p.archer && d <= 5.5) {
+        if (p.cool <= 0) {
+          target.hp -= 10
+          p.cool = 1.4
+          p.status = 'Firing'
+          s.shots.push({ time: s.time, from: p.i, to: target.i })
+        }
+      } else if (d <= 1.45) {
+        if (p.cool <= 0) {
+          target.hp -= 16
+          p.cool = 1
+          p.status = 'In combat'
+        }
+      } else {
+        p.status = 'Advancing'
+        marchUnit(s, p, target.i, 1.4, dt)
+      }
+    } else if (!defenders.length) {
+      if (distance(p.i, centre) <= 2.4) {
+        if (v.kind === 'capture') p.status = 'Capturing'
+        else {
+          p.status = 'Plundering'
+          if (p.cool <= 0) {
+            const take = Math.min(3, Math.max(0, r.gold || 0))
+            r.gold = Math.max(0, (r.gold || 0) - take)
+            v.loot = (v.loot || 0) + take
+            r.grain = Math.max(0, (r.grain || 0) - 1)
+            p.cool = 1.5
+          }
+        }
+      } else {
+        p.status = 'Advancing'
+        marchUnit(s, p, centre, 1.4, dt)
+      }
+    }
+  }
+  if (!defenders.length) {
+    if (v.kind === 'capture') {
+      if (troops.some((p) => p.hp > 0 && distance(p.i, centre) <= 2.4)) {
+        v.hold = (v.hold || 0) + dt
+        if (v.hold >= CAPTURE_TIME) return captureRival(s, v.rival, b)
+      }
+    } else if ((v.loot || 0) >= RAID_LOOT || ((r.gold || 0) <= 0 && ((v.loot || 0) > 0 || s.time - (v.landedAt || 0) > 20))) {
+      log(s, `Your troops plunder ${v.loot || 0} gold from ${r.name} and return to the ships.`)
+      return returnVoyage(s, b, r)
+    }
+  }
+  for (const d of defenders) {
+    if (d.delay > 0) {
+      d.delay -= dt
+      continue
+    }
+    d.cool = (d.cool || 0) - dt
+    const target = troops.filter((p) => p.hp > 0).sort((x, y) => distance(d.i, x.i) - distance(d.i, y.i))[0]
+    if (!target) continue
+    if (distance(d.i, target.i) <= 1.45) {
+      if (d.cool <= 0) {
+        target.hp -= 7
+        d.cool = 1.5
+      }
+    } else marchUnit(s, d, target.i, 1.15, dt)
+  }
+  const live = (s.defenders || []).filter((d) => d.rival === v.rival && d.hp > 0).length
+  for (const d of defenders) if (d.hp <= 0 && !d.fell) {
+    d.fell = true
+    log(s, `A ${r.name} defender falls.`)
+  }
+  s.defenders = (s.defenders || []).filter((d) => d.hp > 0)
+  if (defenders.length && !live) log(s, `${r.name}'s defenders are beaten!`)
+}
+// Advance every player fleet: sail, fight rival war ships at sea, land, fight, plunder and capture.
+export function updateFleet(s, dt) {
+  const fleet = all(s).filter((b) => b.type === 'warship' && b.voyage)
+  if (!fleet.length) {
+    if ((s.defenders || []).length) s.defenders = []
+    return
+  }
+  for (const b of fleet) {
+    const v = b.voyage,
+      r = s.rivals?.[v.rival]
+    if (!r || r.captured) {
+      returnVoyage(s, b, r)
+      continue
+    }
+    if (v.phase === 'out' || v.phase === 'return') {
+      v.t = (v.t || 0) + FLEET_SPEED * dt
+      if (v.t >= v.path.length - 1 + 1) {
+        v.t = v.path.length - 1
+        if (v.phase === 'out') landParty(s, b, r, v)
+        else homeFromVoyage(s, b, r, v)
+      }
+    } else if (v.phase === 'landed') landCombat(s, b, r, v, dt)
+  }
+  // Sea fights: a fleet afloat and a rival war ship within 3 tiles damage each other every tick.
+  for (const b of all(s).filter((x) => x.type === 'warship' && x.voyage && x.voyage.phase !== 'landed')) {
+    const v = b.voyage,
+      r = s.rivals?.[v.rival]
+    if (!r || r.captured) continue
+    const at = shipTile(v)
+    if (at < 0) continue
+    const archers = s.people.filter((p) => p.ship === b.id && p.archer && p.hp > 0).length
+    for (const sh of [...(s.rivalShips || [])]) {
+      if (sh.rival !== v.rival || sh.kind !== 'war' || (sh.hp ?? RIVAL_SHIP_HP) <= 0) continue
+      const sat = shipTile(sh)
+      if (sat < 0 || distance(at, sat) > 3) continue
+      sh.hp = (sh.hp ?? RIVAL_SHIP_HP) - (FLEET_ATTACK + archers * 2) * dt
+      b.hp -= RIVAL_SHIP_ATTACK * dt
+      if (sh.hp <= 0) {
+        s.rivalShips = (s.rivalShips || []).filter((x) => x !== sh)
+        log(s, `Your warship has sunk a war ship of ${r.name}!`)
+      }
+      if (b.hp <= 0) {
+        for (const p of s.people.filter((p) => p.ship === b.id)) {
+          p.ship = 0
+          p.landed = false
+          p.path = null
+          p.i = s.capital
+          p.hp = 0
+        }
+        b.voyage = null
+        remove(s, b, true)
+        log(s, `Your warship was sunk by ${r.name}!`)
+        break
+      }
+    }
+  }
+}
+// Fleet orders from the Warship panel: embark, disembark, raid:<rival> or capture:<rival>.
+export function fleetAct(s, id, act, extra = '') {
+  const b = s.buildings[id]
+  if (!b || b.type !== 'warship' || !ready(b)) return false
+  const crew = crewOf(s, b)
+  if (act === 'embark') {
+    if (b.voyage) return false
+    let n = 0
+    for (const p of s.people) {
+      if (crew.length + n >= FLEET_CAP) break
+      if (!(p.guard || p.archer) || p.ship || p.hp <= 0) continue
+      p.ship = b.id
+      p.landed = false
+      p.insideHome = false
+      p.status = 'Aboard'
+      n++
+    }
+    if (!n) return false
+    log(s, `${n} ${n === 1 ? 'soldier boards' : 'soldiers board'} the warship.`)
+    return true
+  }
+  if (act === 'disembark') {
+    if (b.voyage || !crew.length) return false
+    for (const p of crew) {
+      p.ship = 0
+      p.landed = false
+      p.status = p.archer ? 'Archer' : 'Guard'
+    }
+    log(s, 'Your soldiers return to their posts.')
+    return true
+  }
+  if (act === 'raid' || act === 'capture') {
+    const k = +extra,
+      r = s.rivals?.[k]
+    if (b.voyage || !r || r.captured || !r.seen) return false
+    if (r.harbor == null) chooseHarbor(s, r)
+    if (r.harbor == null) return false
+    if (crew.length < (act === 'capture' ? 3 : 1)) return false
+    const path = seaPath(s, b.i, r.harbor)
+    if (!path || path.length < 2) return false
+    const land = landingSpot(s, r)
+    if (land == null) return false
+    b.voyage = { rival: k, kind: act, phase: 'out', path, t: 0, land, loot: 0, hold: 0 }
+    r.seen = true
+    if (!r.war) {
+      r.war = true
+      r.trust = 0
+      r.nextRaid = s.time + RIVAL_WAR_PERIOD
+    }
+    // The rival sends a war ship to meet your fleet at sea.
+    const meet = nearby(s, b.i, 6, (t) => !t.h && !t.b)[0]
+    if (meet != null && !(s.rivalShips || []).some((sh) => sh.rival === k && sh.kind === 'war') && (r.grain || 0) >= 4) {
+      if (sendShip(s, k, 'war', { to: meet, land: r.port })) {
+        r.grain -= 4
+        log(s, `${r.name} sends a war ship to intercept your fleet!`)
+      }
+    }
+    log(s, act === 'capture' ? `Your fleet sets sail to capture ${r.name}!` : `Your fleet sets sail to raid ${r.name}!`)
+    return true
+  }
+  return false
 }
 // Wolf packs live in forest dens 16-34 tiles from the Keep. Each pack has its own den and hunts together.
 export function spawnWolves(s, packs = 2, per = 4) {
@@ -398,7 +805,7 @@ function outpost(s, r, i, type) {
 }
 export function diplomacy(s, act, who = 0) {
   const r = s.rivals?.[who]
-  if (!r) return false
+  if (!r || r.captured) return false
   const space = stores(s)
     .filter((b) => accepts(b, 'wood'))
     .reduce((n, b) => n + capacity(b) - count(b.stock), 0)
@@ -421,12 +828,15 @@ export function diplomacy(s, act, who = 0) {
     r.seen = true
     // The first war ship sails at once; if there is no sea route it lands a party straight away instead.
     if (!sendShip(s, who, 'war')) raid(s, 1, true, who)
-    r.nextRaid = s.time + 120
+    r.nextRaid = s.time + RIVAL_WAR_PERIOD
   } else if (act === 'peace' && r.war && spend(s, { gold: 15 })) {
     r.trust = 15
     r.war = false
     s.enemies = s.enemies.filter((e) => !(e.war && (e.rival || 0) === who))
     s.rivalShips = (s.rivalShips || []).filter((sh) => !(sh.rival === who && sh.kind === 'war'))
+    // Peace calls your fleets home and sends the rival's coast guard back to its homes.
+    for (const ship of all(s)) if (ship.type === 'warship' && ship.voyage?.rival === who) returnVoyage(s, ship, r)
+    s.defenders = (s.defenders || []).filter((d) => d.rival !== who)
   } else return false
   log(s, `${r.name}: ${r.war ? 'at war' : r.trust >= 70 ? 'allied' : 'at peace'}.`)
   return true
@@ -486,23 +896,27 @@ function buildRival(s, r, type) {
 }
 // Rival kingdoms grow their own towns every 30 seconds: they gather food, timber, stone and gold, build homes
 // and workplaces, send trade ships at peace and war ships when at war, and learn your kingdom exists when
-// your sight reaches their island.
+// your sight reaches their island. Growth is calm: a rival grows every 60 s at peace (every 120 s at war),
+// needs 6 grain in store, stops at 30 people, and stops growing while your landing party is ashore.
 function neighbor(s) {
   for (const [k, r] of (s.rivals || []).entries()) {
+    if (r.captured) continue
     const farms = rivalSites(r, 'farm'),
       loggers = rivalSites(r, 'logger'),
       quarries = rivalSites(r, 'quarry')
     r.stone ??= 0
     r.gold ??= 0
+    // A rival with your landing party ashore stops growing and building until the raid is over.
+    const raided = (s.defenders || []).some((d) => d.rival === k && d.hp > 0)
     r.wood += Math.min(loggers, Math.floor(r.pop / 3)) * 3
     r.stone += quarries * 2
-    r.gold += Math.floor(r.pop / 5) + (r.trust >= 70 ? 2 : 0)
+    r.gold += Math.floor(r.pop / 4) + (r.trust >= 70 ? 2 : 0)
     r.grain += Math.min(farms, r.pop) * 4 - Math.ceil(r.pop * 0.5)
     if (r.grain < 0) {
       r.pop = Math.max(2, r.pop - 1)
       r.grain = 0
-    } else if (s.time % 60 === 0 && r.grain > 4 && r.pop < Math.min(RIVAL_CAP, rivalBeds(r))) r.pop++
-    if (s.time % 30 === 0 && r.sites.length < 30) {
+    } else if (!raided && s.time % (r.war ? 120 : 60) === 0 && r.grain >= 6 && r.pop < Math.min(RIVAL_CAP, rivalBeds(r))) r.pop++
+    if (s.time % 30 === 0 && r.sites.length < 30 && !raided) {
       const wish = []
       if (r.pop >= rivalBeds(r)) wish.push(r.pop >= 12 ? 'cottage' : 'hovel')
       if (farms * 6 < r.pop) wish.push('farm')
@@ -521,11 +935,11 @@ function neighbor(s) {
         }
       }
     }
-    // War ships carry landing parties; one sails every two minutes while the war lasts.
-    if (r.war && s.time >= (r.nextRaid || 0) && r.grain >= 4 && !(s.rivalShips || []).some((sh) => sh.rival === k && sh.kind === 'war')) {
+    // War ships carry landing parties; one sails every two and a half minutes while the war lasts.
+    if (r.war && s.time >= (r.nextRaid || 0) && r.grain >= 6 && !(s.rivalShips || []).some((sh) => sh.rival === k && sh.kind === 'war')) {
       if (sendShip(s, k, 'war')) {
         r.grain -= 4
-        r.nextRaid = s.time + 120
+        r.nextRaid = s.time + RIVAL_WAR_PERIOD
       } else r.nextRaid = s.time + 60
     }
     // At peace, a trusting rival sends a merchant ship to a working dock.
@@ -660,6 +1074,7 @@ export function tick(s) {
     log(s, `${label} begins.`)
   }
   updateShips(s)
+  updateFleet(s, rules.tick)
   population(s, rules.tick)
   combat(s, rules.tick)
   if (s.time % 1 === 0) {
@@ -694,8 +1109,12 @@ export function restore(text) {
       r.gold ??= 12
       r.nextRaid ??= 0
       r.nextTrade ??= 0
+      r.captured ??= false
     }
     s.rivalShips ??= []
+    for (const sh of s.rivalShips) sh.hp ??= sh.kind === 'war' ? RIVAL_SHIP_HP : 40
+    s.defenders ??= []
+    for (const b of all(s)) if (b.type === 'warship') b.voyage ??= null
     s.rugsUntil ??= 0
     for (const b of [...all(s), ...s.rivals.flatMap((r) => r?.sites ?? [])]) {
       if (b.type === 'house') b.type = 'cottage'

@@ -26,7 +26,8 @@ export function raid(s, wave = 1, war = false, who = 0, landAt = null) {
   const land = landAt ?? r?.port ?? shore
   if (land == null) return
   if (!war && shore != null) s.raidSpot = shore
-  const n = war ? 3 : Math.min(24, Math.ceil((1 + wave + s.peak / 30) * rules.danger[s.mode]))
+  // A war party grows with the rival's population: 2 raiders for a small kingdom, up to 6 for a large one.
+  const n = war ? Math.max(2, Math.min(6, 1 + Math.floor((r?.pop || 5) / 6))) : Math.min(24, Math.ceil((1 + wave + s.peak / 30) * rules.danger[s.mode]))
   for (let a = 0; a < n; a++) {
     const kind = war
       ? 'raider'
@@ -39,7 +40,7 @@ export function raid(s, wave = 1, war = false, who = 0, landAt = null) {
             : 'raider'
     s.enemies.push({ id: s.next++, kind, i: land, hp: foes[kind].hp, step: 0, cool: 0, delay: a * 0.75, war, rival: who })
   }
-  log(s, war ? `${r?.name ?? 'Greyhaven'} sent a war party!` : `Sails on the coast! ${n} invaders landed.`)
+  log(s, war ? `${r?.name ?? 'Greyhaven'} sent a war party of ${n}!` : `Sails on the coast! ${n} invaders landed.`)
 }
 function strike(s, e, b) {
   if (!b || e.cool > 0) return
@@ -238,7 +239,8 @@ export function combat(s, dt) {
     }
   }
   for (const p of s.people)
-    if (p.guard || p.archer) {
+    // Soldiers aboard a warship fight under the player's fleet orders instead of at their home post.
+    if ((p.guard || p.archer) && !p.ship) {
       const post = s.buildings[p.guard || p.archer]
       if (!post || p.hp <= 0) continue
       ration(s, p)

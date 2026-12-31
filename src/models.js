@@ -2661,6 +2661,20 @@ function model(add, b, H, foreign = false, stage = 1, tier = 0, links = 0) {
       box(gold, 0, 1.7, -0.05, 0.1, 0.1, 0.1)
       box(purple, -0.18, 1.76, -0.05, 0.3, 0.17, 0.035)
       break
+    case 'warship':
+      // Warship: your blue-hulled longship with shield rails, blue-and-cream sail and a gold pennant.
+      box(0x2f4668, 0, 0.16, 0, 0.62, 0.24, 0.94)
+      box(0x4f76a8, 0, 0.3, 0, 0.76, 0.08, 1.0)
+      part(cone, 0x2f4668, 0, 0.3, 0.57, 0.54, 0.4, 0.48, 0, 0, Math.PI / 2)
+      part(cone, 0x2f4668, 0, 0.3, -0.57, 0.54, 0.36, 0.48, 0, 0, -Math.PI / 2)
+      box(0x8d6a3a, 0, 0.38, 0.02, 0.56, 0.06, 0.9)
+      for (const j of [-1, 1])
+        for (let n = 0; n < 3; n++) part(round, n % 2 ? 0xd9b55c : 0x3f6dbb, j * 0.34, 0.47, -0.26 + n * 0.26, 0.2, 0.05, 0.2, 0, Math.PI / 2)
+      pole(timber, 0, 0.98, -0.08, 0.075, 1.42)
+      for (let n = 0; n < 4; n++) box(n % 2 ? 0x3f6dbb : 0xf1ece0, -0.27 + n * 0.18, 1.12, -0.05, 0.18, 0.6, 0.03)
+      box(gold, 0, 1.12, -0.03, 0.14, 0.14, 0.05)
+      box(gold, 0.05, 1.76, -0.3, 0.34, 0.16, 0.03)
+      break
     case 'explorership':
       // Exploration Ship: sleek pale-hulled scout with blue-and-white sails, bowsprit and a spyglass flag.
       box(0xf0ead8, 0, 0.15, 0, 0.5, 0.2, 0.95)
@@ -3477,9 +3491,9 @@ export function scenery(v) {
       // Day-cycle light factor (1 = bright afternoon, 0 = deep dusk) and how dark it currently is.
       day = dayCycle ? Math.min(1, Math.max(0, 1.62 + Math.cos((time / 60 - 0.35) * Math.PI * 2) * 1.65)) : 1,
       night = dayCycle ? Math.min(1, Math.max(0, (0.58 - day) / 0.42)) : 0
-    for (const p of [...s.people, ...s.enemies]) {
-      // Idle villagers with a home rest inside it: not drawn and not walking, which keeps large towns fast.
-      if (p.insideHome) continue
+    for (const p of [...s.people, ...s.enemies, ...(s.defenders || [])]) {
+      // Idle villagers with a home rest inside it, and soldiers aboard a warship are hidden until they land.
+      if (p.insideHome || (p.ship && !p.landed)) continue
       const i = p.i,
         j = p.path?.[0] ?? i,
         f = Math.min(1, (p.step || 0) + (i !== j ? alpha * 1.8 : 0))
@@ -3643,7 +3657,9 @@ export function scenery(v) {
         const carrying = ['Hauling', 'Delivering'].includes(p.status)
         const walking = i !== j
         const swing = Math.sin(time * 12 + p.id * 1.7)
-        const torso = k
+        const torso = k === 'rivalguard'
+          ? 0x4a2f7a
+          : k
           ? 0x9b2022
           : p.archer
             ? 0x215d27
@@ -4022,6 +4038,28 @@ export function scenery(v) {
       add(cube, war ? 0xefe6cc : 0xf1ece0, sx, hy + 0.76, sz, 0.62, 0.48, 0.035, ang)
       add(cube, 0x6b3c8c, sx, hy + 0.76, sz, 0.62, 0.13, 0.042, ang)
       add(cube, war ? red : gold, sx, hy + 1.16, sz, 0.2, 0.12, 0.03, ang)
+    }
+    // Your fleet: each Warship on a voyage sails between your dock and the rival island, bobbing on the waves.
+    for (const b of list) {
+      const v = b.voyage
+      if (b.type !== 'warship' || !v || !Array.isArray(v.path) || v.path.length < 2) continue
+      const T = Math.max(0, Math.min(v.path.length - 1, (v.t || 0) + alpha * 1.6)),
+        i0 = Math.min(v.path.length - 2, Math.floor(T)),
+        f = Math.max(0, Math.min(1, T - i0)),
+        p0 = v.path[i0],
+        p1 = v.path[i0 + 1],
+        sx = X(p0) + (X(p1) - X(p0)) * f,
+        sz = Z(p0) + (Z(p1) - Z(p0)) * f,
+        ang = Math.atan2(X(p1) - X(p0), Z(p1) - Z(p0)),
+        hy = 0.06 + Math.sin(time * 2.2 + (b.id || 0) * 1.3) * 0.025
+      add(cube, 0x2f4668, sx, hy, sz, 0.5, 0.2, 1.05, ang)
+      add(cube, 0x4f76a8, sx, hy + 0.14, sz, 0.6, 0.07, 1.12, ang)
+      add(cube, 0x8d6a3a, sx, hy + 0.2, sz, 0.42, 0.06, 0.84, ang)
+      add(cube, 0x8f2f3c, sx, hy + 0.28, sz, 0.36, 0.2, 0.32, ang)
+      add(cube, 0x6e4a30, sx, hy + 0.64, sz, 0.055, 1.0, 0.055, ang)
+      add(cube, 0xf1ece0, sx, hy + 0.76, sz, 0.62, 0.48, 0.035, ang)
+      add(cube, 0x3f6dbb, sx, hy + 0.76, sz, 0.62, 0.13, 0.042, ang)
+      add(cube, gold, sx, hy + 1.16, sz, 0.2, 0.12, 0.03, ang)
     }
     // Warm window lights: a few panes glow by day and every window of an occupied house and of the finished
     // Keep comes on at dusk and stays lit through the night.
