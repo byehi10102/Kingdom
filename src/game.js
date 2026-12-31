@@ -22,26 +22,32 @@ import { combat, raid } from './combat.js'
 import { council } from './council.js'
 import { route } from './routes.js'
 
+const RIVAL_NAMES = ['Greyhaven', 'Valeholm', 'Dunmarch']
+const makeRival = (name) => ({ name, i: index(146, 50), pop: 5, wood: 8, grain: 15, trust: 25, war: false, sites: [], port: null })
+// `rival` is a read-only alias for the first rival kingdom; saves store the list once, in `rivals`.
+const linkRival = (s) =>
+  Object.defineProperty(s, 'rival', { get: () => s.rivals[0], enumerable: false, configurable: true })
 export function game(seed, mode = 'Summon', woods, pioneer = false) {
   const s = start(seed, mode, woods, pioneer)
   s.weather = 'Clear'
-  // Greyhaven gets a large island of its own — never the player's island.
-  s.rival = { i: index(146, 50), pop: 5, wood: 8, grain: 15, trust: 25, war: false, sites: [] }
+  s.rugsUntil = 0
+  // Three rival kingdoms — one for each of the other three large islands, never the player's island.
+  s.rivals = RIVAL_NAMES.map(makeRival)
+  linkRival(s)
   if (!pioneer) placeRival(s)
   return s
 }
-// Moves Greyhaven (and its outposts) onto a large island that is not the player's, and finds its war port.
-export function placeRival(s, avoid = s.capital) {
-  const r = s.rival
-  for (const site of r.sites) for (const j of plot(site.i, site.type)) if (s.tiles[j]?.kind === 'rival') s.tiles[j].kind = s.tiles[j].h ? 'grass' : 'water'
-  r.sites = []
+// Moves each rival kingdom (and its outposts) onto its own large island that is not the player's, and finds its war port.
+function placeRival(s, avoid = s.capital) {
+  for (const r of s.rivals) {
+    for (const site of r.sites) for (const j of plot(site.i, site.type)) if (s.tiles[j]?.kind === 'rival') s.tiles[j].kind = s.tiles[j].h ? 'grass' : 'water'
+    r.sites = []
+    r.port = null
+  }
   const big = (s.isles || []).filter((c) => c.r >= 18).sort((a, b) => b.r - a.r)
   const far = big.filter((c) => distance(index(Math.round(c.cx), Math.round(c.cz)), avoid) > c.r * 0.85 + 10)
-  const pick = far[(s.initialSeed || 0) % Math.max(1, far.length)] || far[0]
-  if (!pick) return false
-  const cx = Math.round(pick.cx),
-    cz = Math.round(pick.cz)
-  // Greyhaven's opening buildings around its keep: the centre must leave room for all four plots.
+  if (!far.length) return false
+  // Each rival opens with a keep, a cottage, a hovel, a farm and a woodcutter: the centre must leave room for all plots.
   const starter = [
     [0, -2, 'cottage'],
     [-3, -1, 'hovel'],
@@ -49,34 +55,42 @@ export function placeRival(s, avoid = s.capital) {
     [-3, 2, 'logger'],
   ]
   const free = (k) => k >= 0 && s.tiles[k].h === 0.32 && !s.tiles[k].b && s.tiles[k].kind !== 'rival' && s.tiles[k].kind !== 'water' && s.tiles[k].kind !== 'shoal' && s.tiles[k].kind !== 'cliff'
-  let centre = -1,
-    bd = 1e9
-  for (let z = cz - 10; z <= cz + 10; z++)
-    for (let x = cx - 10; x <= cx + 10; x++) {
-      const i = index(x, z)
-      if (i < 0 || s.tiles[i].kind !== 'grass' || s.tiles[i].h !== 0.32) continue
-      const area = cells(i, 3, 3)
-      if (area.some((j) => !free(j))) continue
-      const fits = starter.every(([dx, dz, type]) => {
-        const j = index(x + dx, z + dz)
-        return j >= 0 && plot(j, type).every(free)
-      })
-      if (!fits) continue
-      const d = Math.hypot(x - cx, z - cz)
-      if (d < bd) {
-        bd = d
-        centre = i
+  const first = (s.initialSeed || 0) % far.length
+  let ok = false
+  for (let n = 0; n < s.rivals.length && n < far.length; n++) {
+    const r = s.rivals[n],
+      pick = far[(first + n) % far.length],
+      cx = Math.round(pick.cx),
+      cz = Math.round(pick.cz)
+    let centre = -1,
+      bd = 1e9
+    for (let z = cz - 10; z <= cz + 10; z++)
+      for (let x = cx - 10; x <= cx + 10; x++) {
+        const i = index(x, z)
+        if (i < 0 || s.tiles[i].kind !== 'grass' || s.tiles[i].h !== 0.32) continue
+        const area = cells(i, 3, 3)
+        if (area.some((j) => !free(j))) continue
+        const fits = starter.every(([dx, dz, type]) => {
+          const j = index(x + dx, z + dz)
+          return j >= 0 && plot(j, type).every(free)
+        })
+        if (!fits) continue
+        const d = Math.hypot(x - cx, z - cz)
+        if (d < bd) {
+          bd = d
+          centre = i
+        }
       }
-    }
-  if (centre < 0) return false
-  r.i = centre
-  for (const [dx, dz, type] of starter) outpost(s, index(X(centre) + dx, Z(centre) + dz), type)
-  choosePort(s)
-  return true
+    if (centre < 0) continue
+    r.i = centre
+    for (const [dx, dz, type] of starter) outpost(s, r, index(X(centre) + dx, Z(centre) + dz), type)
+    choosePort(s, r)
+    ok = true
+  }
+  return ok
 }
 // Any war fleet lands on a coast tile of the player's island that can reach the capital on foot.
-function choosePort(s) {
-  const r = s.rival
+function choosePort(s, r) {
   const coast = nearby(
     s,
     s.capital,
@@ -111,7 +125,7 @@ export function found(s, i, rot = 0) {
   keep.builtAt = 0
   for (let n = 0; n < 5; n++) resident(s)
   assign(s)
-  // Greyhaven claims one of the other large islands that you did not choose.
+  // The rival kingdoms claim the other three large islands that you did not choose.
   placeRival(s)
   log(s, 'Landfall! Your Keep is under construction. Lay a road and build hovels for your people.')
   return true
@@ -119,14 +133,14 @@ export function found(s, i, rot = 0) {
 function plot(i, type) {
   return cells(i, book[type].w, book[type].d)
 }
-function outpost(s, i, type) {
-  const r = s.rival
+function outpost(s, r, i, type) {
   r.sites.push({ i, type })
   for (const j of plot(i, type)) s.tiles[j].kind = 'rival'
   s.revision++
 }
-export function diplomacy(s, act) {
-  const r = s.rival
+export function diplomacy(s, act, who = 0) {
+  const r = s.rivals?.[who]
+  if (!r) return false
   const space = stores(s)
     .filter((b) => accepts(b, 'wood'))
     .reduce((n, b) => n + capacity(b) - count(b.stock), 0)
@@ -145,26 +159,39 @@ export function diplomacy(s, act) {
   } else if (act === 'war' && !r.war) {
     r.trust = 0
     r.war = true
-    raid(s, 1, true)
+    raid(s, 1, true, who)
   } else if (act === 'peace' && r.war && spend(s, { gold: 15 })) {
     r.trust = 15
     r.war = false
-    s.enemies = s.enemies.filter((e) => !e.war)
+    s.enemies = s.enemies.filter((e) => !(e.war && (e.rival || 0) === who))
   } else return false
-  log(s, `Greyhaven: ${r.war ? 'at war' : r.trust >= 70 ? 'allied' : 'at peace'}.`)
+  log(s, `${r.name}: ${r.war ? 'at war' : r.trust >= 70 ? 'allied' : 'at peace'}.`)
   return true
 }
+// Merchant deals: sell charcoal, buy stone and food, tools or fine rugs (the special item that warms every home).
+const MERCHANT_DEALS = {
+  sell: { give: { coal: 6 }, take: { gold: 4 } },
+  buy: { give: { gold: 5 }, take: { stone: 8 } },
+  grain: { give: { gold: 5 }, take: { grain: 10 } },
+  fruit: { give: { gold: 4 }, take: { fruit: 8 } },
+  fish: { give: { gold: 5 }, take: { fish: 8 } },
+  tools: { give: { gold: 8 }, take: { tools: 4 } },
+}
+export const RUGS_COST = 40
+const merchantInPort = (s) =>
+  !!s.ship && s.ship.until > s.time && !!s.ship.orders && all(s).some((b) => b.type === 'dock' && b.active && !b.paused)
 export function merchant(s, deal) {
-  const offer = { sell: ['coal', 6, 'gold', 4], buy: ['gold', 5, 'stone', 8] }[deal]
-  if (
-    !offer ||
-    !s.ship ||
-    s.ship.until <= s.time ||
-    !s.ship.orders ||
-    !all(s).some((b) => b.type === 'dock' && b.active && !b.paused)
-  )
-    return false
-  const [pay, n, get, m] = offer
+  if (!merchantInPort(s)) return false
+  if (deal === 'rugs') {
+    if (s.rugsUntil > s.time || !spend(s, { gold: RUGS_COST })) return false
+    s.rugsUntil = s.time + rules.year
+    s.ship.orders--
+    log(s, 'Fine rugs delivered: every home is warmer and happier (+6 happiness for a year).')
+    return true
+  }
+  const offer = MERCHANT_DEALS[deal]
+  if (!offer) return false
+  const [[pay, n]] = Object.entries(offer.give), [[get, m]] = Object.entries(offer.take)
   const room = stores(s)
     .filter((b) => accepts(b, get))
     .reduce((sum, b) => sum + capacity(b) - count(b.stock), 0)
@@ -174,33 +201,34 @@ export function merchant(s, deal) {
   return true
 }
 function neighbor(s) {
-  const r = s.rival
-  const count = (t) => r.sites.filter((a) => a.type === t).length
-  r.grain += Math.min(count('farm'), r.pop) * 6 - Math.ceil(r.pop * 0.6)
-  r.wood += Math.min(count('logger'), Math.floor(r.pop / 3)) * 4
-  if (r.grain < 0) {
-    r.pop = Math.max(2, r.pop - 1)
-    r.grain = 0
-  } else if (r.grain > 4 && r.pop < count('cottage') * 5 + count('hovel') * 3) r.pop++
-  if (r.wood >= 12 && r.sites.length < 22) {
-    const type = r.pop >= count('farm') * 8 ? 'farm' : count('logger') < r.pop / 7 ? 'logger' : 'hovel'
-    const i = nearby(s, r.i, 5, (_, i) =>
-      plot(i, type).every(
-        (j) =>
-          j !== r.port && !s.tiles[j]?.b && s.tiles[j]?.kind === 'grass' && !s.people.some((p) => p.i === j),
-      ),
-    )[0]
-    if (i != null) {
-      outpost(s, i, type)
-      r.wood -= 12
+  for (const [k, r] of (s.rivals || []).entries()) {
+    const count = (t) => r.sites.filter((a) => a.type === t).length
+    r.grain += Math.min(count('farm'), r.pop) * 6 - Math.ceil(r.pop * 0.6)
+    r.wood += Math.min(count('logger'), Math.floor(r.pop / 3)) * 4
+    if (r.grain < 0) {
+      r.pop = Math.max(2, r.pop - 1)
+      r.grain = 0
+    } else if (r.grain > 4 && r.pop < count('cottage') * 5 + count('hovel') * 3) r.pop++
+    if (r.wood >= 12 && r.sites.length < 22) {
+      const type = r.pop >= count('farm') * 8 ? 'farm' : count('logger') < r.pop / 7 ? 'logger' : 'hovel'
+      const i = nearby(s, r.i, 5, (_, i) =>
+        plot(i, type).every(
+          (j) =>
+            j !== r.port && !s.tiles[j]?.b && s.tiles[j]?.kind === 'grass' && !s.people.some((p) => p.i === j),
+        ),
+      )[0]
+      if (i != null) {
+        outpost(s, r, i, type)
+        r.wood -= 12
+      }
     }
-  }
-  if (r.war && s.time % 120 === 0 && r.grain >= 4) {
-    r.grain -= 4
-    raid(s, 1, true)
-  }
-  if (r.trust >= 70 && r.grain >= 20 && s.time % rules.day === 0) {
-    r.grain -= 6 - deposit(s, 'grain', 6)
+    if (r.war && s.time % 120 === 0 && r.grain >= 4) {
+      r.grain -= 4
+      raid(s, 1, true, k)
+    }
+    if (r.trust >= 70 && r.grain >= 20 && s.time % rules.day === 0) {
+      r.grain -= 6 - deposit(s, 'grain', 6)
+    }
   }
 }
 // Heavy rain floods coastal farms (within 2 tiles of water) and washes out the crop growing in the field.
@@ -338,8 +366,15 @@ export function tick(s) {
 }
 export function restore(text) {
   const s = JSON.parse(text)
-  if (s?.version === 1 && s.buildings && s.rival?.sites) {
-    for (const b of [...all(s), ...s.rival.sites]) {
+  if (s?.version === 1 && s.buildings && (Array.isArray(s.rivals) || s.rival?.sites)) {
+    // Old saves hold a single rival kingdom in `rival`; it becomes the first of the rival list.
+    if (!Array.isArray(s.rivals) || !s.rivals.length) s.rivals = s.rival ? [s.rival] : []
+    for (const r of s.rivals.filter(Boolean)) {
+      r.name ??= 'Greyhaven'
+      r.port ??= null
+    }
+    s.rugsUntil ??= 0
+    for (const b of [...all(s), ...s.rivals.flatMap((r) => r?.sites ?? [])]) {
       if (b.type === 'house') b.type = 'cottage'
       else if (b.type === 'cottage' && (b.area?.length === 1 || (!b.area && !s.corpses))) b.type = 'hovel'
     }
@@ -369,14 +404,16 @@ export function restore(text) {
   if (
     s?.version !== 1 ||
     s.tiles?.length !== N * N ||
-    !Array.isArray(s.rival?.sites) ||
+    !Array.isArray(s.rivals) ||
+    !s.rivals.length ||
     !Object.hasOwn(rules.danger, s.mode) ||
-    s.rival.sites.some((b) => !Object.hasOwn(book, b.type)) ||
+    s.rivals.some((r) => !r || !Array.isArray(r.sites) || r.sites.some((b) => !Object.hasOwn(book, b.type))) ||
     !Array.isArray(s.people) ||
     !s.buildings ||
     !Number.isFinite(s.time) ||
     all(s).some((b) => !Object.hasOwn(book, b.type) || !Array.isArray(b.area))
   )
     throw Error('Invalid Kingdoms save')
+  linkRival(s)
   return s
 }

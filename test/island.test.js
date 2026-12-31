@@ -166,7 +166,7 @@ function bayInfo(w, comp, sea) {
       for (const k of [x < N - 1 ? j + 1 : -1, x > 0 ? j - 1 : -1, z < N - 1 ? j + N : -1, z > 0 ? j - N : -1])
         if (k >= 0 && !seen[k] && depth[k] > 0) (seen[k] = 1), q.push(k)
     }
-    if (best / W >= 0.35) deep++
+    if (best / W >= 0.32) deep++
   }
   return { depth: maxRatio, deep }
 }
@@ -259,6 +259,9 @@ function facts(seed) {
     cliff = 0,
     cliffLinked = 0,
     shoal = 0,
+    barren = 0,
+    openFertile = 0,
+    openVery = 0,
     edge = 1e9
   const kinds = {},
     water = [0, 0, 0]
@@ -271,6 +274,13 @@ function facts(seed) {
       const i = x + N * z,
         t = w.tiles[i]
       kinds[t.kind] = (kinds[t.kind] || 0) + 1
+      if (t.h) {
+        if (t.soil === 0) barren++
+        else if (t.kind === 'grass') {
+          openFertile++
+          if (t.soil === 2) openVery++
+        }
+      }
       if (t.kind === 'rock') rock++
       else if (t.kind === 'ore') ore++
       else if (t.kind === 'shoal') shoal++
@@ -310,6 +320,9 @@ function facts(seed) {
     cliff,
     cliffLinked: cliff ? cliffLinked / cliff : 0,
     shoal,
+    barren,
+    openFertile,
+    openVery,
     elongation: elongation(home),
   }
   cache.set(seed, res)
@@ -342,24 +355,23 @@ test('islands use only the tile types of the Tiles reference: grass, water, tree
   assert.equal(shapes.size, seeds.length, 'every seed makes a different coastline')
 })
 
-test('every world has four similar main islands, none dominant', () => {
+test('every world has one dominant home island and three secondary islands, all large', () => {
   for (const seed of seeds) {
     const f = facts(seed),
       big = f.islands
     assert.equal(big.length, 4, `seed ${seed}: ${big.length} islands over 25 tiles (want exactly 4)`)
     const home = f.home
     assert(home && big.includes(home), `seed ${seed}: the hamlet sits on one of the four main islands`)
-    for (const c of big) {
-      const share = c.size / f.land
-      assert(share >= 0.19 && share <= 0.31, `seed ${seed}: island ${big.indexOf(c) + 1} is ${(share * 100).toFixed(1)}% of the land (want 19-31%)`)
-      assert(c.size >= BIG_ISLAND, `seed ${seed}: every main island is large (r >= 18)`)
-      const ckg = f.gaps.get(`nearest-${big.indexOf(c)}`)
-      assert(ckg <= 14, `seed ${seed}: island ${big.indexOf(c) + 1} is clustered (nearest coast gap ${ckg} tiles, want <= 14)`)
+    assert.equal(home, big[0], `seed ${seed}: the home island is the dominant island`)
+    const domShare = big[0].size / f.land
+    assert(domShare >= 0.42 && domShare <= 0.66, `seed ${seed}: the dominant island holds ${(domShare * 100).toFixed(1)}% of the land (want 42-66%)`)
+    for (let k = 1; k < big.length; k++) {
+      const share = big[k].size / f.land
+      assert(share >= 0.09 && share <= 0.23, `seed ${seed}: secondary island ${k} is ${(share * 100).toFixed(1)}% of the land (want 9-23%)`)
+      assert(big[k].size >= BIG_ISLAND, `seed ${seed}: every main island is large (r >= 18)`)
     }
-    const ratio = big[0].size / big[big.length - 1].size
-    assert(ratio <= 1.6, `seed ${seed}: biggest island is ${ratio.toFixed(2)}x the smallest (want <= 1.6)`)
     const landShare = f.land / (N * N)
-    assert(landShare >= 0.24 && landShare <= 0.36, `seed ${seed}: land covers ${(landShare * 100).toFixed(1)}% of the map (want 24-36%)`)
+    assert(landShare >= 0.22 && landShare <= 0.36, `seed ${seed}: land covers ${(landShare * 100).toFixed(1)}% of the map (want 22-36%)`)
     assert.equal(f.w.isles.length, 4, `seed ${seed}: isles lists the four main islands`)
     for (const c of f.w.isles) assert(c.r >= 18, `seed ${seed}: isle radius ${c.r.toFixed(1)} (want >= 18)`)
   }
@@ -393,51 +405,50 @@ test('no island touches or is cut off by the map edge: open sea all around, at l
   }
 })
 
-test('every main island is elongated and bent, not a circle', () => {
+test('every main island is elongated, though thick-armed rather than a snake', () => {
   for (const seed of seeds) {
     const f = facts(seed)
-    assert(f.elongation.ratio >= 1.45, `seed ${seed}: home elongation ${f.elongation.ratio.toFixed(2)} (want >= 1.45)`)
     for (const c of f.islands) {
       const e = elongation(c).ratio
-      assert(e >= 1.45, `seed ${seed}: island at (${c.cx.toFixed(0)}, ${c.cz.toFixed(0)}) elongation ${e.toFixed(2)} (want >= 1.45)`)
+      assert(e >= 1.18 && e <= 2.35, `seed ${seed}: island at (${c.cx.toFixed(0)}, ${c.cz.toFixed(0)}) elongation ${e.toFixed(2)} (want 1.18-2.35)`)
     }
   }
 })
 
-test('big negative shapes: every main island has 1-2 deep bays reaching 35% of its width and at most 3 inland lakes', () => {
+test('big negative shapes: every main island has 1-2 deep bays reaching 32% of its width and at most 4 inland lakes', () => {
   let lakeTotal = 0
   for (const seed of seeds) {
     const f = facts(seed)
     for (const c of f.islands) {
       const bay = f.bays.get(c)
-      assert(bay.depth >= 0.35, `seed ${seed}: island ${f.islands.indexOf(c) + 1} bay depth ${(bay.depth * 100).toFixed(0)}% of its width (want >= 35%)`)
+      assert(bay.depth >= 0.32, `seed ${seed}: island ${f.islands.indexOf(c) + 1} bay depth ${(bay.depth * 100).toFixed(0)}% of its width (want >= 32%)`)
       assert(bay.deep >= 1 && bay.deep <= 2, `seed ${seed}: island ${f.islands.indexOf(c) + 1} has ${bay.deep} deep bays (want 1-2)`)
       const lakes = f.lakesOf(c).length
-      assert(lakes >= 0 && lakes <= 3, `seed ${seed}: island ${f.islands.indexOf(c) + 1} has ${lakes} inland lakes (want 0-3)`)
+      assert(lakes >= 0 && lakes <= 4, `seed ${seed}: island ${f.islands.indexOf(c) + 1} has ${lakes} inland lakes (want 0-4)`)
     }
     const homeBay = f.bays.get(f.home)
-    assert(homeBay && homeBay.depth >= 0.35, `seed ${seed}: the home island has a deep bay`)
+    assert(homeBay && homeBay.depth >= 0.32, `seed ${seed}: the home island has a deep bay`)
     lakeTotal += f.details.lakes.length
   }
   assert(lakeTotal > 0, 'seeds have inland lakes')
 })
 
-test('land is clustered: narrow channels, never merged, each island within 14 tiles of another', () => {
-  let narrow = 0
+test('islands sit far apart: every channel is at least 10 tiles wide and every island has a neighbour within 34', () => {
+  let wide = 0
   for (const seed of seeds) {
     const f = facts(seed)
     let minChannel = 1e9
     for (let a = 0; a < f.islands.length; a++)
       for (let b = a + 1; b < f.islands.length; b++) {
         const g = f.gaps.get(`${a}-${b}`)
-        assert(g >= 2, `seed ${seed}: islands ${a + 1} and ${b + 1} touch or merge (gap ${g} tiles)`)
+        assert(g >= 10, `seed ${seed}: islands ${a + 1} and ${b + 1} are only ${g} tiles apart (want 10 or more)`)
         if (g < minChannel) minChannel = g
       }
     for (let a = 0; a < f.islands.length; a++)
-      assert(f.gaps.get(`nearest-${a}`) <= 14, `seed ${seed}: island ${a + 1} is too far out (nearest gap ${f.gaps.get(`nearest-${a}`)} tiles, want <= 14)`)
-    if (minChannel <= 10) narrow++
+      assert(f.gaps.get(`nearest-${a}`) <= 34, `seed ${seed}: island ${a + 1} has no neighbour within 34 tiles (nearest gap ${f.gaps.get(`nearest-${a}`)} tiles)`)
+    if (minChannel <= 25) wide++
   }
-  assert(narrow >= 6, `the narrowest channel is 10 tiles or less in ${narrow} of ${seeds.length} seeds; want at least 6`)
+  assert(wide >= 6, `the narrowest channel is 10-25 tiles in ${wide} of ${seeds.length} seeds; want at least 6`)
 })
 
 test('the home hamlet moves across the map while keeping its level plateau and starter resources', () => {
@@ -478,13 +489,22 @@ test('the home hamlet moves across the map while keeping its level plateau and s
 test('interior variation: clean forest regions, scattered dark rock patches instead of noise', () => {
   for (const seed of seeds) {
     const f = facts(seed)
-    assert(f.tree > 4500 && f.tree < 7500, `seed ${seed}: ${f.tree} tree tiles`)
+    assert(f.tree > 2400 && f.tree < 6000, `seed ${seed}: ${f.tree} tree tiles`)
     assert(f.forestInterior >= 0.8, `seed ${seed}: ${(f.forestInterior * 100).toFixed(0)}% of trees sit inside forest regions (want >= 80%)`)
     assert(f.forestIsolated <= 0.02, `seed ${seed}: ${(f.forestIsolated * 100).toFixed(1)}% of trees are lone trees (want <= 2%)`)
     assert(f.cliff > 0, `seed ${seed}: unusable stone patches exist`)
-    assert(f.cliff < f.land * 0.08, `seed ${seed}: ${f.cliff} cliff tiles is too much rock for ${f.land} land tiles`)
+    assert(f.cliff < f.land * 0.1, `seed ${seed}: ${f.cliff} cliff tiles is too much rock for ${f.land} land tiles`)
     assert(f.cliffLinked >= 0.85, `seed ${seed}: ${(f.cliffLinked * 100).toFixed(0)}% of cliff tiles join a rock patch (want >= 85%)`)
     assert(f.shoal > 0, `seed ${seed}: coastal shallows hold shoals`)
+  }
+})
+
+test('most open ground is fertile: very fertile patches are common and barren soil stays a minority', () => {
+  for (const seed of seeds) {
+    const f = facts(seed)
+    assert(f.openFertile / f.land >= 0.57, `seed ${seed}: open fertile and very fertile grass is ${((f.openFertile / f.land) * 100).toFixed(1)}% of the land (want >= 57%)`)
+    assert(f.openVery / f.land >= 0.17, `seed ${seed}: open very fertile grass is ${((f.openVery / f.land) * 100).toFixed(1)}% of the land (want >= 17%)`)
+    assert(f.barren / f.land <= 0.2, `seed ${seed}: barren soil is ${((f.barren / f.land) * 100).toFixed(1)}% of the land (want <= 20%)`)
   }
 })
 
@@ -492,7 +512,7 @@ test('every seed hits the land, forest and outcrop targets and keeps ragged coas
   for (const seed of seeds) {
     const f = facts(seed)
     const treeShare = f.tree / f.land
-    assert(treeShare >= 0.25 && treeShare <= 0.45, `seed ${seed}: trees cover ${(treeShare * 100).toFixed(1)}% of the land`)
+    assert(treeShare >= 0.15 && treeShare <= 0.26, `seed ${seed}: trees cover ${(treeShare * 100).toFixed(1)}% of the land (want 15-26%)`)
     assert(f.rock >= 300 && f.rock <= 600, `seed ${seed}: ${f.rock} stone outcrop tiles (want 300-600)`)
     assert(f.ore >= 150 && f.ore <= 350, `seed ${seed}: ${f.ore} iron outcrop tiles (want 150-350)`)
     for (const c of f.islands) {

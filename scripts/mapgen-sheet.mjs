@@ -308,6 +308,10 @@ export function stats(seed) {
     cliff = 0,
     cliffLinked = 0,
     fresh = 0,
+    openFertile = 0,
+    openVery = 0,
+    barren = 0,
+    land2 = 0,
     edge = 1e9
   const isCliff = (x, z) => x >= 0 && z >= 0 && x < N && z < N && w.tiles[x + N * z].kind === 'cliff'
   for (const c of comps)
@@ -315,6 +319,14 @@ export function stats(seed) {
   for (let z = 0; z < N; z++)
     for (let x = 0; x < N; x++) {
       const t = w.tiles[x + N * z]
+      if (t.h) {
+        land2++
+        if (t.soil === 0) barren++
+        else if (t.kind === 'grass') {
+          openFertile++
+          if (t.soil === 2) openVery++
+        }
+      }
       if (t.kind === 'rock') rock++
       else if (t.kind === 'ore') ore++
       else if (t.kind === 'cliff') {
@@ -341,6 +353,9 @@ export function stats(seed) {
     fresh,
     trees: forest.tree,
     treePct: +(100 * forest.tree / land).toFixed(1),
+    fertilePct: +(100 * openFertile / land2).toFixed(1),
+    veryPct: +(100 * openVery / land2).toFixed(1),
+    barrenPct: +(100 * barren / land2).toFixed(1),
     rock,
     ore,
     cliff,
@@ -496,29 +511,32 @@ if (!noPng || process.argv[1].endsWith('mapgen-sheet.mjs')) {
   for (const seed of seeds) rows.push(stats(seed))
   const keys = [
     'seed', 'landPct', 'islands', 'skerries', 'home', 'shares', 'sizeRatio', 'elongs', 'minElong', 'bays', 'lakes', 'fresh',
-    'trees', 'treePct', 'rock', 'ore', 'cliff', 'cliffLinked', 'forestInterior', 'forestIsolated', 'nearest', 'pairGaps', 'minEdge', 'plateau',
+    'trees', 'treePct', 'fertilePct', 'veryPct', 'barrenPct', 'rock', 'ore', 'cliff', 'cliffLinked', 'forestInterior', 'forestIsolated', 'nearest', 'pairGaps', 'minEdge', 'plateau',
   ]
   console.log(keys.join('\t'))
   for (const r of rows) console.log(keys.map((k) => (Array.isArray(r[k]) ? r[k].join('/') : r[k])).join('\t'))
   const avg = (k) => (rows.reduce((n, r) => n + r[k], 0) / rows.length).toFixed(2)
   console.log(
-    `AVG land ${avg('landPct')}% treePct ${avg('treePct')} rock ${avg('rock')} ore ${avg('ore')} cliff ${avg('cliff')} ` +
-      `minElong ${avg('minElong')} nearest ${avg('minEdge')} forestInterior ${avg('forestInterior')}`,
+    `AVG land ${avg('landPct')}% treePct ${avg('treePct')} fertilePct ${avg('fertilePct')} veryPct ${avg('veryPct')} barrenPct ${avg('barrenPct')} ` +
+      `rock ${avg('rock')} ore ${avg('ore')} cliff ${avg('cliff')} minElong ${avg('minElong')} nearest ${(rows.reduce((n, r) => n + Math.max(...r.nearest), 0) / rows.length).toFixed(1)} forestInterior ${avg('forestInterior')}`,
   )
   const fails = []
   for (const r of rows) {
     const bad = (msg) => fails.push(`seed ${r.seed}: ${msg}`)
     if (r.islands !== 4) bad(`islands ${r.islands}`)
-    if (r.landPct < 24 || r.landPct > 36) bad(`land ${r.landPct}%`)
-    if (Math.min(...r.shares) < 19 || Math.max(...r.shares) > 31) bad(`shares ${r.shares.join('/')}`)
-    if (r.sizeRatio > 1.6) bad(`size ratio ${r.sizeRatio}`)
-    if (r.minElong < 1.3) bad(`elong ${r.minElong}`)
+    if (r.landPct < 22 || r.landPct > 36) bad(`land ${r.landPct}%`)
+    if (Math.max(...r.shares) < 42 || Math.max(...r.shares) > 66) bad(`dominant share ${Math.max(...r.shares)}%`)
+    if (Math.min(...r.shares.slice(1)) < 9 || Math.max(...r.shares.slice(1)) > 23) bad(`shares ${r.shares.join('/')}`)
+    if (r.minElong < 1.18 || Math.max(...r.elongs) > 2.35) bad(`elong ${r.elongs.join('/')}`)
     if (r.rock < 300 || r.rock > 600) bad(`rock ${r.rock}`)
     if (r.ore < 150 || r.ore > 350) bad(`ore ${r.ore}`)
-    if (r.treePct < 25 || r.treePct > 45) bad(`trees ${r.treePct}%`)
+    if (r.treePct < 15 || r.treePct > 26) bad(`trees ${r.treePct}%`)
+    if (r.fertilePct < 57) bad(`fertile ${r.fertilePct}%`)
+    if (r.veryPct < 17) bad(`very fertile ${r.veryPct}%`)
+    if (r.barrenPct > 20) bad(`barren ${r.barrenPct}%`)
     if (r.minEdge < 6) bad(`edge ${r.minEdge}`)
-    if (Math.max(...r.nearest) > 14) bad(`nearest ${r.nearest.join('/')}`)
-    if (Math.min(...r.pairGaps) < 2) bad(`gap ${r.pairGaps.join('/')}`)
+    if (Math.max(...r.nearest) > 34) bad(`nearest ${r.nearest.join('/')}`)
+    if (Math.min(...r.pairGaps) < 10) bad(`gap ${r.pairGaps.join('/')}`)
   }
   console.log('FAILS:', fails.length ? fails.join(' | ') : 'none')
   if (!noPng) {

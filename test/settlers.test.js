@@ -170,6 +170,16 @@ test('active civic workers extinguish flames, bury the dead and enable limited d
   assert(merchant(s, 'buy'))
   assert(!merchant(s, 'buy'))
   assert.equal(stock(s).stone, 35)
+  // The merchant also sells wheat, apples, fish and tools, and fine rugs that warm every home for a year.
+  s.ship = { until: 55, orders: 4 }
+  const g0 = stock(s).grain
+  assert(merchant(s, 'grain'))
+  assert.equal(stock(s).grain, g0 + 10)
+  assert(!merchant(s, 'invented'))
+  all(s).find((b) => b.type === 'keep').stock.gold += 100
+  assert(merchant(s, 'rugs'))
+  assert.equal(s.rugsUntil, s.time + rules.year)
+  assert(!merchant(s, 'rugs'), 'fine rugs last a year')
 })
 test('old saves keep plots and receive updated difficulty labels', () => {
   const s = game()
@@ -182,6 +192,20 @@ test('old saves keep plots and receive updated difficulty labels', () => {
   assert.equal(a.mode, 'Summon')
   assert.equal(a.buildings[h.id].type, 'hovel')
   assert.equal(a.rival.sites[0].type, 'cottage')
+  // A save from before rival kingdoms holds one unnamed rival; it loads as the first of three.
+  const old = JSON.parse(JSON.stringify(a))
+  old.rival = { ...old.rivals[0] }
+  delete old.rival.name
+  delete old.rival.port
+  delete old.rivals
+  delete old.rugsUntil
+  const b = restore(JSON.stringify(old))
+  assert.equal(b.rivals.length, 1)
+  assert.equal(b.rival, b.rivals[0])
+  assert.equal(b.rival.name, 'Greyhaven')
+  assert.equal(b.rival.port, null)
+  assert.equal(b.rugsUntil, 0)
+  assert(!('rival' in JSON.parse(JSON.stringify(b))), 'the save stores the rival list once')
   assert.equal(fleetPeriod('Paxlon'), Infinity)
   assert(fleetPeriod('Vintar') < fleetPeriod('Summon'))
 })
