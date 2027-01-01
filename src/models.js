@@ -3412,8 +3412,10 @@ export function scenery(v) {
       fogDirty = true
     }
     // Islands and resources are always visible; only rival-kingdom buildings need sight of your settlement.
+    // Refreshing while a fleet sails or lands keeps the rival war ship and coast in view as the fleet moves.
+    const fleetAsea = list.some((b) => b.type === 'warship' && b.voyage)
     if (s.fogOff) visMap = null
-    else if (rev !== s.revision || visMap === null) visMap = revealMap(s)
+    else if (rev !== s.revision || visMap === null || fleetAsea) visMap = revealMap(s)
     if (prior !== s || geo !== s.land) {
       land = v.replace(land, terrain(s))
       geo = s.land

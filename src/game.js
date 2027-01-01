@@ -320,6 +320,7 @@ function returnVoyage(s, b, r = s.rivals?.[b.voyage?.rival]) {
   v.phase = 'return'
   v.hold = 0
   clearDefenders(s, v.rival)
+  s.revision++
   log(s, 'Your fleet sails for home.')
   return r
 }
@@ -345,6 +346,7 @@ function landParty(s, b, r, v) {
   })
   log(s, `Your troops land on ${r.name}'s shore!`)
   spawnDefenders(s, v.rival, v)
+  s.revision++
 }
 // Hold the rival centre for CAPTURE_TIME seconds with the coast guard beaten: the island becomes yours.
 function captureRival(s, k, b) {

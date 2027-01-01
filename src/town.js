@@ -89,6 +89,15 @@ export function revealMap(s) {
               : 12
     mark(X(b.i), Z(b.i), r)
   }
+  // A fleet at sea and soldiers ashore see the water and coast around them, so a locked rival war ship, the
+  // coast guard and the rival watchtowers stay visible during a raid or capture.
+  for (const b of Object.values(s.buildings)) {
+    if (b.type !== 'warship' || !b.voyage) continue
+    const path = b.voyage.path || [],
+      i = path[Math.max(0, Math.min(path.length - 1, Math.round(b.voyage.t || 0)))]
+    if (i != null) mark(X(i), Z(i), 10)
+  }
+  for (const p of s.people || []) if (p.landed && p.hp > 0) mark(X(p.i), Z(p.i), 14)
   return vis
 }
 export function stock(s) {
