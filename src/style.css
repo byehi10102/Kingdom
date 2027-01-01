@@ -15,16 +15,29 @@
   box-sizing: border-box;
 }
 body {
-  background: #3a9c9e;
+  background: #1d2b2e;
   user-select: none;
 }
 #world {
   display: block;
   touch-action: none;
   cursor: grab;
+  /* Colour grade on the world scene: less saturation, more contrast, a warm sepia wash and lower brightness. */
+  filter: saturate(0.88) contrast(1.06) sepia(0.11) brightness(0.96);
 }
 #world:active {
   cursor: grabbing;
+}
+/* Ageing grade over the world, under the HUD: a warm dark vignette pulls the eye to the town and keeps the
+   corners in shadow, with the low sun's glow at the top. Pointer events pass straight through. */
+#grade {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    radial-gradient(116% 94% at 50% 46%, rgba(255, 214, 150, 0.05) 0%, rgba(0, 0, 0, 0) 48%, rgba(24, 14, 6, 0.22) 80%, rgba(12, 7, 4, 0.5) 100%),
+    linear-gradient(180deg, rgba(70, 44, 16, 0.14) 0%, rgba(0, 0, 0, 0) 28%, rgba(0, 0, 0, 0) 70%, rgba(16, 10, 5, 0.22) 100%);
 }
 button,
 input,

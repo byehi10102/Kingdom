@@ -294,9 +294,9 @@ material.onBeforeCompile = (sh) => {
     )
 }
 
-// Global palette grade: lifts the models toward the sunlit storybook-medieval palette of the reference —
-// bright cream stone, warm terracotta and royal-blue roofs — by saturating and lightening every colour a
-// little, while pinning stray violets and teals into a clean royal blue.
+// Global palette grade: pulls every model colour out of the bright storybook look and into a muted
+// medieval palette — less saturation and slightly deeper tones everywhere, with the royal blue of the
+// castle roofs kept as the one clean, strong accent (stray violets and teals still pin into it).
 const gradeCache = new Map(),
   gradeTmp = new T.Color(),
   gradeHsl = { h: 0, s: 0, l: 0 }
@@ -308,12 +308,15 @@ function grade(c) {
   let h = gradeHsl.h,
     s = gradeHsl.s,
     l = gradeHsl.l
-  if (s > 0.05) s = Math.min(1, s * 1.16 + 0.035)
-  l = Math.min(0.93, l * 1.04 + 0.02)
   if (h > 0.54 && h < 0.8 && s > 0.12) {
     h = Math.min(0.68, Math.max(0.585, h))
-    s = Math.min(0.82, s * 1.12 + 0.04)
-    l = Math.min(0.64, l)
+    s = Math.min(0.7, s * 0.98 + 0.02)
+    l = Math.min(0.56, l * 0.94)
+  } else {
+    if (s > 0.05) s = Math.max(0.04, s * 0.84)
+    l = Math.max(0.035, l * 0.9 + 0.004)
+    // Warm the middle tones a touch: reds and ochres hold, blues and greens sink toward earth.
+    if (h > 0.5 && h < 0.72 && s > 0.05) s *= 0.9
   }
   gradeTmp.setHSL(h, s, l)
   g = gradeTmp.getHex()
@@ -420,13 +423,15 @@ const seaMaterial = new T.ShaderMaterial({
     T.UniformsLib.fog,
     {
       uTime: { value: 0 },
-      uDeep: { value: new T.Color(0x1f66c0) },
-      uMid: { value: new T.Color(0x2e8ee0) },
-      uShallow: { value: new T.Color(0x63c8f0) },
-      uShoalCol: { value: new T.Color(0xb2edf6) },
-      uFoam: { value: new T.Color(0xffffff) },
-      uInland: { value: new T.Color(0x338ee0) },
-      uInlandLight: { value: new T.Color(0x7ac4ee) },
+      // Muted steel-blue sea: dark slate in the deep, grey-green shallows and a soft off-white foam,
+      // replacing the bright tropical aqua so the water sits in the same dusky palette as the land.
+      uDeep: { value: new T.Color(0x1c3c50) },
+      uMid: { value: new T.Color(0x27596a) },
+      uShallow: { value: new T.Color(0x437a86) },
+      uShoalCol: { value: new T.Color(0x83a3a2) },
+      uFoam: { value: new T.Color(0xd9d7c8) },
+      uInland: { value: new T.Color(0x2d6272) },
+      uInlandLight: { value: new T.Color(0x629099) },
     },
   ]),
   vertexShader: `
@@ -585,14 +590,14 @@ export function batch() {
 // reading fertility at a glance: dark green = very fertile, green = fertile, yellow = barren. Unusable
 // stone is dark rock.
 const TILE = {
-  green: 0x9cc957,
-  fertile: 0x79b243,
-  dry: 0xdcbf66,
-  rock: 0xb6b0a2,
-  cliff: 0x5f6b78,
-  snow: 0xedf3f8,
-  deep: 0x2f6f7d,
-  sand: 0xe9d79c,
+  green: 0x82984a,
+  fertile: 0x6a8440,
+  dry: 0xb59c52,
+  rock: 0x999386,
+  cliff: 0x4e5963,
+  snow: 0xd2d8dc,
+  deep: 0x274855,
+  sand: 0xc6b184,
 }
 const tileHex = (t, winter) =>
   !t.h
@@ -736,11 +741,11 @@ export function terrain(s) {
       // Subtle hand-painted patchwork: a small per-tile tonal shift keeps meadows and sea from reading as one flat fill.
       const m = ((Math.imul(x * 374761393 + z * 668265263, 1274126177) >>> 0) % 1024) / 1024
       if (tile.h) {
-        c.multiplyScalar(0.96 + m * 0.09)
-        const warm = (m - 0.5) * 0.025
+        c.multiplyScalar(0.92 + m * 0.1)
+        const warm = (m - 0.5) * 0.03
         c.r = Math.min(1, c.r * (1 + warm))
         c.b = Math.max(0, c.b * (1 - warm))
-      } else c.multiplyScalar(0.96 + m * 0.08)
+      } else c.multiplyScalar(0.92 + m * 0.1)
       for (let k = 0; k < 4; k++) {
         const vx = x + (k & 1),
           vz = z + (k >> 1),
@@ -902,23 +907,31 @@ export function terrain(s) {
 
 const terrainMaterial = new T.MeshLambertMaterial({ vertexColors: true })
 
+// Shared light rig: a strong golden sun key, a dim cool sky fill and the base exposure. models.js scales
+// the same numbers through the day cycle, so both places read these constants.
+export const SUN_KEY = 2.95,
+  SKY_FILL = 0.63,
+  EXPOSURE = 1.0
+
 export function view(canvas) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFSoftShadowMap
   renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.24
+  // Lower exposure than before: the old 1.24 lifted the whole scene into a bright, sunny look.
+  renderer.toneMappingExposure = EXPOSURE
   renderer.outputColorSpace = T.SRGBColorSpace
-  const FOG = 0xcfe6f4
+  // Dusty warm parchment haze replaces the pale blue sky wash, so distance and horizon feel old and dry.
+  const FOG = 0xc3b294
   const scene = new T.Scene(),
     cam = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 240)
   scene.background = new T.Color(FOG)
   scene.fog = new T.Fog(FOG, 60, 150)
-  // Low warm late-afternoon sun plus a cool sky / warm earth bounce — enough ambient to read, not to wash out.
-  // The sky colour is cool and slightly brighter so the night cycle (see scenery in models.js) keeps roofs
-  // and dark walls visible under moonlight.
-  const sky = new T.HemisphereLight(0xdbe9ff, 0xa08f6e, 1.0),
-    sun = new T.DirectionalLight(0xfff0cd, 2.8)
+  // Late-afternoon medieval light: a strong low golden sun with long shadows, and a much dimmer, cooler
+  // sky fill so shadowed walls go deep instead of washing out. The sky fill is kept cool so the night
+  // cycle (see scenery in models.js) still shows roofs and dark walls under moonlight.
+  const sky = new T.HemisphereLight(0x9fb2c8, 0x6f5d47, SKY_FILL),
+    sun = new T.DirectionalLight(0xffdca6, SUN_KEY)
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.bias = -0.0004
@@ -958,8 +971,8 @@ export function view(canvas) {
     cam.lookAt(focus)
     cam.updateProjectionMatrix()
     cam.updateMatrixWorld()
-    // Warm low sun from the south-west so buildings throw long soft shadows across town.
-    sun.position.copy(focus).add(new T.Vector3(-30, 23, 14))
+    // Warm low sun from the south-west, lower than before so buildings throw long shadows across town.
+    sun.position.copy(focus).add(new T.Vector3(-33, 17.5, 15))
     sun.target.position.copy(focus)
     // Shadow frustum hugs the visible town; fog starts beyond the focus and hazes the top of the view.
     const half = Math.min(48, Math.max(11, zoom * 1.05)),

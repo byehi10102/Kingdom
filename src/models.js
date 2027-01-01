@@ -1,11 +1,11 @@
-import { batch, cube, cone, stone, round, terrain, tileY } from './view.js'
+import { batch, cube, cone, stone, round, terrain, tileY, SUN_KEY, SKY_FILL, EXPOSURE } from './view.js'
 import { X, Z, index, distance, neighbors } from './world.js'
 import { all, revealMap } from './town.js'
 import { book } from './catalog.js'
 import { FLEET } from './game.js'
 
-// Sunlit storybook-medieval palette taken from the reference screenshots: cream-white limestone, royal-blue
-// and terracotta roofs, warm half-timbered plaster, golden thatch and lush greens.
+// Medieval palette taken from the reference screenshots (graded down in view.js into muted, deeper tones):
+// cream-white limestone, royal-blue and terracotta roofs, warm half-timbered plaster, golden thatch and greens.
 const cream = 0xf5e3b5,
   plaster = 0xf3e5c4,
   wall = 0xdad9d5,
@@ -3235,95 +3235,99 @@ function siteFrame(add, ops, b, t, H, x, z, W, D, a, cosA, sinA, stage, masonry,
     put(cube, 0x8f633d, W / 2 - 0.24, 0.3, -D / 2 + 0.26, 0.2, 0.28, 0.18)
     return
   }
-  // Collect structural masses from the finished model: solid boxes, cones and slanted roof slabs.
-  const solids = [],
-    roofs = []
-  for (const [g, k, u, y, v, w, h, d, r, roll, pitch] of ops) {
-    if (g === stone || g === round) continue
-    const slanted = Math.abs(roll || 0) > 0.05 || Math.abs(pitch || 0) > 0.05
-    if (slanted) {
-      if (h <= 0.16 && Math.max(w, d) >= 0.45 && Math.min(w, d) >= 0.3)
-        roofs.push({ u, y, v, w, d, roll: roll || 0, pitch: pitch || 0, yaw: r || 0 })
-      continue
-    }
-    if (Math.abs(r || 0) > 0.05 || Math.max(w, d) < 0.3 || h < 0.3) continue
-    const u0 = u - w / 2,
-      u1 = u + w / 2,
-      v0 = v - d / 2,
-      v1 = v + d / 2,
-      y0 = y - h / 2,
-      y1 = y + h / 2
-    if (y1 < 0.5) continue
-    solids.push({ cone: g === cone, u, v, u0, u1, v0, v1, y0, y1, vol: (u1 - u0) * (v1 - v0) * (y1 - y0) })
+  // Match the finished building: every structural part of the model (walls, towers, turrets, roof slabs,
+  // merlons, spires, chimneys, logs) is measured in its own slanted, turned orientation and gets its own
+  // timber outline in place. The frame is the real shape to come — bump for bump — not a box around it.
+  const turn = (du, dy, dv, yaw, roll, pitch) => {
+    // Same rotation order as the batcher (Euler 'YXZ'): roll about z, then pitch about x, then yaw about y.
+    const cr = Math.cos(roll),
+      sr = Math.sin(roll),
+      cp = Math.cos(pitch),
+      sp = Math.sin(pitch),
+      cy = Math.cos(yaw),
+      sy = Math.sin(yaw)
+    const x1 = du * cr - dy * sr,
+      y1 = du * sr + dy * cr
+    const y2 = y1 * cp - dv * sp,
+      z2 = y1 * sp + dv * cp
+    return [x1 * cy + z2 * sy, y2, -x1 * sy + z2 * cy]
   }
-  // Drop masses that are mostly inside a larger one (inner walls, floor slabs), so only the outer shape shows.
-  solids.sort((a, c) => c.vol - a.vol)
+  const raw = []
+  for (const [g, k, u, y, v, w, h, d, r, roll, pitch] of ops) {
+    if (g === stone) continue // loose rocks, finials and bolts are dressing, not structure
+    // Skip window glass, flag cloth, battens and other hairline trim; keep every beam, tower and bump.
+    if (Math.min(w, h, d) < 0.05 || Math.max(w, d) < 0.14 || h < 0.09) continue
+    const yaw = r || 0,
+      rl = roll || 0,
+      pt = pitch || 0,
+      cs = []
+    let u0 = 1e9,
+      u1 = -1e9,
+      v0 = 1e9,
+      v1 = -1e9,
+      y0 = 1e9,
+      y1 = -1e9
+    for (const sx of [-0.5, 0.5])
+      for (const sy of [-0.5, 0.5])
+        for (const sz of [-0.5, 0.5]) {
+          const [du, dy, dv] = turn(sx * w, sy * h, sz * d, yaw, rl, pt)
+          cs.push([u + du, y + dy, v + dv])
+          u0 = Math.min(u0, u + du)
+          u1 = Math.max(u1, u + du)
+          v0 = Math.min(v0, v + dv)
+          v1 = Math.max(v1, v + dv)
+          y0 = Math.min(y0, y + dy)
+          y1 = Math.max(y1, y + dy)
+        }
+    raw.push({ cone: g === cone, u, y, v, w, h, d, cs, u0, u1, v0, v1, y0, y1, vol: (u1 - u0) * (v1 - v0) * (y1 - y0) })
+  }
+  // Drop parts that sit almost wholly inside a bigger one (quoins, inner floors, gable infill), so the
+  // frame shows the outer shape; everything that protrudes — merlons, turrets, caps, chimneys — stays.
+  raw.sort((a, c) => c.vol - a.vol)
   const kept = []
-  for (const m of solids) {
-    const own = m.vol
+  for (const m of raw) {
+    const own = Math.max(1e-4, m.vol)
     let inside = false
-    for (const k of kept) {
-      const ou = Math.max(0, Math.min(m.u1, k.u1) - Math.max(m.u0, k.u0)),
-        ov = Math.max(0, Math.min(m.v1, k.v1) - Math.max(m.v0, k.v0)),
-        oy = Math.max(0, Math.min(m.y1, k.y1) - Math.max(m.y0, k.y0))
-      if ((ou * ov * oy) / own >= 0.7) {
+    for (const q of kept) {
+      const ou = Math.min(m.u1, q.u1) - Math.max(m.u0, q.u0),
+        ov = Math.min(m.v1, q.v1) - Math.max(m.v0, q.v0),
+        oy = Math.min(m.y1, q.y1) - Math.max(m.y0, q.y0)
+      if (ou > 0 && ov > 0 && oy > 0 && (ou * ov * oy) / own >= 0.78) {
         inside = true
         break
       }
     }
     if (!inside) kept.push(m)
-    if (kept.length >= 22) break
   }
-  // A timber cage for each mass: corner posts to the finished height, a top ring, and a base ring when raised.
+  // Each part gets a timber outline: cones become pointed frames, boxes and logs get the 12 edges of their
+  // own (possibly slanted) cage. Small bumps keep thinner sticks so the detail reads clearly.
+  const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]
   let count = 0
   for (const m of kept) {
     const c1 = count % 2 ? woodA : woodB,
       c2 = count % 2 ? woodB : woodA,
-      yb = Math.max(0.08, m.y0),
-      yt = m.y1
+      small = Math.max(m.w, m.d) < 0.42,
+      th = small ? 0.042 : 0.055
     if (m.cone) {
-      const apex = [m.u, yt, m.v],
-        cs = [[m.u0, yb, m.v0], [m.u1, yb, m.v0], [m.u1, yb, m.v1], [m.u0, yb, m.v1]]
+      const apex = [m.u, m.y + m.h / 2, m.v],
+        hw = m.w / 2,
+        hd = m.d / 2,
+        yb = m.y - m.h / 2,
+        cs = [[m.u - hw, yb, m.v - hd], [m.u + hw, yb, m.v - hd], [m.u + hw, yb, m.v + hd], [m.u - hw, yb, m.v + hd]]
       for (let q = 0; q < 4; q++) {
-        beam(cs[q], apex, q % 2 ? c1 : c2, 0.055)
-        beam(cs[q], cs[(q + 1) % 4], c1, 0.05)
+        beam(cs[q], apex, q % 2 ? c1 : c2, th)
+        beam(cs[q], cs[(q + 1) % 4], c1, th - 0.008)
       }
     } else {
-      const cs = [[m.u0, yb, m.v0], [m.u1, yb, m.v0], [m.u1, yb, m.v1], [m.u0, yb, m.v1]]
-      const ym = yb + (yt - yb) * 0.55
-      for (let q = 0; q < 4; q++) {
-        const nq = (q + 1) % 4,
-          up = [cs[q][0], yt, cs[q][2]],
-          upN = [cs[nq][0], yt, cs[nq][2]]
-        beam(cs[q], up, q % 2 ? c1 : c2, 0.06)
-        beam(up, upN, plank, 0.055)
-        if (yt - yb > 1.5) beam([cs[q][0], ym, cs[q][2]], [cs[nq][0], ym, cs[nq][2]], c1, 0.05)
-        if (m.y0 > 0.35) beam(cs[q], cs[nq], c2, 0.05)
+      for (let q = 0; q < EDGES.length; q++) {
+        const [a, b] = EDGES[q]
+        beam(m.cs[a], m.cs[b], q % 3 === 2 ? plank : q % 2 ? c1 : c2, th)
       }
     }
     count++
   }
-  // Roof slabs: a frame in the slab's own sloped plane, so gables, hips and spires keep their real silhouette.
-  const spin = (du, dy, dv, roll, pitch, yaw) => {
-    const x1 = du * Math.cos(roll) - dy * Math.sin(roll),
-      y1 = du * Math.sin(roll) + dy * Math.cos(roll)
-    const y2 = y1 * Math.cos(pitch) - dv * Math.sin(pitch),
-      z2 = y1 * Math.sin(pitch) + dv * Math.cos(pitch)
-    return [x1 * Math.cos(yaw) + z2 * Math.sin(yaw), y2, -x1 * Math.sin(yaw) + z2 * Math.cos(yaw)]
-  }
-  let roofCount = 0
-  for (const m of roofs) {
-    const hw = m.w / 2,
-      hd = m.d / 2
-    const cs = [[-hw, 0, -hd], [hw, 0, -hd], [hw, 0, hd], [-hw, 0, hd]].map(([du, dy, dv]) => {
-      const [ru, ry, rv] = spin(du, dy, dv, m.roll, m.pitch, m.yaw)
-      return [m.u + ru, m.y + ry, m.v + rv]
-    })
-    for (let q = 0; q < 4; q++) beam(cs[q], cs[(q + 1) % 4], q % 2 ? woodB : woodA, 0.055)
-    roofCount++
-  }
-  // Fallback for models with no large parts: a simple trestle in the footprint.
-  if (!count && !roofCount) {
+  // Fallback for models with no structural parts: a simple trestle in the footprint.
+  if (!count) {
     const hw = W / 2 - 0.12,
       hd = D / 2 - 0.12,
       yt = Math.min(2.4, Math.max(0.8, maxTop * 0.6)),
@@ -4119,13 +4123,13 @@ export function scenery(v) {
     // Late-afternoon sun by default; the day cycle dims and cools to a moonlit dusk, then brightens again.
     // The night floor stays high enough (cool sky light plus a slightly higher exposure) that dark stone and
     // timber buildings remain readable instead of sinking into the ground.
-    const rain = s.weather === 'Storm' ? 0.52 : s.weather === 'Rain' ? 0.78 : 1,
-      lift = 0.55 + day * 0.45
-    v.sun.intensity = 2.8 * lift * rain
-    v.sky.intensity = 1.02 * (0.82 + day * 0.18) * (rain < 1 ? 1.06 : 1)
-    v.sky.color.setRGB(0.70 + 0.14 * day, 0.78 + 0.12 * day, 0.93 + 0.04 * day)
-    v.sun.color.setHex(day < 0.45 ? 0xffd9ad : 0xfff0cd)
-    if (v.renderer) v.renderer.toneMappingExposure = 1.24 + (1 - day) * 0.08
+    const rain = s.weather === 'Storm' ? 0.5 : s.weather === 'Rain' ? 0.76 : 1,
+      lift = 0.46 + day * 0.54
+    v.sun.intensity = SUN_KEY * lift * rain
+    v.sky.intensity = SKY_FILL * (0.8 + day * 0.2) * (rain < 1 ? 1.12 : 1)
+    v.sky.color.setRGB(0.52 + 0.17 * day, 0.6 + 0.14 * day, 0.79 + 0.06 * day)
+    v.sun.color.setHex(day < 0.45 ? 0xffc489 : 0xffdca6)
+    if (v.renderer) v.renderer.toneMappingExposure = EXPOSURE + (1 - day) * 0.05
     if (v.sea.material.uniforms?.uTime) v.sea.material.uniforms.uTime.value = time
     v.sea.position.y = -0.02 + 0.008 * Math.sin(time)
   }
