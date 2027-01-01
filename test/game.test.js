@@ -152,13 +152,14 @@ test('a player fleet embarks guards, sails to a rival, fights its coast guard, r
   tick(s)
   assert.equal(ship.voyage.phase, 'landed')
   assert(s.people.some((p) => p.ship === ship.id && p.landed), 'the troops go ashore')
-  assert(s.defenders.length >= 2, 'the rival coast guard rallies')
+  assert.equal(s.defenders.length, 3, 'a small rival rallies 3 defenders')
   for (let n = 0; n < 800 && s.defenders.length; n++) tick(s)
   assert.equal(s.defenders.length, 0, 'the guards beat the coast guard')
   assert(s.log.some((l) => l.text.includes('defenders are beaten')), 'the victory is announced')
   for (let n = 0; n < 800 && ship.voyage?.phase !== 'return'; n++) tick(s)
   assert.equal(ship.voyage?.phase, 'return', 'the raiders take their plunder and sail home')
   assert((ship.voyage.loot || 0) > 0, 'the raid looted rival gold')
+  assert((ship.voyage.loot || 0) <= 24, 'a raid takes no more than 24 gold')
   const gold0 = stock(s).gold,
     loot = ship.voyage.loot
   ship.voyage.t = ship.voyage.path.length + 5
@@ -205,12 +206,9 @@ test('player warships fight rival war ships at sea; war parties scale with the r
   assert(fleetAct(s, ship.id, 'raid', '0'))
   const inter = s.rivalShips.find((sh) => sh.rival === 0 && sh.kind === 'war')
   assert(inter, 'the rival war ship sails to intercept')
-  // Put the rival ship on the same course as the player fleet: they meet at once.
-  inter.path = [...ship.voyage.path]
-  inter.t = 0
-  ship.voyage.t = 0
+  // The interceptor sails down the fleet's own sea lane, meets it and locks in battle.
   const hull0 = ship.hp
-  for (let n = 0; n < 40 && s.rivalShips.includes(inter); n++) tick(s)
+  for (let n = 0; n < 600 && s.rivalShips.includes(inter); n++) tick(s)
   assert(!s.rivalShips.includes(inter), 'the rival war ship is sunk at sea')
   assert(s.log.some((l) => l.text.includes('sunk a war ship')), 'the sea fight is announced')
   assert(ship.hp < hull0 && ship.hp > 0, 'the warship took damage but stayed afloat')

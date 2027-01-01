@@ -32,9 +32,12 @@ const RIVAL_WAR_PERIOD = 150
 // Player fleet: each Warship carries up to 6 soldiers, sails at 1.6 tiles/s and fights rival war ships at sea.
 const FLEET_CAP = 6
 const FLEET_SPEED = 1.6
-const FLEET_ATTACK = 12
+const FLEET_ATTACK = 6
 const RIVAL_SHIP_HP = 70
 const RIVAL_SHIP_ATTACK = 8
+// A rival's war ship grows with its town: hull and damage rise with population.
+const rivalShipHp = (r) => 50 + (r?.pop || 5) * 2
+const rivalShipAttack = (r) => RIVAL_SHIP_ATTACK + Math.floor((r?.pop || 5) / 10)
 const CAPTURE_TIME = 10
 const RAID_LOOT = 24
 // Values the building panel reads to explain the fleet.
@@ -187,7 +190,7 @@ function shipTarget(s, r, kind) {
   const near = nearby(s, dock.i, 6, (t) => !t.h && !t.b)[0]
   return near == null ? null : { to: near, land: null }
 }
-const SHIP_SPEED = { war: 1.5, trade: 1.1 }
+const SHIP_SPEED = { war: 1.8, trade: 1.1 }
 // Launch one of a rival's ships from its harbour. War ships carry a landing party; trade ships sail to your dock.
 // `targets.to` lets an intercepting war ship sail to a chosen water tile instead of your landing beach.
 function sendShip(s, k, kind, targets = null) {
@@ -198,9 +201,10 @@ function sendShip(s, k, kind, targets = null) {
   const normal = targets?.to != null ? null : shipTarget(s, r, kind)
   const target = targets?.to != null ? { to: targets.to, land: targets.land ?? r.port ?? null } : normal
   if (!target || target.to == null) return null
-  const path = seaPath(s, r.harbor, target.to)
+  // An intercepting war ship may follow a set route (the player's own sea lane) instead of a fresh search.
+  const path = targets?.path ?? seaPath(s, r.harbor, target.to)
   if (!path || path.length < 2) return null
-  const ship = { id: s.next++, rival: k, kind, path, t: 0, land: target.land, hp: kind === 'war' ? RIVAL_SHIP_HP : 40 }
+  const ship = { id: s.next++, rival: k, kind, path, t: 0, land: target.land, hp: kind === 'war' ? rivalShipHp(r) : 40 }
   ;(s.rivalShips ||= []).push(ship)
   log(s, kind === 'war' ? `${r.name}'s war ship is approaching your coast!` : `A merchant ship from ${r.name} is sailing to your dock.`)
   return ship
@@ -214,6 +218,11 @@ function updateShips(s) {
     if (!r || r.captured || (sh.kind === 'war' && !r.war)) {
       list.splice(n, 1)
       continue
+    }
+    // A war ship locked with a player fleet holds its course and fights until one ship sinks.
+    if (sh.kind === 'war') {
+      const sat = shipTile(sh)
+      if (sat >= 0 && all(s).some((b) => b.type === 'warship' && b.voyage && b.voyage.phase !== 'landed' && b.voyage.rival === sh.rival && distance(shipTile(b.voyage), sat) <= 3)) continue
     }
     sh.t += (SHIP_SPEED[sh.kind] || 1.2) * rules.tick
     if (sh.t < sh.path.length - 1 + 1.2) continue
@@ -277,17 +286,17 @@ function clearDefenders(s, k) {
   )
   if (!busy) s.defenders = (s.defenders || []).filter((d) => d.rival !== k)
 }
-// The rival coast guard rallies to meet a landing party: 2 defenders, more for large towns and watchtowers.
+// The rival coast guard rallies to meet a landing party: 3 defenders, more for larger towns and watchtowers.
 function spawnDefenders(s, k, v) {
   const r = s.rivals[k],
     centre = rivalCentre(s, r),
     towers = rivalSites(r, 'tower')
-  const want = Math.max(2, Math.min(8, 2 + Math.floor((r.pop || 0) / 6) + towers * 2))
+  const want = Math.max(3, Math.min(10, 2 + Math.floor((r.pop || 0) / 5) + towers * 2))
   const spots = nearby(s, centre, 5, (_, j) => passable(s, j))
   s.defenders = (s.defenders || []).filter((d) => d.rival !== k)
   for (let n = 0; n < want; n++) {
     const at = spots[n % Math.max(1, spots.length)] ?? centre
-    s.defenders.push({ id: s.next++, kind: 'rivalguard', rival: k, i: at, hp: 36, maxHp: 36, step: 0, cool: 0, delay: 0.4 + n * 0.25, path: null, dest: null })
+    s.defenders.push({ id: s.next++, kind: 'rivalguard', rival: k, i: at, hp: 42, maxHp: 42, step: 0, cool: 0, delay: 0.4 + n * 0.25, path: null, dest: null })
   }
   log(s, `${r.name}'s coast guard rallies to defend the island (${want} defenders).`)
   return want
@@ -454,10 +463,12 @@ function landCombat(s, b, r, v, dt) {
         else {
           p.status = 'Plundering'
           if (p.cool <= 0) {
-            const take = Math.min(3, Math.max(0, r.gold || 0))
-            r.gold = Math.max(0, (r.gold || 0) - take)
-            v.loot = (v.loot || 0) + take
-            r.grain = Math.max(0, (r.grain || 0) - 1)
+            const take = Math.min(3, Math.max(0, RAID_LOOT - (v.loot || 0)), Math.max(0, r.gold || 0))
+            if (take > 0) {
+              r.gold -= take
+              v.loot = (v.loot || 0) + take
+              r.grain = Math.max(0, (r.grain || 0) - 1)
+            }
             p.cool = 1.5
           }
         }
@@ -488,7 +499,7 @@ function landCombat(s, b, r, v, dt) {
     if (!target) continue
     if (distance(d.i, target.i) <= 1.45) {
       if (d.cool <= 0) {
-        target.hp -= 7
+        target.hp -= 8
         d.cool = 1.5
       }
     } else marchUnit(s, d, target.i, 1.15, dt)
@@ -516,7 +527,10 @@ export function updateFleet(s, dt) {
       continue
     }
     if (v.phase === 'out' || v.phase === 'return') {
-      v.t = (v.t || 0) + FLEET_SPEED * dt
+      // Hold the fleet while it fights a rival war ship within 3 tiles.
+      const at = shipTile(v)
+      const locked = at >= 0 && (s.rivalShips || []).some((sh) => sh.rival === v.rival && sh.kind === 'war' && (sh.hp ?? RIVAL_SHIP_HP) > 0 && shipTile(sh) >= 0 && distance(at, shipTile(sh)) <= 3)
+      if (!locked) v.t = (v.t || 0) + FLEET_SPEED * dt
       if (v.t >= v.path.length - 1 + 1) {
         v.t = v.path.length - 1
         if (v.phase === 'out') landParty(s, b, r, v)
@@ -531,13 +545,15 @@ export function updateFleet(s, dt) {
     if (!r || r.captured) continue
     const at = shipTile(v)
     if (at < 0) continue
-    const archers = s.people.filter((p) => p.ship === b.id && p.archer && p.hp > 0).length
+    const crew = s.people.filter((p) => p.ship === b.id && p.hp > 0)
+    const archers = crew.filter((p) => p.archer).length
+    const attack = FLEET_ATTACK + crew.length * 2 + archers * 2
     for (const sh of [...(s.rivalShips || [])]) {
       if (sh.rival !== v.rival || sh.kind !== 'war' || (sh.hp ?? RIVAL_SHIP_HP) <= 0) continue
       const sat = shipTile(sh)
       if (sat < 0 || distance(at, sat) > 3) continue
-      sh.hp = (sh.hp ?? RIVAL_SHIP_HP) - (FLEET_ATTACK + archers * 2) * dt
-      b.hp -= RIVAL_SHIP_ATTACK * dt
+      sh.hp = (sh.hp ?? RIVAL_SHIP_HP) - attack * dt
+      b.hp -= rivalShipAttack(r) * dt
       if (sh.hp <= 0) {
         s.rivalShips = (s.rivalShips || []).filter((x) => x !== sh)
         log(s, `Your warship has sunk a war ship of ${r.name}!`)
@@ -552,6 +568,16 @@ export function updateFleet(s, dt) {
         }
         b.voyage = null
         remove(s, b, true)
+        // The rival war ship that won the fight sails on to your coast.
+        const tgt = shipTarget(s, r, 'war')
+        if (tgt?.to != null) {
+          const rest = seaPath(s, shipTile(sh), tgt.to)
+          if (rest && rest.length >= 2) {
+            sh.path = rest
+            sh.t = 0
+            sh.land = tgt.land
+          }
+        }
         log(s, `Your warship was sunk by ${r.name}!`)
         break
       }
@@ -607,10 +633,11 @@ export function fleetAct(s, id, act, extra = '') {
       r.trust = 0
       r.nextRaid = s.time + RIVAL_WAR_PERIOD
     }
-    // The rival sends a war ship to meet your fleet at sea.
-    const meet = nearby(s, b.i, 6, (t) => !t.h && !t.b)[0]
-    if (meet != null && !(s.rivalShips || []).some((sh) => sh.rival === k && sh.kind === 'war') && (r.grain || 0) >= 4) {
-      if (sendShip(s, k, 'war', { to: meet, land: r.port })) {
+    // The rival sends a war ship down your own sea lane to meet your fleet: time the meeting point for both speeds.
+    const meetAt = Math.max(1, Math.min(path.length - 2, Math.round((FLEET_SPEED / (FLEET_SPEED + SHIP_SPEED.war)) * (path.length - 1))))
+    const meet = path[meetAt], lane = path.slice(meetAt).reverse()
+    if (meet != null && lane.length >= 2 && !(s.rivalShips || []).some((sh) => sh.rival === k && sh.kind === 'war') && (r.grain || 0) >= 4) {
+      if (sendShip(s, k, 'war', { to: meet, land: r.port, path: lane })) {
         r.grain -= 4
         log(s, `${r.name} sends a war ship to intercept your fleet!`)
       }
