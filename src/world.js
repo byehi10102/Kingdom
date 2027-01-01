@@ -731,56 +731,21 @@ function shapeHeightfield(w, groups) {
 }
 
 // ---------------------------------------------------------------------------------------------------------
-// Step 4: terrain kinds from the same field: grass on all land (its fertility shows in the soil colour:
-// yellow barren, green fertile, dark green very fertile) and dark unusable stone on the highest, steepest
-// ground where nothing can be built. Then the home hamlet plateau: forced level grass with a soft grassy rim.
+// Step 4: terrain kinds from the same field: all land is level grass (its fertility shows in the soil
+// colour: yellow barren, green fertile, dark green very fertile). Unusable stone is no longer painted from
+// the heightfield as big cliff bands; it is scattered later as a few little rock groups (see scatterCliffs).
+// The home hamlet plateau is levelled into grass with a soft grassy rim.
 // ---------------------------------------------------------------------------------------------------------
 function paintTerrain(w) {
-  const { P, H, elev, tiles } = w
-  const { cliffT, highT, slopeT } = P
-  const raw = new Uint8Array(N * N) // 0 grass, 2 high cliff, 3 slope cliff
+  const { H, tiles } = w
   for (let z = 0; z < N; z++)
     for (let x = 0; x < N; x++) {
-      const i = x + N * z,
-        e = elev[i]
+      const i = x + N * z
       if (H[i] <= 0) {
         tiles.push({ kind: 'water', h: 0, soil: 0, left: 0, b: 0 })
         continue
       }
-      let kind = 'grass',
-        th = FLAT_H,
-        flag = 0
-      const gx = (elev[i + (x < N - 1 ? 1 : 0)] - elev[i - (x > 0 ? 1 : 0)]) * 0.5,
-        gz = (elev[i + (z < N - 1 ? N : 0)] - elev[i - (z > 0 ? N : 0)]) * 0.5,
-        slope = Math.sqrt(gx * gx + gz * gz)
-      if (e > cliffT + 0.06) {
-        kind = 'cliff'
-        th = CLIFF_H
-        flag = 2
-      } else if (e > highT + 0.06 && slope > slopeT * 1.75 && H[i] > 0.34) {
-        kind = 'cliff'
-        th = CLIFF_H
-        flag = 3
-      }
-      tiles.push({ kind, h: th, soil: 0, left: 0, b: 0 })
-      raw[i] = flag
-    }
-  // Cliff cleanup: slope cliffs need a cliff neighbour and lone high specks drop to grass, so cliffs read as
-  // connected rock patches instead of noise.
-  for (let z = 1; z < N - 1; z++)
-    for (let x = 1; x < N - 1; x++) {
-      const i = x + N * z
-      if (raw[i] !== 2 && raw[i] !== 3) continue
-      let n = 0
-      for (let dz = -1; dz <= 1; dz++)
-        for (let dx = -1; dx <= 1; dx++)
-          if ((dx || dz) && (raw[i + dx + N * dz] === 2 || raw[i + dx + N * dz] === 3)) n++
-      if ((raw[i] === 3 && n < 2) || (raw[i] === 2 && n === 0)) {
-        const t = tiles[i]
-        t.kind = 'grass'
-        t.h = FLAT_H
-        raw[i] = 0
-      }
+      tiles.push({ kind: 'grass', h: FLAT_H, soil: 0, left: 0, b: 0 })
     }
   // Flatten only the hamlet plateau and soften its rim: the coast keeps all of its noise and bays.
   for (let z = 0; z < N; z++)
@@ -793,13 +758,10 @@ function paintTerrain(w) {
         t.h = FLAT_H
         t.left = 0
         H[i] = Math.max(H[i], 0.34)
-      } else if (hd <= HOME_FALLOFF && tiles[i].h > 0 && tiles[i].kind === 'cliff') {
-        const t = tiles[i]
-        t.kind = 'grass'
-        t.h = FLAT_H
-        t.left = 0
       }
     }
+  // The old elevation cliff thresholds (cliffT, slopeT) still roll with the seed to keep the random stream
+  // stable, but they no longer paint rock: see scatterCliffs for where unusable stone comes from.
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1068,10 +1030,12 @@ function clearKeepPads(w) {
 // ---------------------------------------------------------------------------------------------------------
 // Step 6: water adjacency, tree cover, forests, ore, rocks and soil.
 // ---------------------------------------------------------------------------------------------------------
-// Unusable stone: 2-4 small dark rock patches on every main island, grown on high ground, spread out and kept
-// off the home plateau and Keep pads. They are the one land obstacle that has to be cleared with Rock Removal.
+// Unusable stone: 1-3 little dark rock groups on every main island, scattered anywhere on its open ground
+// and kept well apart from each other, off the home plateau and off Keep pads. Each heap is only a few tiles
+// across with a solid core and a ragged rim, so rock never gathers into one big field. These heaps are the
+// one land obstacle that has to be cleared with Rock Removal.
 function scatterCliffs(w) {
-  const { P, tiles, elev, compOf, comps, padNear } = w
+  const { P, tiles, compOf, comps, padNear } = w
   const { rnd, pickInt } = P
   const lists = comps.map(() => [])
   for (let i = 0; i < N * N; i++) if (compOf[i] >= 0 && tiles[i].kind === 'grass' && !tiles[i].left) lists[compOf[i]].push(i)
@@ -1079,20 +1043,39 @@ function scatterCliffs(w) {
     if (c.size <= SMALL_ISLAND) continue
     const list = lists[c.id],
       placed = []
-    for (let k = 0, n = pickInt(2, 4); k < n; k++) {
-      const r = rnd(2.1, 3.6),
-        density = rnd(0.55, 0.78)
-      let spot = null
-      for (let pass = 0; pass < 80 && !spot; pass++) {
-        const i = list[Math.floor(rnd(0, list.length))],
-          x = X(i),
+    for (let k = 0, n = pickInt(1, 3); k < n; k++) {
+      const r = rnd(1.8, 2.9),
+        density = rnd(0.68, 0.86)
+      const fits = (i) => {
+        const x = X(i),
           z = Z(i)
-        if (tiles[i].kind !== 'grass' || padNear[i] || nearHome(x, z)) continue
-        if (placed.some((q) => Math.hypot(q.x - x, q.z - z) < r + q.r + 3)) continue
-        // High ground is preferred; a low spot still gets a patch every few tries.
-        if (pass < 40 && rnd(0, 1) > 0.2 + (elev[i] - 0.3) * 2.4) continue
-        spot = { x, z, r, i }
+        if (tiles[i].kind !== 'grass' || tiles[i].left || padNear[i] || nearHome(x, z)) return false
+        if (placed.some((q) => Math.hypot(q.x - x, q.z - z) < r + q.r + 3)) return false
+        // The whole heap, rim included, must sit on open ground of this island, so a pad, the home plateau
+        // or the coast never clips it into a stray lone rock tile.
+        const rr = Math.ceil(r)
+        for (let dz = -rr; dz <= rr; dz++)
+          for (let dx = -rr; dx <= rr; dx++) {
+            if (Math.hypot(dx, dz) > r) continue
+            const j = index(x + dx, z + dz)
+            if (j < 0 || compOf[j] !== c.id) return false
+            const t = tiles[j]
+            if (t.kind !== 'grass' || t.left || padNear[j] || nearHome(x + dx, z + dz)) return false
+          }
+        return true
       }
+      let spot = null
+      for (let pass = 0; pass < 160 && !spot; pass++) {
+        const i = list[Math.floor(rnd(0, list.length))]
+        if (fits(i)) spot = { x: X(i), z: Z(i), r, i }
+      }
+      // Fallback: walk the whole island so every rolled heap is placed even when random picks keep missing.
+      if (!spot)
+        for (const i of list)
+          if (fits(i)) {
+            spot = { x: X(i), z: Z(i), r, i }
+            break
+          }
       if (!spot) continue
       placed.push(spot)
       for (let dz = -Math.ceil(r); dz <= Math.ceil(r); dz++)
@@ -1102,7 +1085,8 @@ function scatterCliffs(w) {
           const t = tiles[j],
             d = Math.hypot(dx, dz) / r
           if (t.kind !== 'grass' || t.left || padNear[j] || nearHome(X(j), Z(j)) || d > 1) continue
-          if (rnd(0, 1) > density + (0.75 - d) * 0.35) continue
+          // Solid core, ragged edge: the middle of the heap is always rock, the rim breaks up.
+          if (d > 0.55 && rnd(0, 1) > density + (0.75 - d) * 0.35) continue
           t.kind = 'cliff'
           t.h = CLIFF_H
         }

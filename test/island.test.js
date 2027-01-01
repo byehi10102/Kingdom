@@ -499,6 +499,60 @@ test('interior variation: clean forest regions, scattered dark rock patches inst
   }
 })
 
+test('unusable stone comes as 1-3 little scattered groups per island, never one big field', () => {
+  for (const seed of seeds) {
+    const f = facts(seed),
+      w = f.w,
+      t = w.tiles,
+      // Every 8-connected group of dark rock tiles, with its size and span.
+      seen = new Uint8Array(N * N),
+      groups = []
+    for (let i = 0; i < N * N; i++) {
+      if (t[i].kind !== 'cliff' || seen[i]) continue
+      const q = [i]
+      seen[i] = 1
+      let minx = N,
+        maxx = 0,
+        minz = N,
+        maxz = 0
+      for (let h = 0; h < q.length; h++) {
+        const j = q[h],
+          x = X(j),
+          z = Z(j)
+        minx = Math.min(minx, x)
+        maxx = Math.max(maxx, x)
+        minz = Math.min(minz, z)
+        maxz = Math.max(maxz, z)
+        for (let dz = -1; dz <= 1; dz++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx,
+              nz = z + dz
+            if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue
+            const k = nx + N * nz
+            if (t[k].kind === 'cliff' && !seen[k]) (seen[k] = 1), q.push(k)
+          }
+      }
+      groups.push({ n: q.length, tile: i, w: maxx - minx + 1, h: maxz - minz + 1 })
+    }
+    assert(groups.length > 0, `seed ${seed}: some unusable stone exists`)
+    for (const g of groups) {
+      assert(g.n <= 30, `seed ${seed}: a rock group of ${g.n} tiles is too big (want <= 30)`)
+      assert(g.w <= 7 && g.h <= 7, `seed ${seed}: a rock group spans ${g.w}x${g.h} tiles (want <= 7x7)`)
+    }
+    // Each of the four main islands holds 1-3 little groups, and every group stands on a main island.
+    const onIsland = new Map(f.islands.map((c) => [c, 0]))
+    for (const g of groups) {
+      const c = f.islands.find((o) => o.list.includes(g.tile))
+      assert(c, `seed ${seed}: a rock group stands outside the main islands`)
+      onIsland.set(c, onIsland.get(c) + 1)
+    }
+    for (const c of f.islands) {
+      const n = onIsland.get(c)
+      assert(n >= 1 && n <= 3, `seed ${seed}: an island around (${c.cx.toFixed(0)}, ${c.cz.toFixed(0)}) has ${n} rock groups (want 1-3)`)
+    }
+  }
+})
+
 test('every land tile is fertile or very fertile: new maps have no muddy brown barren soil', () => {
   for (const seed of seeds) {
     const f = facts(seed)

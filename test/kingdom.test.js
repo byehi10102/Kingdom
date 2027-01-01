@@ -457,7 +457,11 @@ test('homes beside any water get +5 happiness', () => {
   const hovel = (wet) => {
     for (let i = 0; i < s.tiles.length; i++) {
       if (neighbors(i).some((j) => isWater(s.tiles[j])) !== wet) continue
-      // Houses need a road within 3 tiles: lay a free road beside the waterfront plot first.
+      // Only try plots that are clear level land; the missing road is laid just before placing, so the
+      // scan never paves roads over thousands of tiles that could never hold a house.
+      const err = invalid(s, 'hovel', i)
+      if (err && err !== 'Houses need a road within 3 tiles') continue
+      // Houses need a road within 3 tiles: lay a free road beside the plot first.
       let road = -1
       for (let dz = -3; dz <= 3 && road < 0; dz++)
         for (let dx = -3; dx <= 3 && road < 0; dx++) {
@@ -468,7 +472,8 @@ test('homes beside any water get +5 happiness', () => {
       if (road < 0) continue
       place(s, 'road', road, 0, true)
       if (invalid(s, 'hovel', i)) continue
-      return place(s, 'hovel', i)
+      const b = place(s, 'hovel', i)
+      if (b) return b
     }
     return null
   }
