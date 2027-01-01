@@ -197,6 +197,11 @@ test('a player fleet can capture a rival island and settle it', () => {
   assert(out, 'an Outpost rises on the captured island')
   assert.equal(ship.voyage?.phase, 'return', 'the fleet turns for home')
   assert(colony(s, out.i), 'the captured island joins your colony')
+  // The fleet keeps sailing after the capture and comes home to its dock.
+  for (let n = 0; n < 2000 && ship.voyage; n++) tick(s)
+  assert.equal(ship.voyage, null, 'the fleet sails home from the captured island')
+  assert.equal(s.people.filter((q) => q.ship === ship.id).length, 3, 'the soldiers are aboard on the way home')
+  assert(s.log.some((l) => l.text.includes('Your fleet is back at the dock')), 'the return is announced')
 })
 test('player warships fight rival war ships at sea; war parties scale with the rival', () => {
   const { s, ship } = fleetSetup(2)
@@ -208,7 +213,12 @@ test('player warships fight rival war ships at sea; war parties scale with the r
   assert(inter, 'the rival war ship sails to intercept')
   // The interceptor sails down the fleet's own sea lane, meets it and locks in battle.
   const hull0 = ship.hp
-  for (let n = 0; n < 600 && s.rivalShips.includes(inter); n++) tick(s)
+  let volleys = 0
+  for (let n = 0; n < 600 && s.rivalShips.includes(inter); n++) {
+    tick(s)
+    volleys = Math.max(volleys, s.shots.length)
+  }
+  assert(volleys >= 2, 'the locked ships fire visible volleys at each other')
   assert(!s.rivalShips.includes(inter), 'the rival war ship is sunk at sea')
   assert(s.log.some((l) => l.text.includes('sunk a war ship')), 'the sea fight is announced')
   assert(ship.hp < hull0 && ship.hp > 0, 'the warship took damage but stayed afloat')

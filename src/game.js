@@ -524,7 +524,8 @@ export function updateFleet(s, dt) {
   for (const b of fleet) {
     const v = b.voyage,
       r = s.rivals?.[v.rival]
-    if (!r || r.captured) {
+    // A missing or captured rival sends the fleet home; a fleet already sailing home keeps its course.
+    if ((!r || r.captured) && v.phase !== 'return') {
       returnVoyage(s, b, r)
       continue
     }
@@ -556,6 +557,12 @@ export function updateFleet(s, dt) {
       if (sat < 0 || distance(at, sat) > 3) continue
       sh.hp = (sh.hp ?? RIVAL_SHIP_HP) - attack * dt
       b.hp -= rivalShipAttack(r) * dt
+      // Show the locked ships exchanging shots: gold bolts from your fleet, red bolts from the war ship.
+      if (s.time - (v.seaShot ?? -9) >= 0.4) {
+        v.seaShot = s.time
+        s.shots.push({ time: s.time, from: at, to: sat, low: true })
+        s.shots.push({ time: s.time, from: sat, to: at, heavy: true, low: true })
+      }
       if (sh.hp <= 0) {
         s.rivalShips = (s.rivalShips || []).filter((x) => x !== sh)
         log(s, `Your warship has sunk a war ship of ${r.name}!`)

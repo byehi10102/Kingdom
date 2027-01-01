@@ -147,7 +147,7 @@ export function deposit(s, k, n) {
   const order = stores(s).sort((a, b) => Number(!!book[b.type].accepts) - Number(!!book[a.type].accepts))
   for (const b of order)
     if (accepts(b, k)) {
-      const m = Math.min(n, capacity(b) - count(b.stock))
+      const m = Math.min(n, Math.max(0, capacity(b) - count(b.stock)))
       b.stock[k] = (b.stock[k] || 0) + m
       n -= m
       record(s, k, m)

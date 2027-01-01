@@ -2,6 +2,7 @@ import { batch, cube, cone, stone, round, terrain, tileY } from './view.js'
 import { X, Z, index, distance, neighbors } from './world.js'
 import { all, revealMap } from './town.js'
 import { book } from './catalog.js'
+import { FLEET } from './game.js'
 
 // Sunlit storybook-medieval palette taken from the reference screenshots: cream-white limestone, royal-blue
 // and terracotta roofs, warm half-timbered plaster, golden thatch and lush greens.
@@ -3701,6 +3702,22 @@ export function scenery(v) {
         if (p.cargo && Object.keys(p.cargo).length) add(cube, p.cargo.wood ? oak : p.cargo.grain ? 0xd6b354 : rock, x - 0.09, y + 0.25, z - 0.09, 0.2, 0.19, 0.19)
       }
     }
+    // Capture progress: a floating bar over the rival centre fills with gold while your landed troops hold it.
+    // It floats above the rooftops so the hold stays readable even when the centre sits inside a dense town.
+    for (const b of list) {
+      const cv = b.voyage
+      if (b.type !== 'warship' || cv?.phase !== 'landed' || cv.kind !== 'capture') continue
+      const rv = s.rivals?.[cv.rival]
+      if (!rv || rv.captured || rv.centre == null || (visMap && !visMap[rv.centre])) continue
+      const cx = X(rv.centre),
+        cz = Z(rv.centre),
+        by = tileY(s, rv.centre) + 3.3,
+        W = 1.9,
+        share = Math.min(1, Math.max(0, (cv.hold || 0) / FLEET.captureTime))
+      add(cube, 0x262b45, cx, by, cz, W + 0.14, 0.14, 0.42)
+      add(cube, 0xf6ecd2, cx, by + 0.03, cz, W, 0.12, 0.3)
+      if (share > 0) add(cube, gold, cx - W / 2 + (W * share) / 2, by + 0.1, cz, Math.max(0.08, W * share), 0.12, 0.28)
+    }
     // Chimney smoke for inhabited houses, working ovens, forges, kilns and a completed Keep.
     const smokeTop = { bakery: 1.35, smith: 2.0, kiln: 1.12, bigkiln: 1.28, keep: 2.9, hovel: 1.22, cottage: 1.6, manor: 1.96, tavern: 1.74, largetavern: 1.98 },
       inhabited = { hovel: 1, cottage: 1, manor: 1, tavern: 1, largetavern: 1 }
@@ -3907,13 +3924,14 @@ export function scenery(v) {
           )
     for (const shot of s.shots) {
       const f = Math.min(1, (time - shot.time) * 2)
+      // Sea-lock bolts fly low between the ships; tower and archer shots arc down from the heights.
       add(
         stone,
         shot.heavy ? red : gold,
         X(shot.from) * (1 - f) + X(shot.to) * f,
-        2.2 - f * 1.8 + Math.sin(f * 3),
+        shot.low ? 0.9 + Math.sin(f * Math.PI) * 0.45 : 2.2 - f * 1.8 + Math.sin(f * 3),
         Z(shot.from) * (1 - f) + Z(shot.to) * f,
-        shot.heavy ? 0.31 : 0.16,
+        shot.heavy ? (shot.low ? 0.22 : 0.31) : shot.low ? 0.13 : 0.16,
         0.15,
       )
     }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { settlement, place, stock, invalid, remove, build, improve, all, passable, ready } from '../src/town.js'
+import { settlement, place, stock, invalid, remove, build, improve, all, passable, ready, deposit } from '../src/town.js'
 import { index, cells, neighbors, X, Z, distance } from '../src/world.js'
 const at = (s, dx, dz) => index(s.home.x + dx, s.home.z + dz)
 // Nearest valid farm plot far enough from the Keep that its whole 5x5 surroundings are open walkable ground.
@@ -73,4 +73,14 @@ test('villagers can walk across farms and orchards, so they never block a path',
   const farm = place(s, 'farm', p)
   assert(farm && !ready(farm))
   assert(passable(s, farm.i), 'a farm site must not block walking while it is built')
+})
+test('a deposit into a store that is already over-full never subtracts goods', () => {
+  const s = settlement(),
+    keep = all(s).find((b) => b.type === 'keep')
+  Object.assign(keep.stock, { gold: 450, wood: 480 })
+  const before = stock(s).gold,
+    left = deposit(s, 'gold', 10)
+  assert.equal(keep.stock.gold, 450, 'an over-full Keep neither takes nor adds gold')
+  assert.equal(left, 0, 'the gold goes to a store with room')
+  assert.equal(stock(s).gold, before + 10, 'the deposit never subtracts goods')
 })
