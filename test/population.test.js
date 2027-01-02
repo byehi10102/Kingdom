@@ -9,7 +9,10 @@ import { index, neighbors, N } from '../src/world.js'
 
 test('a finished house adds its beds; visitors stay only when they enjoy their visit', () => {
   const s = game(71, 'Paxlon')
+  s.peak = 25
   for (const p of s.people) p.meal = 99999
+  // Hovel pantries are more than half full, so no head of household carries food during these direct checks.
+  for (const h of all(s)) if (h.type === 'hovel') h.pantry = { bread: 12 }
   assert.equal(beds(s), 15)
   const site = place(s, 'cottage', index(s.home.x + 3, s.home.z + 4), 0, false)
   assert.equal(beds(s), 15, 'an unfinished house adds no beds yet')

@@ -84,6 +84,7 @@ test('food and health warnings never override the player’s job counts', () => 
   assert(!s.emergency.food)
   assert.equal(field(s, 'Food').staff, 0)
   // Illness: a finished clinic sets the health warning but does not pull workers into Civic.
+  s.peak = 50
   const spot = s.tiles.findIndex((_, i) => !invalid(s, 'clinic', i))
   assert(spot >= 0)
   const clinic = place(s, 'clinic', spot)
@@ -97,6 +98,7 @@ test('food and health warnings never override the player’s job counts', () => 
 
 test('every job can be assigned (even without inputs) and construction has no crew cap', () => {
   const s = game(71, 'Paxlon')
+  s.peak = 25
   const keep = all(s).find((b) => b.type === 'keep')
   Object.assign(keep.stock, { wood: keep.stock.wood + 200, stone: keep.stock.stone + 200, gold: keep.stock.gold + 200 })
   // A bakery with no grain and no charcoal can still be staffed.
@@ -141,6 +143,7 @@ test('every job can be assigned (even without inputs) and construction has no cr
 
 test('construction + moves a builder even from a boosted site; a refused + changes nothing; leaving builders return their load', () => {
   const s = game(71, 'Paxlon')
+  s.peak = 50
   const keep = all(s).find((b) => b.type === 'keep')
   Object.assign(keep.stock, { wood: 999, stone: 999, gold: 999 })
   const spot = (st, type) => st.tiles.findIndex((_, i) => !invalid(st, type, i))
@@ -161,6 +164,7 @@ test('construction + moves a builder even from a boosted site; a refused + chang
   assert.equal(a.staff, a1 - 1)
   // A single site with every worker already on it refuses + and keeps its boost unchanged.
   const t = game(71, 'Paxlon')
+  t.peak = 50
   Object.assign(all(t).find((x) => x.type === 'keep').stock, { wood: 999, stone: 999, gold: 999 })
   const only = place(t, 'cottage', spot(t, 'cottage'))
   t.quotas = { Timber: 0, Food: 0, Defense: 0, Industry: 0, Civic: 0, Construction: workforce(t) }
@@ -171,6 +175,7 @@ test('construction + moves a builder even from a boosted site; a refused + chang
   assert.equal(only.boost, boost0, 'a refused + does not change the workplace')
   // A builder who reserved a load returns it to the site when the crew leaves.
   const u = game(71, 'Paxlon')
+  u.peak = 50
   Object.assign(all(u).find((x) => x.type === 'keep').stock, { wood: 999, stone: 999, gold: 999 })
   const site = place(u, 'cottage', spot(u, 'cottage'))
   let carried = false
@@ -191,6 +196,7 @@ test('construction + moves a builder even from a boosted site; a refused + chang
 
 test('quarries and mines need an adjacent deposit; woodcutters and foresters need a grove', () => {
   const s = game(71, 'Paxlon')
+  s.peak = 75
   const quarryBad = s.tiles.findIndex((t, i) => t.kind === 'grass' && !t.b && invalid(s, 'quarry', i).includes('adjacent stone'))
   const quarryGood = s.tiles.findIndex((_, i) => !invalid(s, 'quarry', i))
   assert(quarryBad >= 0 && quarryGood >= 0)
@@ -214,15 +220,17 @@ test('4× speed runs the whole simulation four times as fast, not just walking',
     for (let n = 0; n < Math.round(real / 0.25); n++) acc = step(s, acc, speed, 0.25)
     return acc
   }
-  run(a, 1, 12)
-  run(b, 4, 12)
-  run(c, 1, 48)
-  assert.equal(a.time, 12, 'twelve real seconds at 1× is twelve game seconds')
-  assert.equal(b.time, 48, 'twelve real seconds at 4× is forty-eight game seconds')
-  assert.equal(c.time, 48)
-  // Twelve fast seconds run exactly the same ticks as forty-eight normal seconds: resources, building and walking all scale.
+  run(a, 1, 48)
+  run(b, 4, 48)
+  run(c, 1, 192)
+  assert.equal(a.time, 48, 'forty-eight real seconds at 1× is forty-eight game seconds')
+  assert.equal(b.time, 192, 'forty-eight real seconds at 4× is 192 game seconds')
+  assert.equal(c.time, 192)
+  // Forty-eight fast seconds run exactly the same ticks as 192 normal seconds: resources, building and walking all scale.
   assert.deepEqual(JSON.parse(JSON.stringify(b)), JSON.parse(JSON.stringify(c)))
-  const made = (s) => Object.values(s.flow.made).reduce((n, v) => n + v, 0)
+  // The flow ledger turns over at each day boundary, so count yesterday's finished ledger plus today's.
+  const made = (s) =>
+    Object.values(s.flow.made).reduce((n, v) => n + v, 0) + Object.values(s.last?.made || {}).reduce((n, v) => n + v, 0)
   assert(made(a) > 0 && made(b) > made(a), 'the 4× town produced more resources in the same real time')
   // Pause runs no ticks at all.
   const d = make()
@@ -232,6 +240,7 @@ test('4× speed runs the whole simulation four times as fast, not just walking',
 
 test('a newcomer is counted in the job totals at once and can be put to work', () => {
   const s = game(71, 'Paxlon')
+  s.peak = 25
   for (const p of s.people) p.meal = 99999
   // A finished cottage adds free beds; happy visitors settle in and become new residents.
   const site = place(s, 'cottage', index(s.home.x + 3, s.home.z + 4), 0, false)

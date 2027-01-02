@@ -313,7 +313,7 @@ function action(cmd) {
       show(u.panel === a ? '' : a)
       break
     case 'research':
-      notice(doResearch(s, val) ? 'Research complete. Its bonus applies at once.' : 'Needs a staffed Great Library and enough gold.')
+      notice(doResearch(s, val) ? 'Research started. Its bonus applies when the study ends.' : 'Needs a staffed Great Library, enough gold and no other study in progress.')
       break
     case 'feast':
       notice(
@@ -518,7 +518,7 @@ function action(cmd) {
     case 'festival':
       notice(
         celebrate(s, b)
-          ? 'Festival started. Visitors arrive in two days.'
+          ? 'Festival started. Visitors arrive when it ends in one season (3 days).'
           : 'Needs 50 gold and an available square.',
       )
       break

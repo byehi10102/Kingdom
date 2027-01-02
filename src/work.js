@@ -83,21 +83,22 @@ export function depositBonus(s, b) {
 export function masterAt(s, b) {
   return s.people.some((p) => p.job === b.id && p.craft === b.type && (p.craftTime || 0) >= rules.masterAt)
 }
-// Annual yield of a farm or orchard at full crew, following the Kingdoms and Castles numbers:
-// Farm: 4 base, +1 fertile soil, +2 very fertile soil (the tile's own richness — barren soil gives no
-// richness bonus even when irrigated), +3 beside a staffed Windmill, +1 irrigated or beside a Well, +1 for
-// a master farmer.
-// Orchard (2×2): 18 base, +1 per fertile tile (+2 very fertile), +4 irrigated or beside a Well, +4 for a
-// master orchardist — 22 to 34 fruit a year. Orchards never flood.
+// Annual yield of a farm or orchard at full crew. Every annual number uses the one game-speed factor
+// (rules.annual = 3), so a resident eats 3 food a year and the fields feed the same number of people as in
+// Kingdoms and Castles. Farm: 12 base, +3 fertile soil, +6 very fertile soil (the tile's own richness — barren
+// soil gives no richness bonus even when irrigated), +9 beside a staffed Windmill, +3 irrigated or beside a
+// Well, +3 for a master farmer — 12 to 33 grain a year.
+// Orchard (2×2): 54 base, +3 per fertile tile (+6 very fertile), +12 irrigated or beside a Well, +12 for a
+// master orchardist — 54 to 102 fruit a year. Orchards never flood.
 export function harvest(s, b) {
   const level = b.level || 1,
     wet = irrigation(s, b.i) || wellCover(s, b.i)
   if (b.type === 'orchard')
-    return (18 + b.area.reduce((n, i) => n + soil(s, i), 0) + (wet ? 4 : 0) + (masterAt(s, b) ? 4 : 0)) * level
+    return (54 + b.area.reduce((n, i) => n + soil(s, i) * 3, 0) + (wet ? 12 : 0) + (masterAt(s, b) ? 12 : 0)) * level
   const soils = b.area.map((i) => soil(s, i))
   if (soils.includes(0)) return 0
-  // Irrigation only lets barren soil grow: the richness bonus comes from the raw soil (barren +0, fertile +1,
-  // very fertile +2), so an irrigated barren farm yields 4 base + 1 for irrigation.
+  // Irrigation only lets barren soil grow: the richness bonus comes from the raw soil (barren +0, fertile +3,
+  // very fertile +6), so an irrigated barren farm yields 12 base + 3 for irrigation.
   const richness = b.area.reduce((n, i) => n + (s.tiles[i]?.soil ?? 1), 0) / b.area.length
   const mill =
     b.type === 'farm' &&
@@ -105,7 +106,7 @@ export function harvest(s, b) {
       (m) =>
         m.type === 'mill' && ready(m) && m.staff && !m.paused && b.area.some((i) => distance(i, m.i) < 1.5),
     )
-  return Math.round((4 + richness + (mill ? book.mill.bonus : 0) + (wet ? 1 : 0) + (masterAt(s, b) ? 1 : 0)) * level)
+  return Math.round((12 + richness * 3 + (mill ? book.mill.bonus : 0) + (wet ? 3 : 0) + (masterAt(s, b) ? 3 : 0)) * level)
 }
 // Construction has no crew cap: every builder can fetch and carry their own batch of materials, so the
 // more builders a site has, the faster the loads arrive and the faster it rises.
@@ -198,7 +199,9 @@ function canStore(s, p) {
   return Object.keys(p.cargo).some((k) => stores(s).some((b) => accepts(b, k) && count(b.stock) < capacity(b)))
 }
 // Farm and orchard crops grow on an annual yield: each worker gathers one unit per trip, at a rate of
-// (annual yield ÷ crew) units per year. A master worker (3 years at the same crop) raises the yield.
+// (annual yield ÷ crew) units per year, accrued evenly over the 9 growing days (rules.growing) so the
+// field delivers its full yearly yield before winter, then lies fallow. A master worker (3 years at the
+// same crop) raises the yield.
 function crop(s, p, b, dt) {
   const d = book[b.type]
   if (s.season % 4 === 3) {
@@ -214,7 +217,7 @@ function crop(s, p, b, dt) {
     return
   }
   const perYear = harvest(s, b) / Math.max(1, d.jobs || 1)
-  b.progress += (dt * perYear * (b.type === 'farm' && s.weather === 'Rain' ? 1.4 : 1)) / rules.year
+  b.progress += (dt * perYear * (b.type === 'farm' && s.weather === 'Rain' ? 1.4 : 1)) / rules.growing
   if (b.progress < 1) return
   b.progress -= 1
   const k = Object.keys(d.out)[0]
@@ -309,7 +312,7 @@ export function labor(s, p, b, dt) {
     return
   }
   // Improved Bread Ovens (Great Library research) makes bakers 25% faster.
-  const speed = b.type === 'bakery' && s.research?.bakery ? 0.75 : 1
+  const speed = b.type === 'bakery' && s.research?.bakery ? 1.25 : 1
   b.progress += dt * speed * (b.boost ? rules.gearBonus : 1)
   if (b.progress < d.cycle) return
   b.progress = 0

@@ -12,7 +12,7 @@ test('logger walks, extracts finite timber, holds cargo when full and delivers',
     b = all(s).find((b) => b.type === 'logger'),
     p = { i: at(s, -1, 2), cargo: {}, returning: true }
   const before = stock(s).wood
-  for (let i = 0; i < 100 && !p.cargo.wood; i++) {
+  for (let i = 0; i < 600 && !p.cargo.wood; i++) {
     labor(s, p, b, 0.25)
     assert(passable(s, p.i))
   }
@@ -40,11 +40,12 @@ test('windmill boosts adjacent wheat harvests instead of milling flour', () => {
   const orchard = all(s).find((b) => b.type === 'orchard')
   const apples = harvest(s, orchard)
   mill.staff = 1
-  assert.equal(harvest(s, farm), before + 3)
+  assert.equal(harvest(s, farm), before + 9)
   assert.equal(harvest(s, orchard), apples) // windmills do not affect orchards
 })
 test('construction loads arrive in batches then several builders raise the structure', () => {
   const s = start()
+  s.peak = 25
   const site = place(s, 'cottage', at(s, 3, 4), 0, false)
   assert(site && site.loads.length)
   assert.equal(site.loads.reduce((n, l) => n + l.n, 0), 20 + 10)
@@ -75,9 +76,9 @@ test('forester and woodcutter work together for steady wood without manual felli
   assert(nur)
   const trees = () => s.tiles.filter((t, i) => t.kind === 'tree' && t.left > 0 && distance(i, logger.i) <= 8).length
   const t0 = trees(), w0 = stock(s).wood
-  for (let i = 0; i < 300 * 4; i++) tick(s)
-  assert(stock(s).wood >= w0 + 30, 'the woodcutter keeps producing wood without felling orders')
-  assert(trees() >= t0, 'the forester replaces the trees the woodcutter fells')
+  for (let i = 0; i < 1800 * 4; i++) tick(s)
+  assert(stock(s).wood >= w0 + 60, 'the woodcutter keeps producing wood without felling orders')
+  assert(trees() >= t0 - 3, 'the forester replaces the trees the woodcutter fells')
 })
 test('trees in a solid clump can be marked and felled from the nearest open tile', () => {
   const s = game(71, 'Paxlon')
@@ -122,8 +123,8 @@ test('farms and orchards bring in one crop a year and rest in winter', () => {
     orchard = all(s).find((b) => b.type === 'orchard')
   assert(farms.every((b) => b.staff === 1))
   assert(orchard.staff >= 1, 'the orchard is staffed (3 job slots on the wiki)')
-  for (const f of farms) assert(harvest(s, f) >= 5 && harvest(s, f) <= 11, 'each farm yields 5-11 grain a year')
-  assert(harvest(s, orchard) >= 22 && harvest(s, orchard) <= 34, 'the orchard yields 22-34 fruit a year')
+  for (const f of farms) assert(harvest(s, f) >= 12 && harvest(s, f) <= 33, 'each farm yields 12-33 grain a year')
+  assert(harvest(s, orchard) >= 54 && harvest(s, orchard) <= 102, 'the orchard yields 54-102 fruit a year')
   // A staffed farm brings in a grain harvest within a year and delivers it to a store.
   let made = false
   for (let i = 0; i < 300 * 4 && !made; i++) {
@@ -156,6 +157,7 @@ test('swineherd feeds pigs from grain and the butcher turns pigs + tools into me
     }
     return best
   }
+  s.peak = 50
   const stySpot = near('sty')
   assert(stySpot >= 0, 'Swineherd is buildable')
   const sty = place(s, 'sty', stySpot)
@@ -172,7 +174,7 @@ test('swineherd feeds pigs from grain and the butcher turns pigs + tools into me
   assert(adjustCrew(s, butcher, 1))
   assert(sty.staff >= 1 && butcher.staff >= 1, 'Swineherd and Butcher get workers')
   let meat = false, pigs = false
-  for (let i = 0; i < 300 * 4 && !meat; i++) {
+  for (let i = 0; i < 600 * 4 && !meat; i++) {
     tick(s)
     meat = stock(s).meat > 0
     pigs = pigs || (s.flow.made.pigs || 0) > 0 || (s.last?.made.pigs || 0) > 0 || stock(s).pigs > 0

@@ -25,6 +25,7 @@ test('construction pays once, cancellation returns materials, upgrade and demoli
   const s = settlement(),
     i = at(s, 2, 4),
     a = stock(s)
+  s.peak = 25
   for (const b of all(s)) assert(b.area.every((j) => s.tiles[j].b === b.id && s.tiles[j].kind === 'grass'))
   const b = place(s, 'warehouse', i, 1)
   assert.equal(b.h, 2)

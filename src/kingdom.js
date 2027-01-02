@@ -18,13 +18,27 @@ export const research = [
   { id: 'ballista', name: 'Armor Piercing Ballista', cost: 1300, info: 'Ballista Towers deal 25% more damage.' },
 ]
 export const hasResearch = (s, id) => !!(s.research && s.research[id] != null && s.research[id] !== false)
+// Research takes time: one season (3 days) for the cheapest study up to two seasons (12 days) for the dearest.
+export const researchDays = (r) => Math.min(12, Math.max(3, Math.ceil((r?.cost || 0) / 400)))
+// Start a research project. The gold is paid at the start and the bonus applies when the study finishes
+// (finishResearch runs once a second from council). Only one study runs at a time.
 export function doResearch(s, id) {
   const r = research.find((x) => x.id === id)
-  if (!r || hasResearch(s, id)) return false
+  if (!r || hasResearch(s, id) || s.researching) return false
   if (!all(s).some((b) => b.type === 'greatlibrary' && ready(b) && !b.paused && b.staff > 0)) return false
   if (!spend(s, { gold: r.cost })) return false
+  s.researching = { id, until: s.time + researchDays(r) * rules.day }
+  log(s, `Research started: ${r.name}. It will finish in ${researchDays(r)} days.`)
+  return true
+}
+export function finishResearch(s) {
+  const run = s.researching
+  if (!run || s.time < run.until) return false
+  const r = research.find((x) => x.id === run.id)
+  s.researching = null
+  if (!r) return false
   s.research = s.research || {}
-  s.research[id] = true
+  s.research[r.id] = true
   log(s, `Research complete: ${r.name}.`)
   return true
 }
@@ -141,7 +155,8 @@ export const upkeepOf = (b) => (book[b.type].upkeep || 0) * (b.level || 1)
 export const paysUpkeep = (b) =>
   ready(b) && !b.paused && upkeepOf(b) > 0 && (b.staff > 0 || !book[b.type].jobs)
 export const yearlyUpkeep = (s) => all(s).filter(paysUpkeep).reduce((n, b) => n + upkeepOf(b), 0)
-// Paid once a year. A crew whose wage cannot be paid stops working (b.unpaid) until a year is paid.
+// Paid once a year at the spring turn (s.time % rules.year === 0). A crew whose wage cannot be paid stops
+// working (b.unpaid) until a year is paid.
 export function payUpkeep(s) {
   let due = 0,
     paid = 0

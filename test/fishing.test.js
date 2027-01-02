@@ -9,6 +9,7 @@ const fishIn = (s) => stock(s).fish + s.people.reduce((n, p) => n + (p.cargo.fis
 
 test('fishing huts send a boat to a shoal, catch fish, shelter in storms and shoals recover', () => {
   const s = game(71, 'Paxlon')
+  s.peak = 25
   const keep = all(s).find((b) => b.type === 'keep')
   Object.assign(keep.stock, { wood: keep.stock.wood + 60, stone: keep.stock.stone + 30, gold: keep.stock.gold + 10 })
   for (const p of s.people) p.meal = 99999

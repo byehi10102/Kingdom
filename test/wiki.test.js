@@ -7,6 +7,7 @@ import { combat, raid } from '../src/combat.js'
 import { book, rules, goods } from '../src/catalog.js'
 import {
   doResearch,
+  finishResearch,
   hasResearch,
   award,
   checkAchievements,
@@ -66,8 +67,13 @@ test('Great Library research needs a staffed Great Library and gold; constructio
   assert(!doResearch(s, 'bakery'), 'librarians must be at work')
   lib.staff = 1
   assert(doResearch(s, 'bakery'))
-  assert(hasResearch(s, 'bakery'))
+  assert(!hasResearch(s, 'bakery'), 'a study takes time before its bonus applies')
+  assert(s.researching && s.researching.until >= s.time + 3 * rules.day, 'about one season of study')
   assert.equal(stock(s).gold, 5000 - 845)
+  assert(!doResearch(s, 'bakery'), 'one study runs at a time')
+  s.time = s.researching.until
+  assert(finishResearch(s))
+  assert(hasResearch(s, 'bakery'))
   assert(!doResearch(s, 'bakery'), 'a technology is only bought once')
   assert(!doResearch(s, 'nonsense'))
   assert(!hasResearch(s, 'construction'))
@@ -143,9 +149,10 @@ test('a dragon flyover worries the peasants for a year, then real attacks follow
   assert.equal(moodJoy(s), -15)
   assert(s.nextDragon >= 100 + 7 * rules.year)
   assert(!s.enemies.some((e) => e.kind === 'drake'))
+  s.time = rules.year * 2
   s.nextDragon = s.time
   combat(s, 0.25)
-  assert(s.enemies.some((e) => e.kind === 'drake'), 'a drake attacks when its year comes')
+  assert(s.enemies.some((e) => e.kind === 'drake'), 'a drake attacks in spring when its year comes')
 })
 
 test('achievements unlock once and advisors report on the realm', () => {

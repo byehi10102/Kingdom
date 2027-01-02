@@ -11,6 +11,7 @@ import { X, Z, WATER_SALT, index } from '../src/world.js'
 function fleetSetup(guards = 3) {
   const s = game(),
     keep = all(s).find((b) => b.type === 'keep')
+  s.peak = 50
   Object.assign(keep.stock, { wood: 150, stone: 40, gold: 160, armaments: 6, bread: 60, grain: 60 })
   const dockSpot = s.tiles.findIndex((_, i) => !invalid(s, 'dock', i))
   assert(dockSpot >= 0, 'the home coast has room for a dock')
@@ -74,6 +75,7 @@ test('rival kingdoms grow, are discovered by sight, trade by ship and land war p
   const s = game(),
     r = s.rivals[0],
     before = r.sites.length
+  s.peak = 50
   for (let i = 0; i < 300; i++) tick(s)
   assert(r.sites.length > before, 'a rival kingdom builds new buildings over time')
   assert(!r.seen, 'a rival across the sea stays unknown until you sight it')
@@ -373,8 +375,8 @@ test('rival growth stops at 30 people', () => {
   for (let n = 0; n < 8; n++) r.sites.push({ i: r.i, type: 'cottage' })
   r.grain = 200
   r.pop = 29
-  for (let n = 0; n < 260; n++) tick(s)
-  assert.equal(r.pop, 30, 'a rival with grain and beds grows up to the cap of 30')
-  for (let n = 0; n < 500; n++) tick(s)
+  for (let n = 0; n < 800; n++) tick(s)
+  assert.equal(r.pop, 30, 'a rival with grain and beds grows by one at the season turn up to the cap of 30')
+  for (let n = 0; n < 1500; n++) tick(s)
   assert.equal(r.pop, 30, 'a rival never grows past 30 people')
 })

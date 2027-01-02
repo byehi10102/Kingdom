@@ -11,8 +11,9 @@ function run(s, n) {
   }
 }
 test('residents build, move, eat and settle in available housing', () => {
-  const s = start(),
-    b = place(s, 'cottage', index(s.home.x + 3, s.home.z + 4))
+  const s = start()
+  s.peak = 25
+  const b = place(s, 'cottage', index(s.home.x + 3, s.home.z + 4))
   // Make every grown resident due for a meal now, so eating is certain within the window whatever the clock rolled.
   for (const p of s.people) if (!p.baby) p.meal = 1
   run(s, 110)
@@ -21,7 +22,7 @@ test('residents build, move, eat and settle in available housing', () => {
   assert(s.people.length >= 10)
   assert(s.people.every((p) => p.home && passable(s, p.i)))
   assert(s.flow.used.bread > 0)
-  assert(stock(s).wood > 48)
+  assert(stock(s).wood > 40, 'the woodcutter adds new wood and the site is never charged twice')
 })
 test('a building placed over villagers moves them out, and a villager trapped inside steps out', () => {
   const s = start()

@@ -59,6 +59,9 @@ test('every catalog building has a valid plot given prerequisites, resources and
 
 test('grow the established town with full building costs, taxes, bread and healthy routes', () => {
   const s = game(71, 'Paxlon')
+  s.peak = 500
+  // A bread and grain buffer: the annual clock makes stone income slower, so the build-up takes longer.
+  Object.assign(all(s).find((b) => b.type === 'keep').stock, { bread: 300, grain: 300 })
   const run = (n) => { for (let i = 0; i < n * 4; i++) tick(s) }
   // Search outward from the Keep so sites are reachable over open ground without needing roads.
   const order = () =>
@@ -66,7 +69,7 @@ test('grow the established town with full building costs, taxes, bread and healt
       (a, b) => Math.hypot(X(a) - X(s.capital), Z(a) - Z(s.capital)) - Math.hypot(X(b) - X(s.capital), Z(b) - Z(s.capital)),
     )
   const put = (type) => {
-    for (let waited = 0; waited <= 360; waited += 5) {
+    for (let waited = 0; waited <= 1200; waited += 5) {
       const spot = order().find((i) => !invalid(s, type, i))
       if (spot !== undefined) return assert(place(s, type, spot), type + ': ' + invalid(s, type, spot))
       run(5)

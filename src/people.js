@@ -547,12 +547,12 @@ export function assign(s) {
       p.insideHome = false
       p.job = 0
     }
-  // Warnings only — they never override the player's job counts. With 1 food per resident per year, low
+  // Warnings only — they never override the player's job counts. With 3 meals a resident a year, low
   // means less than about nine months of food on hand (stores plus home pantries) or an overdue meal.
   const reserve = foodReserve(s),
     eaters = s.people.filter((p) => !p.baby).length,
     starving =
-      reserve < Math.max(2, eaters * 0.75) || s.people.some((p) => !p.baby && s.time > p.meal + 2),
+      reserve < Math.max(rules.annual * 2, eaters * rules.annual * 0.75) || s.people.some((p) => !p.baby && s.time > p.meal + 2),
     care = list.some((b) => ready(b) && ['clinic', 'hospital'].includes(b.type)),
     sick = care && s.people.some((p) => p.sick)
   const wasLow = s.emergency?.food
@@ -778,6 +778,8 @@ export function population(s, dt) {
     crew = {}
   for (const p of s.people)
     if (p.fireJob && burning.some((b) => b.id === p.fireJob)) crew[p.fireJob] = (crew[p.fireJob] || 0) + 1
+  // A settled town needs a year of food for everyone after newcomers arrive.
+  const larder = s.people.length * rules.annual
   for (const p of s.people) {
     if (p.hp <= 0 || p.guard || p.archer) continue
     const home = s.buildings[p.home],
@@ -913,8 +915,8 @@ export function population(s, dt) {
       if (!ready(h) || !book[h.type].beds) continue
       if (s.people.filter((p) => p.home === h.id).length < 2) continue
       if (s.people.filter((p) => p.home === h.id).length >= book[h.type].beds * h.level) continue
-      // Only welcome a baby when there is a real food surplus (about 1.5 years for everyone).
-      if (s.joy < rules.birthJoy || reserve <= s.people.length * 1.5) continue
+      // Only welcome a baby when there is a real food surplus (more than a year for everyone).
+      if (s.joy < rules.birthJoy || reserve <= larder) continue
       if (h.lastBirth != null && s.time - h.lastBirth < rules.birth) continue
       baby(s, h)
     }
@@ -924,7 +926,7 @@ export function population(s, dt) {
   if (s.time === s.festival) {
     const visitors = rules.festival.arrivals,
       settled = entrances(s, keep).length
-        ? Math.max(0, Math.min(visitors, beds(s) - s.people.length, Math.floor(reserve - s.people.length * 1.5)))
+        ? Math.max(0, Math.min(visitors, beds(s) - s.people.length, Math.floor(reserve - larder)))
         : 0
     for (let i = 0; i < settled; i++) resident(s)
     if (settled) assign(s)
@@ -932,8 +934,10 @@ export function population(s, dt) {
     s.visitors = { visitors, settled, reason }
     log(s, `Festival ended. ${settled} of ${visitors} visitors stayed.${reason}`)
   } else if (s.time > 0 && s.time % rules.arrival === 0) {
-    if (entrances(s, keep).length && beds(s) > s.people.length && reserve > s.people.length * 1.5) {
-      const n = 2 + Math.floor(Math.max(0, s.joy) / 18) + Math.floor(random(s) * 3)
+    // Migrant boats come at the spring and autumn turns (twice a year), five or six settlers plus a few
+    // more when the town is happy.
+    if (entrances(s, keep).length && beds(s) > s.people.length && reserve > larder) {
+      const n = 5 + Math.floor(Math.max(0, s.joy) / 30) + Math.floor(random(s) * 2)
       s.guests.push({ n, until: s.time + rules.visit })
     }
   }
@@ -945,7 +949,7 @@ export function population(s, dt) {
     }
     s.guests.splice(g, 1)
     const happy = s.joy >= rules.visitJoy,
-      room = happy ? Math.max(0, Math.min(guest.n, beds(s) - s.people.length, Math.floor(reserve - s.people.length * 1.5))) : 0
+      room = happy ? Math.max(0, Math.min(guest.n, beds(s) - s.people.length, Math.floor(reserve - larder))) : 0
     for (let i = 0; i < room; i++) resident(s)
     if (room) assign(s)
     const reason = room === guest.n ? '' : !happy ? ' They did not enjoy their stay.' : beds(s) <= s.people.length ? ' No spare beds.' : ' Not enough food.'

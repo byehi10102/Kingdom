@@ -1,13 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { game, found, tick, restore, merchant, weather } from '../src/game.js'
-import { all, place, invalid, remove, stock, accepts, improve, reach, soil } from '../src/town.js'
+import { all, place, invalid, remove, stock, accepts, improve, reach, soil, build } from '../src/town.js'
 import { council, celebrate } from '../src/council.js'
 import { assign, priorities, recruit, resident } from '../src/people.js'
 import { harvest, labor } from '../src/work.js'
 import { combat } from '../src/combat.js'
 import { index } from '../src/world.js'
-import { rules, fleetPeriod } from '../src/catalog.js'
+import { rules, book, fleetPeriod } from '../src/catalog.js'
 
 const run = (s, n) => {
   for (let i = 0; i < n / rules.tick; i++) tick(s)
@@ -77,11 +77,18 @@ test('festival pays gold once, lasts two days and respects free beds; taxes stop
     square = instant(s, 'square', 4, 4)
   s.tax = 10
   get(s, 'keep').stock.gold = 60
+  // Hovel pantries are full, so no head of household carries food away from the Keep during these ticks.
+  for (const h of all(s)) if (h.type === 'hovel') h.pantry = { bread: 18 }
   assert(celebrate(s, square))
   assert(!celebrate(s, square))
   assert.equal(stock(s).gold, 10)
   council(s)
   const joy = s.joy
+  // Two tax days pass before the festival ends: the daily tax is paid with a fractional carry.
+  for (const t of [rules.day, rules.day * 2]) {
+    s.time = t - 0.25
+    tick(s)
+  }
   s.time = s.festival - 0.25
   tick(s)
   assert.equal(s.visitors.visitors, 10)
@@ -102,7 +109,8 @@ test('grain and fruit have distinct stores; winter stops crops and half of the f
   // Keep food out of villagers' hands so the numbers stay exact: freeze meals and give the hovels
   // enough in their pantries that no head of household fetches during the two ticks below.
   for (const p of s.people) p.meal = 99999
-  for (const h of all(s)) if (h.type === 'hovel') h.pantry = { bread: 4 }
+  // A hovel pantry holds 18: a full pantry means nobody fetches from the Keep during these ticks.
+  for (const h of all(s)) if (h.type === 'hovel') h.pantry = { bread: 18 }
   g.stock.grain = 23
   fruit.stock.fruit = 19
   keep.stock = { grain: 10, fruit: 6, meat: 5 }
@@ -141,10 +149,15 @@ test('irrigation restores barren soil, mill only boosts wheat, raised towers gai
   const base = harvest(s, b),
     apples = harvest(s, o)
   instant(s, 'mill', -3, -2).staff = 1
-  assert.equal(harvest(s, b), base + 3)
+  assert.equal(harvest(s, b), base + 9)
   assert.equal(harvest(s, o), apples)
   const range = reach(tower)
   assert(improve(s, tower))
+  assert.equal(tower.upgrading, true, 'an upgrade is builder work now')
+  assert.equal(reach(tower), range, 'the raised tower keeps its old range until the work is done')
+  assert.equal(tower.work, book.tower.work / 2, 'an upgrade takes half the building time')
+  build(s, tower, tower.work)
+  assert.equal(tower.level, 2)
   assert.equal(reach(tower), range + 2)
 })
 test('active civic workers extinguish flames, bury the dead and enable limited dock trades', () => {

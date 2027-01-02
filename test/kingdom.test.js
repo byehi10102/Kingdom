@@ -169,6 +169,7 @@ test('a Quarry touching more stone tiles yields more stone per batch', () => {
 
 test('a building site is paid for once, and its builders neither rest nor pay again', () => {
   const s = start()
+  s.peak = 25
   for (const p of s.people) p.meal = 99999
   const keep = all(s).find((b) => b.type === 'keep')
   Object.assign(keep.stock, { wood: 500, gold: 500 })
@@ -424,6 +425,7 @@ test('Rock Removal clears rocks and unusable stone (cliffs) and leaves grass', (
 
 test('water is fresh, salt or deep: no buildings on deep water and Norias need fresh water', () => {
   const s = game(71, 'Paxlon')
+  s.peak = 50
   const det = worldDetails(71)
   const count = (k) => s.tiles.filter((t) => isWater(t) && t.water === k).length
   assert(count(WATER_FRESH) > 0 && count(WATER_SALT) > 0 && count(WATER_DEEP) > 0, 'the map has fresh, salt and deep water')

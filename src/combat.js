@@ -28,16 +28,10 @@ export function raid(s, wave = 1, war = false, who = 0, landAt = null) {
   if (!war && shore != null) s.raidSpot = shore
   // A war party grows with the rival's population: 2 raiders for a small kingdom, up to 6 for a large one.
   const n = war ? Math.max(2, Math.min(6, 1 + Math.floor((r?.pop || 5) / 6))) : Math.min(24, Math.ceil((1 + wave + s.peak / 30) * rules.danger[s.mode]))
+  // Dragon-kind follow their own year clock (see combat below), so Viking waves bring raiders, ogres and
+  // looters only. A second wave brings an ogre; a later wave of three or more brings a looter.
   for (let a = 0; a < n; a++) {
-    const kind = war
-      ? 'raider'
-      : a === 0 && wave % 3 === 0
-        ? 'drake'
-        : a === 1 && wave % 2 === 0
-          ? 'ogre'
-          : a === n - 1 && wave >= 2 && n >= 3
-            ? 'looter'
-            : 'raider'
+    const kind = war ? 'raider' : a === 1 && wave % 2 === 0 ? 'ogre' : a === n - 1 && wave >= 2 && n >= 3 ? 'looter' : 'raider'
     s.enemies.push({ id: s.next++, kind, i: land, hp: foes[kind].hp, step: 0, cool: 0, delay: a * 0.75, war, rival: who })
   }
   log(s, war ? `${r?.name ?? 'Greyhaven'} sent a war party of ${n}!` : `Sails on the coast! ${n} invaders landed.`)
@@ -179,30 +173,38 @@ export function combat(s, dt) {
   if (danger) {
     if ((s.peak || 0) >= rules.threatAt && s.threatSince == null) s.threatSince = s.time
     if (defended(s) && s.defenceAt == null) s.defenceAt = s.time
-    if (
-      s.threatSince != null &&
-      s.defenceAt != null &&
-      s.nextRaid == null &&
-      s.time >= Math.max(s.threatSince + rules.raidGrace, s.defenceAt + rules.raidNotice)
-    ) {
-      s.nextRaid = s.time + rules.raidNotice
-      log(s, `Scouts report a fleet. Landing in ${rules.raidNotice} seconds.`)
+    // Vikings sail in spring only, years apart. The first fleet needs a real settlement (peak >= threatAt),
+    // standing defences and year 3 (day 36), and always gets a 45-second warning before it lands.
+    const springTurn = s.time > 0 && s.time % rules.year === 0
+    if (springTurn && s.nextRaid == null && s.threatSince != null && s.defenceAt != null) {
+      const due = Math.max(rules.firstRaid, s.raidDue || 0)
+      if (s.time >= due) {
+        s.nextRaid = s.time + rules.raidNotice
+        log(s, `Scouts report a fleet. Landing in ${rules.raidNotice} seconds.`)
+      }
     }
     if (s.nextRaid != null && s.time >= s.nextRaid) {
       s.wave = (s.wave || 0) + 1
       raid(s, s.wave)
-      s.nextRaid = s.time + fleetPeriod(s.mode)
+      s.nextRaid = null
+      s.raidDue = s.time + fleetPeriod(s.mode)
     }
     // Dragons: the first sighting is a harmless flyover ("worried about future dragon attacks", -15 for a
-    // year). Real attacks follow every 7-14 years. Sommern: first seen at 70 people; Vintar: at 40.
+    // year) at 70 residents (40 on Vintar) or by day 60 at the latest. Real attacks follow every 7-14 years,
+    // in spring only, and never come with a Viking wave.
     s.mood = s.mood || {}
     const firstDragon = s.mode === 'Vintar' ? 40 : 70
-    if (s.dragonSeen == null && (s.peak || 0) >= firstDragon) {
+    if (s.dragonSeen == null && ((s.peak || 0) >= firstDragon || s.time >= rules.firstDragonDay * rules.day)) {
       s.dragonSeen = s.time
       s.mood.worryUntil = s.time + rules.year
       s.nextDragon = s.time + Math.round((7 + random(s) * 7) * rules.year)
       log(s, 'Dragon sighted! It flies over the kingdom and leaves. The peasants worry about future attacks.')
-    } else if (s.nextDragon != null && s.time >= s.nextDragon && !s.enemies.some((e) => e.kind === 'drake')) {
+    } else if (
+      s.nextDragon != null &&
+      s.time >= s.nextDragon &&
+      springTurn &&
+      !s.enemies.some((e) => e.kind === 'drake')
+    ) {
       s.nextDragon = s.time + Math.round((7 + random(s) * 7) * rules.year)
       const spot = s.tiles.findIndex((t, i) => t.kind === 'grass' && !t.b && passable(s, i) && distance(i, s.capital) > 10)
       if (spot >= 0) {

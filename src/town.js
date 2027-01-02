@@ -453,19 +453,28 @@ export function remove(s, b, attack = false) {
   delete s.buildings[b.id]
   if (['throne', 'bigtreasure'].includes(b.type) && !hasTreasury(s)) s.tax = 0
   s.revision++
-  if (!attack && !ready(b))
-    for (const [k, v] of Object.entries(book[b.type].cost)) {
+  if (!attack && !ready(b)) {
+    // An unfinished site returns its full cost. An upgrade or repair in progress returns only the upgrade
+    // or repair cost; the building itself stays paid for.
+    const refund = b.upgrading ? rules.upgrade : b.repairing ? { wood: rules.repair } : book[b.type].cost
+    b.upgrading = false
+    b.repairing = false
+    for (const [k, v] of Object.entries(refund)) {
       const left = deposit(s, k, v)
       if (left) log(s, `No room to refund ${left} ${k}.`)
     }
+  }
   if (attack) log(s, `${book[b.type].name} destroyed!`)
 }
+// Upgrades and repairs are real builder work: half the building's original build time. The change applies
+// when builders finish the job (build() completes the work). Repairs clear the fire at once.
 export function improve(s, b, repair = false) {
   const d = book[b.type]
-  if (!ready(b)) return false
+  if (!ready(b) || b.upgrading || b.repairing) return false
   if (repair) {
     if ((b.hp >= d.hp * b.level && !b.fire) || !spend(s, { wood: rules.repair }, b.i)) return false
     b.fire = 0
+    b.repairing = true
   } else {
     if (
       b.level > 1 ||
@@ -473,9 +482,10 @@ export function improve(s, b, repair = false) {
       !spend(s, rules.upgrade, b.i)
     )
       return false
-    b.level++
+    b.upgrading = true
   }
-  b.hp = d.hp * b.level
+  b.loads = []
+  b.work = b.fullWork = Math.max(1, d.work / 2)
   s.revision++
   return true
 }
@@ -486,9 +496,22 @@ export function build(s, b, dt) {
     b.builtAt = s.time
     b.limit = undefined // construction crew target gives way to the finished building's job count
     b.boost = 0
+    const d = book[b.type]
+    if (b.upgrading) {
+      b.upgrading = false
+      b.level++
+      b.hp = d.hp * b.level
+      log(s, `${d.name} upgraded`)
+    } else if (b.repairing) {
+      b.repairing = false
+      b.hp = d.hp * b.level
+      b.fire = 0
+      log(s, `${d.name} repaired`)
+    } else {
+      log(s, `${d.name} completed`)
+      if (b.type === 'keep') log(s, `${s.kingdom || DEFAULT_KINGDOM} has grown into a Quiet Hamlet!`)
+    }
     s.revision++
-    log(s, `${book[b.type].name} completed`)
-    if (b.type === 'keep') log(s, `${s.kingdom || DEFAULT_KINGDOM} has grown into a Quiet Hamlet!`)
   }
 }
 export function passable(s, i, enemy = false) {

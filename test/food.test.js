@@ -23,18 +23,19 @@ const freeze = (s) => {
   for (const p of s.people) p.meal = 99999
 }
 
-test('the food model constants match the design: 1 a year, taverns 14, fetch loads of 8 within 30 tiles', () => {
-  assert.equal(rules.meal, rules.year)
+test('the food model constants match the design: 3 a year, taverns 42, fetch loads of 24 within 30 tiles', () => {
+  assert.equal(rules.annual, 3)
+  assert.equal(rules.meal * rules.annual, rules.year)
   assert.equal(rules.year, 720)
-  assert.equal(rules.load, 8)
+  assert.equal(rules.load, 24)
   assert.equal(rules.fetchRadius, 30)
   assert.equal(rules.exposure, 0.5)
   assert.equal(rules.masterAt, 3 * rules.year)
-  assert.equal(book.tavern.annualFood, 14)
-  assert.equal(book.largetavern.annualFood, 28)
-  assert.deepEqual(book.hovel.pantry, { grain: 6 })
-  assert.deepEqual(book.cottage.pantry, { grain: 15, fruit: 12, meat: 12, fish: 12 })
-  assert.deepEqual(book.manor.pantry, { grain: 20, fruit: 20, meat: 20, fish: 20 })
+  assert.equal(book.tavern.annualFood, 42)
+  assert.equal(book.largetavern.annualFood, 84)
+  assert.deepEqual(book.hovel.pantry, { grain: 18 })
+  assert.deepEqual(book.cottage.pantry, { grain: 45, fruit: 36, meat: 36, fish: 36 })
+  assert.deepEqual(book.manor.pantry, { grain: 60, fruit: 60, meat: 60, fish: 60 })
   assert.deepEqual(book.granary.accepts, ['grain', 'bread'])
 })
 
@@ -105,8 +106,9 @@ test('an empty pantry makes a resident hungry even when the keep is full, until 
   assert(pantryTotal(hovel) > 0 && pantryTotal(hovel) <= pantryCap(hovel), 'the pantry stays within its cap')
 })
 
-test('heads of household fill a cottage pantry to 51 in loads of 8 and never overfill it', () => {
+test('heads of household fill a cottage pantry to 153 in loads of 24 and never overfill it', () => {
   const s = game(71, 'Paxlon')
+  s.peak = 25
   freeze(s)
   const keep = all(s).find((b) => b.type === 'keep')
   Object.assign(keep.stock, { grain: 200, bread: 100, meat: 100, fruit: 100, fish: 100, fillets: 100 })
@@ -127,7 +129,8 @@ test('heads of household fill a cottage pantry to 51 in loads of 8 and never ove
   assert(cottage?.pantry, 'the cottage has a pantry')
   let sawFetch = false,
     maxLoad = 0
-  for (let i = 0; i < 200 * 4 && pantryTotal(cottage) < 51; i++) {
+  // Migrant boats arrive at 360 s and settle at 420 s; the new heads of household then stock the cottage.
+  for (let i = 0; i < 900 * 4 && pantryTotal(cottage) < 153; i++) {
     tick(s)
     for (const q of s.people) {
       if (!q.fetch || q.fetch.home !== cottage.id) continue
@@ -136,15 +139,15 @@ test('heads of household fill a cottage pantry to 51 in loads of 8 and never ove
     }
   }
   assert(sawFetch, 'a head of household of the cottage fetches food')
-  assert(maxLoad > 0 && maxLoad <= rules.load, 'each trip carries at most 8 units')
-  assert.equal(pantryCap(cottage), 51)
-  assert.equal(pantryTotal(cottage), 51, 'the cottage pantry fills to 51')
+  assert(maxLoad > 0 && maxLoad <= rules.load, 'each trip carries at most 24 units')
+  assert.equal(pantryCap(cottage), 153)
+  assert.equal(pantryTotal(cottage), 153, 'the cottage pantry fills to 153')
   const p = cottage.pantry
-  assert.equal((p.bread || 0) + (p.grain || 0), 15, '15 grain or bread')
-  assert.equal(p.fruit, 12, '12 fruit')
-  assert.equal(p.meat, 12, '12 meat')
-  assert.equal((p.fish || 0) + (p.fillets || 0), 12, '12 fish or fillets')
-  for (const h of all(s).filter((b) => b.type === 'hovel' && b.residents > 0)) assert(pantryTotal(h) <= 6, 'a hovel pantry holds at most 6')
+  assert.equal((p.bread || 0) + (p.grain || 0), 45, '45 grain or bread')
+  assert.equal(p.fruit, 36, '36 fruit')
+  assert.equal(p.meat, 36, '36 meat')
+  assert.equal((p.fish || 0) + (p.fillets || 0), 36, '36 fish or fillets')
+  for (const h of all(s).filter((b) => b.type === 'hovel' && b.residents > 0)) assert(pantryTotal(h) <= 18, 'a hovel pantry holds at most 18')
 })
 
 test('no store within the fetch radius means empty pantries and hunger while food sits far away', () => {
@@ -175,8 +178,9 @@ test('no store within the fetch radius means empty pantries and hunger while foo
   assert(hovels.every((h) => pantryTotal(h) > 0), 'the hovels now hold food')
 })
 
-test('taverns eat 14 food a year (7 grain + 7 fruit) and lose their ale when the food runs out', () => {
+test('taverns eat 42 food a year (21 grain + 21 fruit) and lose their ale when the food runs out', () => {
   const s = start()
+  s.peak = 25
   const spot = s.tiles.findIndex((_, i) => !invalid(s, 'tavern', i))
   assert(spot >= 0, 'a tavern fits on the home island')
   const site = place(s, 'tavern', spot, 0, true)
@@ -189,7 +193,7 @@ test('taverns eat 14 food a year (7 grain + 7 fruit) and lose their ale when the
   if (!tav.staff) assert(adjustCrew(s, tav, 1))
   assert(tav.staff >= 1, 'the tavern has a worker')
   const keep = all(s).find((b) => b.type === 'keep')
-  Object.assign(keep.stock, { grain: 20, fruit: 20 })
+  Object.assign(keep.stock, { grain: 60, fruit: 60 })
   const eaten0 = s.yearBook.eaten || 0
   const step = (from, to) => {
     for (let i = from; i <= to; i++) {
@@ -199,27 +203,28 @@ test('taverns eat 14 food a year (7 grain + 7 fruit) and lose their ale when the
     }
   }
   step(1, rules.year)
-  assert.equal(keep.stock.grain, 13, '7 grain eaten in a year')
-  assert.equal(keep.stock.fruit, 13, '7 fruit eaten in a year')
-  assert.equal(s.yearBook.eaten, eaten0 + 14, '14 food eaten in the year')
+  assert.equal(keep.stock.grain, 39, '21 grain eaten in a year')
+  assert.equal(keep.stock.fruit, 39, '21 fruit eaten in a year')
+  assert.equal(s.yearBook.eaten, eaten0 + 42, '42 food eaten in the year')
   assert(tav.ale > s.time - 80, 'the tavern keeps its ale when supplied')
   // Without grain the tavern cannot brew: it stops eating fruit and its ale lapses after 80 seconds.
   keep.stock.grain = 0
   step(rules.year + 1, rules.year + 100)
-  assert.equal(keep.stock.fruit, 13, 'fruit is not eaten while grain is missing')
+  assert.equal(keep.stock.fruit, 39, 'fruit is not eaten while grain is missing')
   assert(tav.ale < s.time, 'the ale licence lapses')
   // Grain arrives again: the tavern eats one overdue unit at once (its debt is capped at one year),
-  // then returns to its steady rate — no burst of 14 or more units.
+  // then returns to its steady rate — no burst of 42 or more units.
   keep.stock.grain = 10
   step(rules.year + 101, rules.year + 110)
   assert.equal(keep.stock.grain, 9, 'one unit eaten at once on restock')
-  assert.equal(keep.stock.fruit, 13, 'the next unit waits for the normal rate')
+  assert.equal(keep.stock.fruit, 39, 'the next unit waits for the normal rate')
   step(rules.year + 111, rules.year + 101 + 52)
-  assert.equal(keep.stock.grain + keep.stock.fruit, 21, 'one more unit after about 51 s')
+  assert.equal(keep.stock.grain + keep.stock.fruit, 45, 'three more units after about 51 s')
 })
 
 test('farm and orchard yearly yields follow soil, water, windmill and master worker', () => {
   const s = game(71, 'Paxlon')
+  s.peak = 50
   freeze(s)
   const keep = all(s).find((b) => b.type === 'keep')
   Object.assign(keep.stock, { wood: 500, stone: 500, gold: 500, tools: 50 })
@@ -230,9 +235,9 @@ test('farm and orchard yearly yields follow soil, water, windmill and master wor
   assert(!hasWater(s, farm.i), 'the test farm starts dry')
   s.tiles[farm.i].soil = 1
   assert.equal(soil(s, farm.i), 1)
-  assert.equal(harvest(s, farm), 5, '4 base + 1 fertile soil')
+  assert.equal(harvest(s, farm), 15, '12 base + 3 fertile soil')
   s.tiles[farm.i].soil = 2
-  assert.equal(harvest(s, farm), 6, '4 base + 2 very fertile soil')
+  assert.equal(harvest(s, farm), 18, '12 base + 6 very fertile soil')
   // Windmill: staffed and right next to the farm.
   let spot = -1
   for (let i = 0; i < s.tiles.length && spot < 0; i++) {
@@ -248,39 +253,39 @@ test('farm and orchard yearly yields follow soil, water, windmill and master wor
   const mill2 = place(s, 'mill', spot, 0, true)
   assert(mill2, 'the windmill is built next to the farm: ' + invalid(s, 'mill', spot))
   mill2.staff = 1
-  assert.equal(harvest(s, farm), 9, '4 base + 2 soil + 3 windmill')
+  assert.equal(harvest(s, farm), 27, '12 base + 6 soil + 9 windmill')
   // Master farmer: three years at the same crop job.
   const worker = { id: -1, job: farm.id, craft: 'farm', craftTime: rules.masterAt - 1, cargo: {}, meal: 99999, i: farm.i, hp: 100, home: 0, diet: {} }
   s.people.push(worker)
   assert.equal(masterAt(s, farm), false)
-  assert.equal(harvest(s, farm), 9)
+  assert.equal(harvest(s, farm), 27)
   worker.craftTime = rules.masterAt
   assert.equal(masterAt(s, farm), true)
-  assert.equal(harvest(s, farm), 10, '4 base + 2 soil + 3 windmill + 1 master')
+  assert.equal(harvest(s, farm), 30, '12 base + 6 soil + 9 windmill + 3 master')
   s.people.pop()
-  // Irrigation: a reservoir within range adds 1 grain and 4 fruit a year.
+  // Irrigation: a reservoir within range adds 3 grain and 12 fruit a year.
   const wSpot = openNear(s, farm.i, 6, 'reservoir')
   assert(wSpot >= 0, 'a reservoir fits within irrigation range of the farm')
   const res = place(s, 'reservoir', wSpot, 0, true)
   assert(res, 'the reservoir is built')
-  assert.equal(harvest(s, farm), 10, '4 base + 2 soil + 3 windmill + 1 water')
-  // Barren soil keeps no soil bonus when irrigated: only the +1 for irrigation is added.
+  assert.equal(harvest(s, farm), 30, '12 base + 6 soil + 9 windmill + 3 water')
+  // Barren soil keeps no soil bonus when irrigated: only the +3 for irrigation is added.
   s.tiles[farm.i].soil = 0
-  assert.equal(harvest(s, farm), 8, '4 base + 3 windmill + 1 irrigated barren soil')
+  assert.equal(harvest(s, farm), 24, '12 base + 9 windmill + 3 irrigated barren soil')
   s.tiles[farm.i].soil = 2
-  assert.equal(harvest(s, farm), 10, 'fertile soil again')
-  // Orchard: 18 base + 1 per fertile tile (+2 very fertile) + 4 watered + 4 master orchardist.
+  assert.equal(harvest(s, farm), 30, 'fertile soil again')
+  // Orchard: 54 base + 3 per fertile tile (+6 very fertile) + 12 watered + 12 master orchardist.
   const soilSum = () => orchard.area.reduce((n, i) => n + soil(s, i), 0)
-  const oWet = () => (orchard.area.some((i) => hasWater(s, i)) ? 4 : 0)
+  const oWet = () => (orchard.area.some((i) => hasWater(s, i)) ? 12 : 0)
   const base = soilSum()
-  assert.equal(harvest(s, orchard), 18 + base + oWet(), 'orchard base yield plus soil')
+  assert.equal(harvest(s, orchard), 54 + base * 3 + oWet(), 'orchard base yield plus soil')
   for (const i of orchard.area) s.tiles[i].soil = 0
-  assert.equal(harvest(s, orchard), 18 + soilSum() + oWet(), 'barren orchard: 18 fruit a year plus irrigation')
+  assert.equal(harvest(s, orchard), 54 + soilSum() * 3 + oWet(), 'barren orchard: 54 fruit a year plus irrigation')
   for (const i of orchard.area) s.tiles[i].soil = 2
-  assert.equal(harvest(s, orchard), 18 + 8 + oWet(), 'very fertile tiles add 2 fruit a year each')
+  assert.equal(harvest(s, orchard), 54 + 24 + oWet(), 'very fertile tiles add 6 fruit a year each')
   const picker = { id: -3, job: orchard.id, craft: 'orchard', craftTime: rules.masterAt, cargo: {}, meal: 99999, i: orchard.i, hp: 100, home: 0, diet: {} }
   s.people.push(picker)
-  assert.equal(harvest(s, orchard), 18 + 8 + oWet() + 4, 'a master orchardist adds 4 fruit a year')
+  assert.equal(harvest(s, orchard), 54 + 24 + oWet() + 12, 'a master orchardist adds 12 fruit a year')
   s.people.pop()
 })
 
@@ -300,10 +305,10 @@ function openNear(s, i, range, type) {
 test('diet variety counts the last three yearly meals, not just one year', () => {
   const s = game(71, 'Paxlon')
   s.time = 1500
-  const p = { diet: { staples: 60, fruit: 790, protein: 1470 } }
+  const p = { diet: { staples: 1000, fruit: 1300, protein: 1470 } }
   assert.equal(varietyWindow, rules.meal * 2 + 60)
   assert.equal(variety(s, p), 3, 'three different food groups over the last two years count')
-  p.diet.staples = 0
+  p.diet.staples = 900
   assert.equal(variety(s, p), 2, 'a fourth meal ago falls outside the window')
 })
 
@@ -311,6 +316,7 @@ test('upgraded houses get a bigger pantry and more heads of household', () => {
   const s = game(71, 'Paxlon')
   freeze(s)
   s.quotas = { Timber: 0, Food: 0, Defense: 0, Industry: 0 }
+  s.peak = 25
   const spot = s.tiles.findIndex((_, i) => !invalid(s, 'cottage', i))
   assert(spot >= 0)
   const cottage = place(s, 'cottage', spot, 0, true)
@@ -322,11 +328,11 @@ test('upgraded houses get a bigger pantry and more heads of household', () => {
     if (i < 12) p.home = cottage.id
   })
   assign(s)
-  assert.equal(pantryCap(cottage), 51)
+  assert.equal(pantryCap(cottage), 153)
   assert.equal(s.people.filter((p) => p.head && p.home === cottage.id).length, 2)
   cottage.level = 2
   assign(s)
-  assert.equal(pantryCap(cottage), 102, 'an upgraded cottage holds twice the pantry')
+  assert.equal(pantryCap(cottage), 306, 'an upgraded cottage holds twice the pantry')
   assert.equal(s.people.filter((p) => p.head && p.home === cottage.id).length, 4, 'and has four heads of household')
 })
 
@@ -390,7 +396,8 @@ test('flood water washes out a coastal farm’s growing crop but never inland fa
 test('food report shows food on hand, years of food and last year’s produced, eaten and exposure', () => {
   const s = game(71, 'Paxlon')
   freeze(s)
-  // One tavern adds its 14 a year to the yearly need.
+  // One tavern adds its 42 a year to the yearly need.
+  s.peak = 25
   const spot = s.tiles.findIndex((_, i) => !invalid(s, 'tavern', i))
   const tav = place(s, 'tavern', spot, 0, true)
   assert(tav, 'the tavern is placed')
@@ -408,9 +415,9 @@ test('food report shows food on hand, years of food and last year’s produced, 
   assert.equal(r.have, 140 + pantry)
   assert.equal(r.storeFood, 140)
   assert.equal(r.pantryFood, pantry)
-  assert.equal(r.taverns, 14)
-  assert.equal(r.need, eaters + 14)
-  assert(Math.abs(r.years - (140 + pantry) / (eaters + 14)) < 1e-9)
+  assert.equal(r.taverns, 42)
+  assert.equal(r.need, eaters * rules.annual + 42)
+  assert(Math.abs(r.years - (140 + pantry) / (eaters * rules.annual + 42)) < 1e-9)
   assert.equal(r.produced, 75)
   assert.equal(r.eaten, 14)
   assert.equal(r.exposure, 6)

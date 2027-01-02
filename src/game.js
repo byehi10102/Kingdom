@@ -934,11 +934,11 @@ function buildRival(s, r, type) {
   outpost(s, r, spots[0], type)
   return true
 }
-// Rival kingdoms grow their own towns every 30 seconds: they gather food, timber, stone and gold, build homes
-// and workplaces, send trade ships at peace and war ships when at war, and learn your kingdom exists when
-// your sight reaches their island. Growth is calm: a rival grows every 60 s at peace (every 120 s at war),
-// needs 6 grain in store, stops at 30 people, and stops growing while your landing party is ashore.
+// Rival kingdoms run on the same annual clock as the player: every per-year number uses the one game-speed
+// factor (rules.annual = 3) and is paid out evenly through the year. A rival grows by one resident at each
+// season turn (peace, or every second turn at war) when it has 6 grain in store and a spare bed.
 function neighbor(s) {
+  const share = 30 / rules.year
   for (const [k, r] of (s.rivals || []).entries()) {
     if (r.captured) continue
     const farms = rivalSites(r, 'farm'),
@@ -946,16 +946,17 @@ function neighbor(s) {
       quarries = rivalSites(r, 'quarry')
     r.stone ??= 0
     r.gold ??= 0
+    r.grain ??= 0
     // A rival with your landing party ashore stops growing and building until the raid is over.
     const raided = (s.defenders || []).some((d) => d.rival === k && d.hp > 0)
-    r.wood += Math.min(loggers, Math.floor(r.pop / 3)) * 3
-    r.stone += quarries * 2
-    r.gold += Math.floor(r.pop / 4) + (r.trust >= 70 ? 2 : 0)
-    r.grain += Math.min(farms, r.pop) * 4 - Math.ceil(r.pop * 0.5)
+    r.wood += Math.min(loggers, Math.floor(r.pop / 3)) * 45 * share
+    r.stone += quarries * 60 * share
+    r.gold += (Math.floor(r.pop / 4) * rules.annual + (r.trust >= 70 ? 2 * rules.annual : 0)) * share
+    r.grain += (farms * 24 - r.pop * rules.annual) * share
     if (r.grain < 0) {
       r.pop = Math.max(2, r.pop - 1)
       r.grain = 0
-    } else if (!raided && s.time % (r.war ? 120 : 60) === 0 && r.grain >= 6 && r.pop < Math.min(RIVAL_CAP, rivalBeds(r))) r.pop++
+    } else if (!raided && s.time % (r.war ? rules.season * 2 : rules.season) === 0 && r.grain >= 6 && r.pop < Math.min(RIVAL_CAP, rivalBeds(r))) r.pop++
     if (s.time % 30 === 0 && r.sites.length < 30 && !raided) {
       const wish = []
       if (r.pop >= rivalBeds(r)) wish.push(r.pop >= 12 ? 'cottage' : 'hovel')
@@ -1019,8 +1020,16 @@ export function floodFarms(s) {
 export function weather(s) {
   const list = all(s),
     pick = (a) => a[Math.floor(random(s) * a.length)]
-  if (s.time % 90 === 0) {
-    s.weather = pick(['Clear', 'Clear', 'Drought', 'Rain', 'Storm'])
+  // Weather is rolled once a day, weighted by season: spring rain, summer drought, autumn storms, winter calm.
+  if (s.time % rules.day === 0) {
+    const season = Math.floor(s.time / rules.season) % 4
+    const table = [
+      ['Clear', 'Clear', 'Rain', 'Storm', 'Drought'],
+      ['Clear', 'Clear', 'Drought', 'Drought', 'Rain'],
+      ['Clear', 'Clear', 'Rain', 'Storm', 'Storm'],
+      ['Clear', 'Clear', 'Clear', 'Rain', 'Storm'],
+    ][season]
+    s.weather = pick(table)
     log(s, `${s.weather} over the bay.`)
     if (s.weather === 'Rain' || s.weather === 'Storm') floodFarms(s)
     // Lightning fires only start once the settlement is big enough for disasters to be in play.
@@ -1128,9 +1137,17 @@ export function tick(s) {
       t.left = Math.min(SHOAL_MAX, t.left + rules.shoalRegen)
       if (!was && t.left) s.land++
     }
-    if (s.time % 120 === 0 && all(s).some((b) => b.type === 'dock' && b.active && !b.paused)) {
-      s.ship = { until: s.time + 55, orders: 6 }
-      log(s, 'A merchant has docked for 55 seconds.')
+    // Merchant ships visit at random, about once a year on average: an 8% chance each day once a working
+    // Dock stands, and the ship stays for one day with six trade orders.
+    if (
+      s.time > 0 &&
+      s.time % rules.day === 0 &&
+      !(s.ship && s.ship.until > s.time) &&
+      all(s).some((b) => b.type === 'dock' && b.active && !b.paused) &&
+      random(s) < 0.08
+    ) {
+      s.ship = { until: s.time + rules.day, orders: 6 }
+      log(s, 'A merchant has docked for a day.')
     }
   }
   if (s.time % 30 === 0) neighbor(s)

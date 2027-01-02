@@ -8,7 +8,7 @@ import { game, found } from '../src/game.js'
 import { invalid } from '../src/town.js'
 import { council } from '../src/council.js'
 import { weather } from '../src/game.js'
-import { rules } from '../src/catalog.js'
+import { rules, foes } from '../src/catalog.js'
 
 function fight(s, n) {
   for (let i = 0; i < n * 4 && !s.lost; i++) {
@@ -54,8 +54,9 @@ test('gate excludes raiders, a staffed ballista with Chamber of War fires, defen
 
 test('a drake can fly over terrain and ignite food storage', () => {
   const s = start()
-  raid(s, 3)
-  s.enemies = s.enemies.slice(0, 1)
+  // Drakes come with the dragon clock, never with a Viking wave: put one over the granary directly.
+  const granary = all(s).find((b) => b.type === 'granary')
+  s.enemies = [{ id: s.next++, kind: 'drake', i: granary.i, hp: foes.drake.hp, step: 0, cool: 0, delay: 0 }]
   fight(s, 120)
   assert(!all(s).some((b) => b.type === 'granary' && !b.fire))
 })

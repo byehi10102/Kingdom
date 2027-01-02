@@ -18,7 +18,7 @@ export function waterfront(s, b) {
   return !!b && (b.area.some((a) => neighbors(a).some((j) => isWater(s.tiles[j]))) || touchesMoat(s, b.area))
 }
 import { meals, enlisted, variety, resident, crewMax, assign, pantryMeals, pantryTotal, foodReserve } from './people.js'
-import { taxPenalty, annualTax, payUpkeep, checkAchievements, moodJoy } from './kingdom.js'
+import { taxPenalty, annualTax, payUpkeep, checkAchievements, moodJoy, finishResearch } from './kingdom.js'
 // Settlement titles follow the original game's achievements: Quiet Hamlet, Small Village, Burgeoning Town,
 // Bustling City, Humble Kingdom (1,000), Thriving Kingdom (1,500), Dignified Kingdom (2,000),
 // Magnificent Kingdom (3,500), Kingdom of the Gods (5,000).
@@ -67,7 +67,7 @@ export function celebrate(s, b) {
   if (!b || b.type !== 'square' || !ready(b)) return false
   const active = (s.festivals || []).filter((t) => t > s.time)
   if (active.length >= rules.festival.stack.length || !spend(s, { gold: rules.festival.gold })) return false
-  s.festivals = [...active, s.time + rules.day * 2]
+  s.festivals = [...active, s.time + rules.season]
   s.festival = Math.max(...s.festivals)
   log(s, 'Festival begins! Prepare food and beds for visitors.')
   return true
@@ -105,7 +105,7 @@ export function foodReport(s) {
     taverns = list
       .filter((b) => ready(b) && book[b.type].annualFood && !b.paused && b.staff > 0)
       .reduce((n, b) => n + book[b.type].annualFood, 0),
-    need = eater + taverns,
+    need = eater * rules.annual + taverns,
     years = need ? have / need : 0,
     low = need > 0 && have < need * 0.75,
     winter = Math.floor(s.time / rules.season) % 4 === 3,
@@ -160,7 +160,7 @@ export function foodReport(s) {
     )
   if (eater > 0 && have < need * 0.75) {
     add(
-      `Only ${have} meals are stored in stores and home pantries for ${need} meals a year (${eater} residents${taverns ? ` + ${taverns} for taverns` : ''}).`,
+      `Only ${have} meals are stored in stores and home pantries for ${need} meals a year (${eater} residents × ${rules.annual}${taverns ? ` + ${taverns} for taverns` : ''}).`,
       'Open Food buildings and add a Farm, Orchard or Fishing Hut; a Baker turns 1 grain into 5 bread and a Butcher or Fishmonger stretches meat and fish.',
     )
   } else if (need > 0 && years < 1.25)
@@ -174,7 +174,7 @@ export function foodReport(s) {
   if (healthy) reasons.unshift(`Food supply looks healthy: ${have} meals on hand for ${need} a year (${years.toFixed(1)} years of food).`)
   return { have, storeFood, pantryFood, eater, taverns, need, years, low, healthy, reasons, advice, produced, eaten, exposure }
 }
-// Taverns eat like a household of residents: 14 food a year (7 grain + 7 fruit) each, 28 for a large tavern.
+// Taverns eat like three residents each: 42 food a year (21 grain + 21 fruit), 84 for a large tavern.
 // They draw from their own larder first, then from the nearest stores. A supplied tavern keeps its ale
 // licence (b.ale) alive while grain and fruit keep arriving; if one runs out, the licence lapses and the
 // tavern stops giving morale until it is supplied again.
@@ -182,9 +182,9 @@ function taverns(s, list) {
   for (const b of list) {
     const d = book[b.type]
     if (!d.annualFood || !operating(b)) continue
-    // b.bar counts food owed per year (14 for a tavern, 28 for a large tavern). A full year's debt waits
+    // b.bar counts food owed per year (42 for a tavern, 84 for a large tavern). A full year's debt waits
     // for the next delivery and never grows further, so a starved tavern does not hoard a famine debt and
-    // then eat a burst when restocked; overflow from a normal meal is kept, so 14 units are eaten a year.
+    // then eat a burst when restocked; overflow from a normal meal is kept, so 42 units are eaten a year.
     if ((b.bar || 0) < rules.year) b.bar = (b.bar || 0) + d.annualFood
     if (b.bar < rules.year) continue
     const k = b.barKind || 'grain'
@@ -197,6 +197,7 @@ function taverns(s, list) {
 }
 export function council(s) {
   const list = all(s)
+  finishResearch(s)
   taverns(s, list)
   const services = list.filter(
     (b) =>
@@ -271,9 +272,12 @@ export function council(s) {
   const wantsBath = readyCount(['bathhouse']) < needBath
   s.wants = { tavern: wantsTavern, faith: wantsFaith, bath: wantsBath, needTavern, needFaith, needBath }
   const districts = new Map()
+  // Heating burns charcoal in winter only: 3 coal per household on each of the 3 winter days, so a Hovel
+  // burns 9, a Cottage 18 and a Manor 36 charcoal a year.
+  const winterDay = s.time > 0 && s.time % rules.day === 0 && Math.floor(s.time / rules.season) % 4 === 3
   for (const b of list)
     if (book[b.type].beds && b.residents) {
-      if (s.time % rules.day === 0 && s.time > 0 && spend(s, { coal: book[b.type].households }, b.i))
+      if (winterDay && spend(s, { coal: book[b.type].households * rules.winterCoal }, b.i))
         b.heated = s.time + rules.day
       districts.set(b.id, neighborhood(s, b, list))
     }
@@ -313,7 +317,7 @@ export function council(s) {
     else if (s.time < p.meal) p.hp = Math.min(100, p.hp + (care ? 1.6 : 0.12))
     if (plague && !p.sick && !care && random(s) < ((clean ? 0.00004 : 0.0003) * (n > 24 ? 2 : 1)) / (diet || 1))
       p.sick = true
-    const hunger = s.time > p.meal + 6 ? 36 : reserve < n * 0.5 ? 12 : 0
+    const hunger = s.time > p.meal + 6 ? 36 : reserve < n * rules.annual * 0.5 ? 12 : 0
     // Each mood modifier is tracked so the Town Council can show what is affecting happiness.
     const local0 = districts.get(p.home)
     // Cottages lose 8 happiness and Manors 16 when the home has no charcoal; a Hovel has no charcoal penalty.
@@ -361,8 +365,16 @@ export function council(s) {
   }
   if (s.time > 0 && s.time % rules.day === 0) {
     // Taxes come from each household: Hovel 1.25, Cottage 2.5 and Manor 6.25 gold per 5% of tax a year.
-    const due = hasTreasury(s) ? Math.round(annualTax(s) / 12) : 0
-    if (due && deposit(s, 'gold', due)) log(s, 'No room for all taxes. Clear the storehouse.')
+    // They are collected each day as one twelfth of the yearly tax with a fractional carry, so small tax
+    // bases are never rounded to zero and no town over- or under-collects.
+    const due = hasTreasury(s) ? annualTax(s) / (rules.year / rules.day) : 0
+    s.taxCarry = (s.taxCarry || 0) + due
+    const pay = Math.floor(s.taxCarry)
+    if (pay > 0) {
+      const left = deposit(s, 'gold', pay)
+      s.taxCarry -= pay - left
+      if (left) log(s, 'No room for all taxes. Clear the storehouse.')
+    }
     if (s.joy < 35 && n > 1) {
       const i = s.people.findIndex((p) => !p.job && !enlisted(p) && !p.baby)
       if (i >= 0) {

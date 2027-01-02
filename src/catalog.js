@@ -1,18 +1,25 @@
 // Kingdoms gameplay balance. Costs, footprints and effects follow the supplied K&C building research
 // where practical; simulation timings, worker counts and unpublished values are Kingdoms approximations.
+// One clock for everything: 1 day = 60 s, 1 season = 3 days, 1 year = 12 days. Every per-year number uses the
+// same annual pace (rules.annual = 3): a resident eats 3 food a year, a farm yields 12-33 grain, a quarry makes
+// 60 stone, an iron mine 15, a woodcutter 90 wood. Events fire on that same year: crops grow over the 9 growing
 export const rules = {
   tick: 0.25,
   day: 60,
   season: 180,
-  year: 720, // four seasons: 12 days. Food is counted per year, as in Kingdoms and Castles.
-  meal: 720, // one meal a year: each resident eats 1 food per year, from the home pantry
-  arrival: 18,
-  visit: 14,
+  year: 720, // four seasons: 12 days. One clock for food, industry, events and rivals.
+  annual: 3, // one game-speed factor for every per-year number (see the note above)
+  meal: 240, // three meals a year (year / annual): each resident eats 3 food a year from the home pantry
+  growing: 540, // the 9 growing days of the year: crops bring in their yearly harvest over these days, then rest in winter
+  arrival: 360, // migrant boats come at the spring and autumn turns (twice a year)
+  visit: 60, // visitors look around for one day
   visitJoy: 48,
-  birth: 45,
+  birth: 180, // a household with room may welcome a baby once a season
   birthJoy: 55,
-  growUp: 240,
-  raid: 360,
+  growUp: 720, // children grow up into workers after one year
+  firstRaid: 36 * 60, // first Vikings: year 3 (day 36), in spring
+  raidDays: { Summon: 36, Vintar: 24 }, // years between fleets: 3 years on Summon, 2 on Vintar, always in spring
+  firstDragonDay: 60, // a dragon flies over by day 60 (year 5) at the latest
   gearBonus: 1.5,
   repair: 3,
   recruit: { gold: 2, armaments: 1 },
@@ -21,7 +28,7 @@ export const rules = {
   trade: { wood: 6, gold: 5 },
   danger: { Paxlon: 0, Summon: 0.7, Vintar: 1.7 },
   founding: { wood: 15, bread: 35 },
-  load: 8,
+  load: 24,
   festival: { gold: 50, joy: 15, arrivals: 10, stack: [15, 10, 5, 5, 3] }, // stacked festivals: 15, 25, 30, 35, 38
   taxSteps: 5, // taxes change in 5-point steps
   exposure: 0.5, // share of food left in general stores (Keep, Storehouse) that spoils at winter's end
@@ -30,12 +37,12 @@ export const rules = {
   flood: 0.25, // heavy rain can wash out the crop of a farm within 2 tiles of water
   taxMax: 50,
   shoalRegen: 0.6,
-  threatAt: 100,
-  raidGrace: 120,
+  threatAt: 50, // raids, storm fires, illness and plague begin at 50 residents (peak)
   raidNotice: 45,
   bucket: 10,
   fireCrew: 4,
   keepWork: 24,
+  winterCoal: 3, // charcoal a household burns on each of the 3 winter days: 9/18/36 a house a year
 }
 export const food = ['bread', 'meat', 'fillets', 'fish', 'fruit', 'grain']
 // Four pantry families: grain (grain + bread), fruit, meat, fish (fish + fillets). Any food feeds a resident;
@@ -65,8 +72,8 @@ export function kingdomName(rand = Math.random) {
   const pick = (list) => list[Math.min(list.length - 1, Math.max(0, Math.floor(rand() * list.length)))]
   return pick(NAME_FIRST) + pick(NAME_LAST)
 }
-export const fleetPeriod = (mode) =>
-  rules.danger[mode] ? Math.floor(rules.raid / Math.max(1, rules.danger[mode])) : Infinity
+// Time between Viking fleets. Fleets sail in spring only; Paxlon has no scheduled fleets.
+export const fleetPeriod = (mode) => (rules.danger[mode] ? rules.raidDays[mode] * rules.day : Infinity)
 export const book = {}
 function add(type, name, group, size, wood, stone, work, extra = {}) {
   const cost = {}
@@ -97,9 +104,9 @@ more('stoneroad', 'Stone Road', 'Town', 11, { stone: 5, gold: 5 }, 2, { pass: tr
 more('bridge', 'Bridge', 'Maritime', 11, { wood: 2 }, 2, { pass: true, info: 'Cross shallows on foot. Joins roads, bridges and piers.' })
 
 /* ── Housing ─────────────────────────────────────────────────────── */
-add('hovel', 'Hovel', 0, 11, 5, 0, 5, { beds: 5, households: 1, pantry: { grain: 6 }, info: 'Houses 5 peasants. Small pantry: 6 grain or bread. One head of household fetches food home.' })
-add('cottage', 'Cottage', 0, 12, 20, 10, 10, { beds: 12, households: 2, pantry: { grain: 15, fruit: 12, meat: 12, fish: 12 }, info: 'Houses 12 peasants. Pantry: 15 grain/bread, 12 fruit, 12 meat and 12 fish. Two heads of household fetch food home.' })
-add('manor', 'Manor', 0, 22, 50, 35, 16, { beds: 25, households: 4, pantry: { grain: 20, fruit: 20, meat: 20, fish: 20 }, gold: 25, info: 'Houses 25 peasants. Pantry: 20 of each food family. Four heads of household fetch food home. Demands charcoal.' })
+add('hovel', 'Hovel', 0, 11, 5, 0, 5, { beds: 5, households: 1, pantry: { grain: 18 }, info: 'Houses 5 peasants. Small pantry: 18 grain or bread. One head of household fetches food home.' })
+add('cottage', 'Cottage', 0, 12, 20, 10, 10, { beds: 12, households: 2, pantry: { grain: 45, fruit: 36, meat: 36, fish: 36 }, info: 'Houses 12 peasants. Pantry: 45 grain/bread, 36 fruit, 36 meat and 36 fish. Two heads of household fetch food home.' })
+add('manor', 'Manor', 0, 22, 50, 35, 16, { beds: 25, households: 4, pantry: { grain: 60, fruit: 60, meat: 60, fish: 60 }, gold: 25, info: 'Houses 25 peasants. Pantry: 60 of each food family. Four heads of household fetch food home. Demands charcoal.' })
 
 /* ── Castle blocks, gates and military ──────────────────────────── */
 more('woodwall', 'Wood Castle Block', 'Castle', 11, { wood: 7 }, 3, { hp: 110, info: 'Cheap stackable wall block. Flammable and weaker than stone.' })
@@ -126,14 +133,14 @@ more('greathall', 'Great Hall', 'Castle', 23, { wood: 35, stone: 150 }, 18, { jo
 more('diplomacy', 'Hall of Diplomacy', 'Castle', 23, { wood: 40, stone: 65, gold: 50 }, 16, { jobs: 1, joy: 2, radius: 8, approx: true, note: 'Exact cost and footprint unpublished; based on a Great Hall plot.', hp: 310, info: 'Trains envoys. Slowly raises trust with every rival kingdom at peace while staffed.' })
 
 /* ── Food and farming ───────────────────────────────────────────── */
-add('farm', 'Farm', 1, 11, 3, 0, 6, { jobs: 1, out: { grain: 1 }, grass: true, pass: true, info: 'Grows wheat: about 4 grain a year, +1 on fertile soil (+2 on very fertile), +3 beside a staffed Windmill, +1 when irrigated or beside a Well, +1 from a master farmer (3 years on the job) — up to 11. Fallow in winter; farms within 2 tiles of water can flood in heavy rain. Villagers can walk across farms.' })
-add('orchard', 'Orchard', 1, 22, 15, 0, 8, { jobs: 3, out: { fruit: 1 }, grass: true, pass: true, info: 'Apple orchard on a 2×2 plot: 18 fruit a year, +1 per fertile tile (+2 very fertile), +4 when irrigated or beside a Well, +4 from a master orchardist (3 years on the job) — up to 34. Never floods. Fallow in winter. Villagers can walk across orchards.' })
+add('farm', 'Farm', 1, 11, 3, 0, 6, { jobs: 1, out: { grain: 1 }, grass: true, pass: true, info: 'Grows wheat: about 12 grain a year at full crew, +3 on fertile soil (+6 on very fertile), +9 beside a staffed Windmill, +3 when irrigated or beside a Well, +3 from a master farmer (3 years on the job) — up to 33. Crops grow over the 9 growing days and the field lies fallow in winter; farms within 2 tiles of water can flood in heavy rain. Villagers can walk across farms.' })
+add('orchard', 'Orchard', 1, 22, 15, 0, 8, { jobs: 3, out: { fruit: 1 }, grass: true, pass: true, info: 'Apple orchard on a 2×2 plot: 54 fruit a year at full crew, +3 per fertile tile (+6 very fertile), +12 when irrigated or beside a Well, +12 from a master orchardist (3 years on the job) — up to 102. Never floods. Fallow in winter. Villagers can walk across orchards.' })
 add('fishery', 'Fishing Hut', 1, 11, 40, 20, 9, { jobs: 5, gold: 5, out: { fish: 1 }, cycle: 60, shore: true, source: 'shoal', radius: 10, store: 20, accepts: ['fish'], info: 'Houses a fishing boat that sails to a fish shoal within 10 tiles, circles it and returns with 1 fish per trip per worker. Stores 20 fish. Shelters in storms; overfishing a shoal depletes it until it recovers.' })
 add('granary', 'Small Granary', 1, 12, 14, 4, 6, { jobs: 2, store: 200, accepts: ['grain', 'bread'], info: 'Stores 200 grain and bread and protects it from winter exposure.' })
 more('biggranary', 'Granary', 'Food', 22, { wood: 50, stone: 30 }, 12, { jobs: 4, store: 450, accepts: ['grain', 'bread'], hp: 210, info: 'Large grain store: 450 grain and bread protected through winter.' })
-add('mill', 'Windmill', 1, 11, 25, 35, 10, { jobs: 2, gold: 15, radius: 1, bonus: 3, cycle: 1, hp: 190, info: 'Staffed mill adds +3 grain a year to each adjacent farm. Does not affect orchards.' })
-add('bakery', 'Baker', 1, 12, 25, 25, 9, { jobs: 3, input: { grain: 1, coal: 1 }, out: { bread: 5 }, cycle: 144, joy: 3, radius: 3, store: 18, accepts: ['grain', 'coal', 'bread'], info: 'Bakes 1 wheat + 1 charcoal into 5 bread. Three bakers bake about 10 batches (50 bread) a year. Stores 18 bread. +3 morale within 3 tiles.' })
-add('sty', 'Swineherd', 1, 23, 45, 10, 11, { jobs: 6, gold: 10, input: { grain: 1 }, out: { pigs: 3 }, cycle: 60, joy: -5, radius: 2, store: 50, accepts: ['grain', 'pigs'], hp: 140, info: 'Raises pigs on wheat: 1 grain → 3 pigs every 60s per worker. Stores 50 wheat. Smell costs 5 morale to homes within 2 tiles.' })
+add('mill', 'Windmill', 1, 11, 25, 35, 10, { jobs: 2, gold: 15, radius: 1, bonus: 9, cycle: 1, hp: 190, info: 'Staffed mill adds +9 grain a year to each adjacent farm. Does not affect orchards.' })
+add('bakery', 'Baker', 1, 12, 25, 25, 9, { jobs: 3, input: { grain: 1, coal: 1 }, out: { bread: 5 }, cycle: 72, joy: 3, radius: 3, store: 18, accepts: ['grain', 'coal', 'bread'], info: 'Bakes 1 wheat + 1 charcoal into 5 bread. Three bakers bake about 30 batches (150 bread) a year. Stores 18 bread. +3 morale within 3 tiles.' })
+add('sty', 'Swineherd', 1, 23, 45, 10, 11, { jobs: 6, gold: 10, input: { grain: 1 }, out: { pigs: 3 }, cycle: 240, joy: -5, radius: 2, store: 50, accepts: ['grain', 'pigs'], hp: 140, info: 'Raises pigs on wheat: 1 grain → 3 pigs every 240s per worker (about 54 pigs a year at full crew). Stores 50 wheat. Smell costs 5 morale to homes within 2 tiles.' })
 add('butcher', 'Butcher', 1, 12, 50, 25, 9, { jobs: 7, gold: 30, input: { pigs: 1, tools: 1 }, out: { meat: 4 }, cycle: 90, store: 100, accepts: ['pigs', 'meat', 'tools'], info: 'Turns 1 pig + 1 tool into 4 meat. Stores 100 meat safely through winter.' })
 add('fishmonger', 'Fishmonger', 1, 12, 40, 10, 9, { jobs: 7, gold: 15, input: { fish: 1, tools: 1 }, out: { fillets: 4 }, cycle: 90, joy: -5, radius: 2, store: 72, accepts: ['fish', 'fillets', 'tools'], info: 'Turns 1 fish + 1 tool into 4 prepared fish. Stores 72 fish and fillets safely through winter. Smell costs 5 morale to homes within 2 tiles.' })
 add('produce', 'Produce Storage', 1, 11, 25, 15, 6, { jobs: 1, store: 125, accepts: ['fruit'], info: 'Stores 125 fruit and protects apples through winter.' })
@@ -145,15 +152,15 @@ more('reservoir', 'Reservoir', 'Food', 11, { wood: 5, stone: 15 }, 5, { radius: 
 more('bigreservoir', 'Large Reservoir', 'Food', 22, { wood: 10, stone: 40, gold: 20 }, 11, { radius: 15, irrigation: true, jobs: 1, approx: true, note: 'Radius/cost approximate from the 2023 update.', hp: 180, info: 'Large cistern irrigating a much wider radius.' })
 
 /* ── Industry ───────────────────────────────────────────────────── */
-add('nursery', 'Forester', 2, 11, 15, 5, 7, { jobs: 4, cycle: 14, radius: 4, info: 'Plants and replants trees for a renewable wood supply. One per grove. Keep Foresters 4 tiles apart.' })
-add('logger', 'Woodcutter', 2, 11, 4, 0, 5, { jobs: 1, source: 'tree', out: { wood: 4 }, cycle: 7, radius: 7, info: 'Kingdoms extra: repeatedly fells nearby trees. Pair with a Forester.' })
+add('nursery', 'Forester', 2, 11, 15, 5, 7, { jobs: 4, cycle: 192, radius: 4, info: 'Plants and replants trees for a renewable wood supply (one sapling per worker every 192s). One per grove. Keep Foresters 4 tiles apart.' })
+add('logger', 'Woodcutter', 2, 11, 4, 0, 5, { jobs: 1, source: 'tree', out: { wood: 4 }, cycle: 64, radius: 7, info: 'Kingdoms extra: repeatedly fells nearby trees, 4 wood per worker every 64s (about 90 wood a year at full crew). Pair with a Forester.' })
 add('cut', 'Fell tree', 2, 11, 0, 0, 4, { info: 'Mark a tree for cutting. A worker brings the timber back.' })
-add('quarry', 'Quarry', 2, 11, 15, 0, 7, { jobs: 4, source: 'rock', out: { stone: 4 }, cycle: 9, radius: 5, store: 45, accepts: ['stone'], adjBonus: { per: 1, max: 3 }, info: 'Produces 4 stone per batch beside one pale rock deposit. Each extra stone tile touching the Quarry adds +1 stone per batch (up to +3). Stores 45 stone.' })
-more('bigquarry', 'Large Quarry', 'Industry', 33, { wood: 35, stone: 20, gold: 30 }, 16, { jobs: 2, source: 'rock', out: { stone: 12 }, cycle: 9, radius: 7, store: 180, accepts: ['stone'], adjBonus: { per: 2, max: 6 }, approx: true, note: 'Cost/workers approximate. Footprint and placement from 2023 notes.', hp: 190, info: 'Large quarry producing more stone than three small Quarries. Each extra stone tile touching it adds +2 stone per batch (up to +6).' })
-add('mine', 'Iron Mine', 2, 11, 25, 5, 8, { jobs: 1, gold: 25, source: 'ore', out: { iron: 3 }, cycle: 10, radius: 5, store: 27, accepts: ['iron'], info: 'Mines iron beside rust-coloured ore. Stores 27 iron.' })
-more('bigmine', 'Large Iron Mine', 'Industry', 33, { wood: 35, stone: 20, gold: 45 }, 16, { jobs: 2, source: 'ore', out: { iron: 9 }, cycle: 10, radius: 7, store: 120, accepts: ['iron'], approx: true, note: 'Cost/workers approximate. Footprint and placement from 2023 notes.', hp: 190, info: 'Large mine producing more iron than three small Iron Mines.' })
-add('kiln', 'Charcoal Maker', 2, 11, 15, 0, 6, { jobs: 3, input: { wood: 2 }, out: { coal: 4 }, cycle: 18, store: 40, accepts: ['wood', 'coal'], requires: 'nursery', info: 'Turns wood into charcoal for heating, baking and smithing. Needs a Forester. Must be built at least 3 tiles from every house; smoke lowers nearby morale.' })
-more('bigkiln', 'Large Charcoal Maker', 'Industry', 22, { wood: 35, stone: 25, gold: 20 }, 12, { jobs: 2, input: { wood: 6 }, out: { coal: 14 }, cycle: 8, store: 120, accepts: ['wood', 'coal'], requires: 'nursery', approx: true, note: 'Cost/workers approximate from the 2023 update.', hp: 150, info: 'Large charcoal works producing far more than a small kiln. Needs a Forester. Must be built at least 3 tiles from every house.' })
+add('quarry', 'Quarry', 2, 11, 15, 0, 7, { jobs: 4, source: 'rock', out: { stone: 4 }, cycle: 192, radius: 5, store: 45, accepts: ['stone'], adjBonus: { per: 1, max: 3 }, info: 'Produces 4 stone per worker every 192s beside a pale rock deposit: about 60 stone a year at full crew. Each extra stone tile touching the Quarry adds +1 stone per batch (up to +3). Stores 45 stone.' })
+more('bigquarry', 'Large Quarry', 'Industry', 33, { wood: 35, stone: 20, gold: 30 }, 16, { jobs: 2, source: 'rock', out: { stone: 12 }, cycle: 288, radius: 7, store: 180, accepts: ['stone'], adjBonus: { per: 2, max: 6 }, approx: true, note: 'Cost/workers approximate. Footprint and placement from 2023 notes.', hp: 190, info: 'Large quarry producing more stone than three small Quarries. Each extra stone tile touching it adds +2 stone per batch (up to +6).' })
+add('mine', 'Iron Mine', 2, 11, 25, 5, 8, { jobs: 1, gold: 25, source: 'ore', out: { iron: 3 }, cycle: 864, radius: 5, store: 27, accepts: ['iron'], info: 'Mines iron beside rust-coloured ore: 3 iron per worker every 864s (about 15 iron a year at full crew). Stores 27 iron.' })
+more('bigmine', 'Large Iron Mine', 'Industry', 33, { wood: 35, stone: 20, gold: 45 }, 16, { jobs: 2, source: 'ore', out: { iron: 9 }, cycle: 864, radius: 7, store: 120, accepts: ['iron'], approx: true, note: 'Cost/workers approximate. Footprint and placement from 2023 notes.', hp: 190, info: 'Large mine producing more iron than three small Iron Mines.' })
+add('kiln', 'Charcoal Maker', 2, 11, 15, 0, 6, { jobs: 3, input: { wood: 2 }, out: { coal: 4 }, cycle: 180, store: 40, accepts: ['wood', 'coal'], requires: 'nursery', info: 'Turns wood into charcoal for heating, baking and smithing: 2 wood into 4 charcoal per worker every 180s (about 48 charcoal a year at full crew). Needs a Forester. Must be built at least 3 tiles from every house; smoke lowers nearby morale.' })
+more('bigkiln', 'Large Charcoal Maker', 'Industry', 22, { wood: 35, stone: 25, gold: 20 }, 12, { jobs: 2, input: { wood: 6 }, out: { coal: 14 }, cycle: 140, store: 120, accepts: ['wood', 'coal'], requires: 'nursery', approx: true, note: 'Cost/workers approximate from the 2023 update.', hp: 150, info: 'Large charcoal works producing far more than a small kiln. Needs a Forester. Must be built at least 3 tiles from every house.' })
 add('smith', 'Blacksmith', 2, 22, 25, 50, 11, { jobs: 5, gold: 75, input: { iron: 2, coal: 1 }, out: { tools: 4 }, altOut: { armaments: 4 }, cycle: 9, store: 54, accepts: ['iron', 'coal', 'tools', 'armaments'], joy: -3, radius: 2, hp: 290, info: 'Forges tools and armaments from iron and charcoal, one batch of each in turn. Tools boost resource gathering; armaments equip Barracks and Archer School recruits. Stores 27 tools and 27 armaments.' })
 more('mason', 'Mason', 'Industry', 12, { wood: 10, stone: 20, gold: 45 }, 10, { jobs: 2, radius: 10, hp: 150, info: 'Stonemasons repair damaged buildings within a 10-tile radius.' })
 more('smallstockpile', 'Small Stockpile', 'Industry', 11, { wood: 7, stone: 3 }, 5, { jobs: 2, store: 240, accepts: ['wood', 'stone', 'coal', 'iron', 'tools', 'armaments', 'meat', 'fillets', 'fish'], hp: 76, info: 'Small local store for wood, stone, fuel, iron, tools, armaments, fish and meat.' })
@@ -164,8 +171,8 @@ more('remove', 'Rock Removal', 'Industry', 11, { wood: 30, gold: 45, tools: 10 }
 /* ── Town, faith, learning and health ───────────────────────────── */
 add('square', 'Town Square', 3, 22, 20, 10, 6, { jobs: 1, joy: 3, radius: 14, pass: true, info: 'Gathering plaza. Hold a festival for 50 gold: +15 morale and more newcomers.' })
 add('market', 'Market', 3, 22, 25, 25, 10, { jobs: 10, gold: 10, joy: 4, radius: 8, store: 180, accepts: [...food, 'coal'], info: 'Large market distributing food and charcoal to surrounding homes. 10 workers, stores 180.' })
-add('tavern', 'Tavern', 3, 12, 25, 15, 9, { jobs: 4, joy: 10, radius: 9, store: 20, accepts: ['grain', 'fruit'], annualFood: 14, info: 'Drinks and company: +4 morale for wheat, +4 for fruit, +2 for master brewers (up to +10) within 9 tiles. Eats 14 food a year: 7 grain + 7 fruit. One per 150 peasants.' })
-more('largetavern', 'Large Tavern', 'Town', 22, { wood: 70, stone: 40 }, 13, { jobs: 10, joy: 10, radius: 11, store: 40, accepts: ['grain', 'fruit'], annualFood: 28, hp: 190, info: 'Large inn serving a broad neighborhood: +10 morale within 11 tiles while staffed and supplied. Eats 28 food a year: 14 grain + 14 fruit. One per 150 peasants.' })
+add('tavern', 'Tavern', 3, 12, 25, 15, 9, { jobs: 4, joy: 10, radius: 9, store: 20, accepts: ['grain', 'fruit'], annualFood: 42, info: 'Drinks and company: +4 morale for wheat, +4 for fruit, +2 for master brewers (up to +10) within 9 tiles. Eats 42 food a year: 21 grain + 21 fruit. One per 150 peasants.' })
+more('largetavern', 'Large Tavern', 'Town', 22, { wood: 70, stone: 40 }, 13, { jobs: 10, joy: 10, radius: 11, store: 40, accepts: ['grain', 'fruit'], annualFood: 84, hp: 190, info: 'Large inn serving a broad neighborhood: +10 morale within 11 tiles while staffed and supplied. Eats 84 food a year: 42 grain + 42 fruit. One per 150 peasants.' })
 more('firebrigade', 'Fire Brigade', 'Town', 11, { wood: 25, stone: 45, gold: 35 }, 10, { jobs: 5, upkeep: 18, radius: 12, hp: 120, info: 'Professional firefighters: every Fire Brigade on the island runs to a fire at once, 3× faster than villagers, if it is within 12 tiles. 5 workers, 18 gold a year upkeep.' })
 add('well', 'Well', 0, 11, 5, 5, 5, { radius: 5, joy: 5, info: 'Limited range (5 tiles): clean water for homes (+5 morale, better health), lets farms grow on barren soil and resist drought, and villagers draw bucket water from it to put out fires.' })
 more('garden', 'Garden', 'Advanced', 11, { wood: 5, stone: 5, gold: 25 }, 4, { joy: 3, radius: 4, pass: true, info: 'Garden: +3 morale within four tiles, more beside other gardens and when irrigated.' })
@@ -295,6 +302,29 @@ Object.assign(book.bigquarry, { source: 'rock', radius: 4, touchSource: true })
 Object.assign(book.bigmine, { source: 'ore', radius: 4, touchSource: true })
 Object.assign(book.logger, { source: 'tree', radius: 8, forest: 3, forestRadius: 2 })
 Object.assign(book.nursery, { forest: 3, forestRadius: 2 })
+// Progression ladder: buildings unlock as the village grows (peak residents), in the Kingdoms and Castles
+// phase order. Phase 1 founding (0): road, fell tree, hovel, well, farm, orchard, woodcutter, forester, quarry,
+// charcoal. Phase 2 village (25): cottage, granary, produce store, market stall, tavern, square, mill, baker,
+// dock, treasure room, first tower. Phase 3 town (50-75): manor, large stores, iron, smith, clinic, faith and
+// library. Phase 4 city (150): great library, cathedral, jousting, bath house. Phase 6 empire (250): outpost,
+// dragon taming. The build tray shows the requirement; placement refuses with 'Reach N residents first'.
+const unlockAt = {
+  cottage: 25, granary: 25, produce: 25, smallmarket: 25, square: 25, tavern: 25, mill: 25, bakery: 25, fishery: 25,
+  stoneroad: 25, pier: 25, dock: 25, explorership: 25, throne: 25, tower: 25, chamber: 25,
+  woodwall: 25, woodgate: 25, wall: 25, gate: 25, stairs: 25, stockpile: 25,
+  manor: 50, biggranary: 50, bigproduce: 50, market: 50, sty: 50, butcher: 50, fishmonger: 50, clinic: 50,
+  mine: 50, smith: 50, mason: 50, reservoir: 50, noria: 50, aqueduct: 50, diplomacy: 50,
+  barracks: 50, archery: 50, ballista: 50, moat: 50, warship: 50,
+  chapel: 70, library: 70,
+  church: 75, firebrigade: 75, cemetery: 75, caretaker: 75, bigkiln: 75, bigquarry: 75, bigmine: 75,
+  drawbridge: 75, stonebridge: 75, cargoship: 75, merchantship: 75,
+  bigtreasure: 100, greathall: 100, largetavern: 100, hospital: 100, theatre: 100, fountain: 100,
+  bigreservoir: 100, seagate: 100, greekfire: 100, cannon: 100, dragonstakes: 100, siege: 100, troopship: 100,
+  jousting: 150, bathhouse: 150, bigfountain: 150, greatlibrary: 150, cathedral: 150,
+  outpost: 250, dragonnest: 250, dragonbath: 250, dragonflight: 250, dragondoctor: 250,
+}
+for (const [type, n] of Object.entries(unlockAt)) if (book[type]) book[type].unlock = n
+for (const d of Object.values(book)) if (d.dlc) d.unlock = 25
 groups.splice(0, groups.length, 'Castle', 'Town', 'Food', 'Industry', 'Advanced', 'Maritime', 'Dragon', 'Parks')
 // Kingdoms work orders and legacy extras are not part of the original 115-entry building count.
 export const extras = ['cut', 'warehouse', 'logger', 'explorership', 'warship', 'cannon', 'dragonstakes', 'witchhut']
