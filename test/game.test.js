@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { game, tick, restore, diplomacy, weather, fleetAct } from '../src/game.js'
+import { game, tick, restore, diplomacy, weather, fleetAct, raidLootCap, peaceCost } from '../src/game.js'
+import { peaceLabel } from '../src/ui.js'
+import { book } from '../src/catalog.js'
 import { all, stock, place, invalid, colony } from '../src/town.js'
 import { resident, recruit, assign } from '../src/people.js'
 import { raid } from '../src/combat.js'
@@ -158,8 +160,8 @@ test('a player fleet embarks guards, sails to a rival, fights its coast guard, r
   assert(s.log.some((l) => l.text.includes('defenders are beaten')), 'the victory is announced')
   for (let n = 0; n < 800 && ship.voyage?.phase !== 'return'; n++) tick(s)
   assert.equal(ship.voyage?.phase, 'return', 'the raiders take their plunder and sail home')
-  assert((ship.voyage.loot || 0) > 0, 'the raid looted rival gold')
-  assert((ship.voyage.loot || 0) <= 24, 'a raid takes no more than 24 gold')
+  assert.equal(ship.voyage.lootCap, 6, 'the voyage stores the cap for a fresh rival (half of 12 gold)')
+  assert.equal(ship.voyage.loot, 6, 'a fresh rival caps the raid at 6 gold, not 24')
   const gold0 = stock(s).gold,
     loot = ship.voyage.loot
   ship.voyage.t = ship.voyage.path.length + 5
@@ -231,6 +233,140 @@ test('player warships fight rival war ships at sea; war parties scale with the r
   raid(s, 1, true, 0, ship.voyage.land)
   assert.equal(s.enemies.filter((e) => e.war && e.rival === 0).length, 6, 'a large rival sends 6 raiders')
 })
+
+test('raid loot cap scales with rival size and treasury; peace cost scales with size', () => {
+  const cap = (pop, gold) => raidLootCap({ pop, gold })
+  assert.equal(cap(5, 12), 6, 'a fresh rival is worth 6 gold')
+  assert.equal(cap(5, 200), 18, 'a small rival with an old treasury is held to the size ceiling')
+  assert.equal(cap(10, 60), 25, 'the size ceiling binds at pop 10')
+  assert.equal(cap(15, 50), 25, 'half the treasury binds at pop 15')
+  assert.equal(cap(20, 100), 40, 'a developed rival pays 40')
+  assert.equal(cap(30, 110), 55, 'a maxed rival pays 55')
+  assert.equal(cap(30, 55), 27, 'a rival just raided pays much less')
+  assert.equal(cap(30, 0), 0, 'an empty treasury pays nothing')
+  // Payback: two maxed raids cover the ship's gold; one raid never does.
+  const shipGold = book.warship.cost.gold
+  assert.equal(shipGold, 100, 'the Warship costs 100 gold')
+  const maxRaid = cap(30, 110)
+  assert(maxRaid < shipGold, 'one maxed raid never pays back the ship')
+  assert.equal(maxRaid + cap(30, 110), 110 >= shipGold ? maxRaid + maxRaid : 0, 'a refilled rival pays 55 again')
+  assert(maxRaid * 2 >= shipGold, 'two maxed raids pay back the 100-gold ship')
+  assert(cap(5, 12) < shipGold, 'an early raid on a poor rival stays weak')
+  // Peace cost.
+  assert.equal(peaceCost({ pop: 5 }), 17)
+  assert.equal(peaceCost({ pop: 20 }), 25)
+  assert.equal(peaceCost({ pop: 30 }), 30)
+})
+
+test('peace costs 15 gold plus half the rival population and the button shows the charge', () => {
+  const { s } = fleetSetup(0)
+  const r = s.rivals[0]
+  all(s).find((b) => b.type === 'keep').stock.gold = 300
+  for (const pop of [5, 20, 30]) {
+    r.war = true
+    r.pop = pop
+    const gold0 = stock(s).gold
+    assert.equal(peaceLabel(r), `Make peace · ${peaceCost(r)} gold`)
+    assert(diplomacy(s, 'peace', 0), 'peace is bought')
+    assert.equal(stock(s).gold, gold0 - peaceCost(r), `peace with pop ${pop} charges the price on the button`)
+  }
+  assert.equal(peaceLabel({ pop: 5 }), 'Make peace · 17 gold')
+  assert.equal(peaceLabel({ pop: 30 }), 'Make peace · 30 gold')
+  // A rival that cannot afford the price stays at war.
+  r.war = true
+  r.pop = 30
+  all(s).find((b) => b.type === 'keep').stock.gold = 20
+  assert.equal(diplomacy(s, 'peace', 0), false, 'peace is refused when the treasury cannot pay 30 gold')
+  assert.equal(r.war, true)
+})
+
+test('returning raiders cut rival population by 1 per 12 gold looted, up to 4, never below 2', () => {
+  const { s, ship } = fleetSetup(0)
+  const r = s.rivals[0]
+  all(s).find((b) => b.type === 'keep').stock.gold = 20
+  const home = (loot, pop, war = false) => {
+    r.pop = pop
+    r.war = war
+    r.gold = 0
+    r.trust = 50
+    s.rivalShips = []
+    ship.voyage = { rival: 0, kind: 'raid', phase: 'return', path: [ship.i, ship.i], t: 99, land: ship.i, loot, lootCap: 55, hold: 0 }
+    tick(s)
+    return r.pop
+  }
+  assert.equal(home(55, 30), 26, 'loot 55 takes 4 people')
+  assert.equal(home(24, 30), 28, 'loot 24 takes 2 people')
+  assert.equal(home(6, 30), 30, 'loot 6 takes nobody')
+  assert.equal(home(55, 4), 2, 'a rival never falls below 2 people')
+  assert.equal(home(55, 3, true), 2)
+  assert.equal(r.war, false, 'a rival beaten down to 2 at war sues for peace')
+  assert.equal(r.trust, 10, 'the beaten rival trusts you by 10 after suing for peace')
+})
+
+test('a full raid on a pop-20 rival with 100 gold brings home 40 gold and leaves 60 in its treasury', () => {
+  const { s, ship } = fleetSetup(4)
+  const r = s.rivals[0]
+  r.pop = 20
+  r.gold = 100
+  r.grain = 50
+  r.sites = []
+  assert(diplomacy(s, 'gift', 0), 'an envoy reveals the rival')
+  all(s).find((b) => b.type === 'keep').stock.gold = 20
+  assert(fleetAct(s, ship.id, 'embark'))
+  assert.equal(s.people.filter((p) => p.ship === ship.id).length, 4, 'four guards board')
+  assert(fleetAct(s, ship.id, 'raid', '0'))
+  assert.equal(ship.voyage.lootCap, 40, 'the voyage stores the per-rival cap at launch')
+  s.rivalShips = []
+  s.time = 0.25
+  ship.voyage.t = ship.voyage.path.length + 5
+  tick(s)
+  assert.equal(ship.voyage.phase, 'landed', 'the troops land')
+  assert.equal(s.defenders.length, 6, 'a pop-20 rival rallies 6 defenders')
+  for (let n = 0; n < 800 && ship.voyage?.phase !== 'return'; n++) tick(s)
+  assert.equal(ship.voyage?.phase, 'return', 'the raiders take their plunder and sail home')
+  assert.equal(ship.voyage.loot, 40, 'the plunder stops at the per-rival cap of 40')
+  assert.equal(r.gold, 60, 'the rival keeps the other half of its treasury')
+  assert(s.log.some((l) => l.text.includes('Your troops plunder 40 gold from')), 'the landing log reports 40 gold')
+  ship.voyage.t = ship.voyage.path.length + 5
+  tick(s)
+  assert.equal(ship.voyage, null, 'the fleet is home')
+  assert.equal(stock(s).gold, 20 + 40, 'the 40 gold reaches the treasury')
+  assert.equal(r.pop, 17, 'bringing home 40 gold takes 3 people (floor(40 / 12))')
+  assert(s.log.some((l) => l.text.includes('Your fleet brings home 40 gold from')), 'the return log reports the actual amount')
+})
+
+test('an old-save voyage without lootCap loads with a cap from its rival and completes', () => {
+  const { s, ship } = fleetSetup(4)
+  const r = s.rivals[0]
+  r.pop = 20
+  r.gold = 100
+  r.grain = 50
+  r.sites = []
+  assert(diplomacy(s, 'gift', 0))
+  all(s).find((b) => b.type === 'keep').stock.gold = 20
+  assert(fleetAct(s, ship.id, 'embark'))
+  assert(fleetAct(s, ship.id, 'raid', '0'))
+  delete ship.voyage.lootCap
+  const old = JSON.parse(JSON.stringify(s))
+  assert.equal(old.buildings[ship.id].voyage.lootCap, undefined, 'the old save has no lootCap on its voyage')
+  const loaded = restore(JSON.stringify(old))
+  const lship = loaded.buildings[ship.id]
+  assert.equal(lship.voyage.lootCap, 40, 'the loaded voyage gets the cap for its target rival')
+  // A voyage whose rival is gone falls back to the old flat 24 gold.
+  const orphan = JSON.parse(JSON.stringify(old))
+  orphan.buildings[ship.id].voyage.rival = 99
+  assert.equal(restore(JSON.stringify(orphan)).buildings[ship.id].voyage.lootCap, 24, 'a missing rival falls back to 24')
+  // The old-save raid at sea still lands, plunders to its cap and sails home.
+  loaded.rivalShips = []
+  loaded.time = 0.25
+  lship.voyage.t = lship.voyage.path.length + 5
+  tick(loaded)
+  for (let n = 0; n < 800 && lship.voyage?.phase !== 'return'; n++) tick(loaded)
+  assert.equal(lship.voyage?.phase, 'return', 'the old-save raid completes and turns home')
+  assert.equal(lship.voyage.loot, 40, 'the old-save raid stops at its cap of 40 gold')
+  assert.equal(loaded.rivals[0].gold, 60, 'the rival keeps 60 gold')
+})
+
 test('rival growth stops at 30 people', () => {
   const s = game()
   const r = s.rivals[0]

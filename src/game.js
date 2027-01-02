@@ -39,9 +39,13 @@ const RIVAL_SHIP_ATTACK = 8
 const rivalShipHp = (r) => 50 + (r?.pop || 5) * 2
 const rivalShipAttack = (r) => RIVAL_SHIP_ATTACK + Math.floor((r?.pop || 5) / 10)
 const CAPTURE_TIME = 10
-const RAID_LOOT = 24
+const RAID_LOOT_FALLBACK = 24
+// Raid loot cap: up to half the rival's treasury, never more than 10 gold plus 1.5 per resident (18 at 5, 25 at 10, 40 at 20, 55 at 30).
+export const raidLootCap = (r) => Math.min(Math.floor(((r && r.gold) || 0) * 0.5), 10 + Math.ceil(((r && r.pop) || 0) * 1.5))
+// Peace costs 15 gold plus half the rival's population (17 at 5 residents, 30 at 30).
+export const peaceCost = (r) => 15 + Math.floor(((r && r.pop) || 0) / 2)
 // Values the building panel reads to explain the fleet.
-export const FLEET = { cap: FLEET_CAP, speed: FLEET_SPEED, captureTime: CAPTURE_TIME, loot: RAID_LOOT, warPeriod: RIVAL_WAR_PERIOD }
+export const FLEET = { cap: FLEET_CAP, speed: FLEET_SPEED, captureTime: CAPTURE_TIME, loot: RAID_LOOT_FALLBACK, lootCap: raidLootCap, peace: peaceCost, warPeriod: RIVAL_WAR_PERIOD }
 const makeRival = (name) => ({ name, i: index(146, 50), pop: 5, wood: 8, grain: 15, stone: 6, gold: 12, trust: 25, war: false, captured: false, sites: [], port: null, harbor: null, seen: false, nextRaid: 0, nextTrade: 0 })
 // `rival` is a read-only alias for the first rival kingdom; saves store the list once, in `rivals`.
 const linkRival = (s) =>
@@ -400,7 +404,7 @@ function homeFromVoyage(s, b, r, v) {
     log(s, `Your fleet brings home ${v.loot} gold from ${r.name}.`)
   }
   if (r && !r.captured && v.kind === 'raid' && v.loot > 0) {
-    r.pop = Math.max(2, (r.pop || 0) - Math.floor(v.loot / 8))
+    r.pop = Math.max(2, (r.pop || 0) - Math.min(4, Math.floor(v.loot / 12)))
     r.trust = Math.max(0, (r.trust || 0) - 5)
     if (r.pop <= 2 && r.war) {
       r.war = false
@@ -465,7 +469,7 @@ function landCombat(s, b, r, v, dt) {
         else {
           p.status = 'Plundering'
           if (p.cool <= 0) {
-            const take = Math.min(3, Math.max(0, RAID_LOOT - (v.loot || 0)), Math.max(0, r.gold || 0))
+            const take = Math.min(3, Math.max(0, (v.lootCap ?? RAID_LOOT_FALLBACK) - (v.loot || 0)), Math.max(0, r.gold || 0))
             if (take > 0) {
               r.gold -= take
               v.loot = (v.loot || 0) + take
@@ -486,7 +490,7 @@ function landCombat(s, b, r, v, dt) {
         v.hold = (v.hold || 0) + dt
         if (v.hold >= CAPTURE_TIME) return captureRival(s, v.rival, b)
       }
-    } else if ((v.loot || 0) >= RAID_LOOT || ((r.gold || 0) <= 0 && ((v.loot || 0) > 0 || s.time - (v.landedAt || 0) > 20))) {
+    } else if ((v.loot || 0) >= (v.lootCap ?? RAID_LOOT_FALLBACK) || ((r.gold || 0) <= 0 && ((v.loot || 0) > 0 || s.time - (v.landedAt || 0) > 20))) {
       log(s, `Your troops plunder ${v.loot || 0} gold from ${r.name} and return to the ships.`)
       return returnVoyage(s, b, r)
     }
@@ -635,7 +639,7 @@ export function fleetAct(s, id, act, extra = '') {
     if (!path || path.length < 2) return false
     const land = landingSpot(s, r)
     if (land == null) return false
-    b.voyage = { rival: k, kind: act, phase: 'out', path, t: 0, land, loot: 0, hold: 0 }
+    b.voyage = { rival: k, kind: act, phase: 'out', path, t: 0, land, loot: 0, lootCap: raidLootCap(r), hold: 0 }
     r.seen = true
     if (!r.war) {
       r.war = true
@@ -865,7 +869,7 @@ export function diplomacy(s, act, who = 0) {
     // The first war ship sails at once; if there is no sea route it lands a party straight away instead.
     if (!sendShip(s, who, 'war')) raid(s, 1, true, who)
     r.nextRaid = s.time + RIVAL_WAR_PERIOD
-  } else if (act === 'peace' && r.war && spend(s, { gold: 15 })) {
+  } else if (act === 'peace' && r.war && spend(s, { gold: peaceCost(r) })) {
     r.trust = 15
     r.war = false
     s.enemies = s.enemies.filter((e) => !(e.war && (e.rival || 0) === who))
@@ -1150,7 +1154,15 @@ export function restore(text) {
     s.rivalShips ??= []
     for (const sh of s.rivalShips) sh.hp ??= sh.kind === 'war' ? RIVAL_SHIP_HP : 40
     s.defenders ??= []
-    for (const b of all(s)) if (b.type === 'warship') b.voyage ??= null
+    for (const b of all(s)) {
+      if (b.type !== 'warship') continue
+      b.voyage ??= null
+      // Old saves have voyages without a loot cap: take it from the target rival, or fall back to the old flat 24.
+      if (b.voyage && b.voyage.lootCap == null) {
+        const r = s.rivals?.[b.voyage.rival]
+        b.voyage.lootCap = r ? raidLootCap(r) : RAID_LOOT_FALLBACK
+      }
+    }
     s.rugsUntil ??= 0
     for (const b of [...all(s), ...s.rivals.flatMap((r) => r?.sites ?? [])]) {
       if (b.type === 'house') b.type = 'cottage'
